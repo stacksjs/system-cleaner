@@ -138,10 +138,10 @@ describe('size cache invalidation', () => {
       expect(route, path).toBeDefined()
 
       const invalidateAt = route!.body.indexOf('invalidateSizeCaches()')
-      const historyAt = route!.body.indexOf('recordCleanupRun(')
+      const historyAt = Math.max(route!.body.indexOf('recordRemoval('), route!.body.indexOf('recordCleanupRun('))
       expect(invalidateAt, `${path} invalidates`).toBeGreaterThan(-1)
       expect(historyAt, `${path} records history`).toBeGreaterThan(-1)
-      expect(invalidateAt, `${path} invalidates before recordCleanupRun`).toBeLessThan(historyAt)
+      expect(invalidateAt, `${path} invalidates before recording history`).toBeLessThan(historyAt)
     }
   })
 

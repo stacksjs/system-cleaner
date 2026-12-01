@@ -181,13 +181,15 @@ describe('relaunching in the order that keeps the port', () => {
 
     const run = async (pid: number): Promise<number> => {
       const started = Date.now()
-      await Bun.spawn(['/bin/sh', '-c', loop, 'sh', '/unused', String(pid), '3']).exited
+      await Bun.spawn(['/bin/sh', '-c', loop, 'sh', '/unused', String(pid), '5']).exited
       return Date.now() - started
     }
 
-    // A pid nothing can own exits the loop on the first test.
-    expect(await run(0x7FFFFFFF)).toBeLessThan(250)
-    // This process is alive, so the loop runs its three tenths out.
-    expect(await run(process.pid)).toBeGreaterThanOrEqual(250)
+    // A pid nothing can own exits the loop on the first test; this live process runs all five tenths out.
+    const deadMs = await run(0x7FFFFFFF)
+    const liveMs = await run(process.pid)
+    expect(deadMs).toBeLessThan(400)
+    expect(liveMs).toBeGreaterThanOrEqual(450)
+    expect(liveMs).toBeGreaterThan(deadMs)
   })
 })

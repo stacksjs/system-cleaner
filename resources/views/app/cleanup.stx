@@ -410,14 +410,11 @@ function scanCleanupSizes(force) {
   // in-flight walk then lands holding pre-delete numbers and writes them to
   // the table and to localStorage - the "nothing happened" bug, seen from the
   // client side rather than the server's.
+  _exec('scanPending = true');
   if (force) window._cleanupScanGen = (window._cleanupScanGen || 0) + 1;
-  else if (window._cleanupScanPromise) {
-    _exec('scanPending = true');
-    return;
-  }
+  else if (window._cleanupScanPromise) return;
 
   var gen = window._cleanupScanGen || 0;
-  _exec('scanPending = true');
 
   // Run scan detached so navigation doesn't kill it
   var pending = null;
