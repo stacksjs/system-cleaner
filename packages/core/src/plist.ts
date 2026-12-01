@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { PlistEntry } from './types'
+import { execFile } from './exec'
 import { safeReadFile } from './paths'
 
 // macOS app bundles ship binary plists (`bplist00…`) almost universally; the
@@ -46,6 +47,36 @@ function readPlistAsXml(filepath: string): string {
   catch {
     return ''
   }
+}
+
+async function readPlistAsXmlAsync(filepath: string): Promise<string> {
+  let isBinary = false
+  try {
+    const handle = await fs.promises.open(filepath, 'r')
+    try {
+      const head = Buffer.alloc(8)
+      await handle.read(head, 0, 8, 0)
+      isBinary = head.equals(BPLIST_MAGIC)
+    }
+    finally {
+      await handle.close()
+    }
+  }
+  catch {
+    return ''
+  }
+
+  if (!isBinary) {
+    try {
+      return await fs.promises.readFile(filepath, 'utf8')
+    }
+    catch {
+      return ''
+    }
+  }
+
+  const res = await execFile(['plutil', '-convert', 'xml1', '-o', '-', filepath], { timeout: 5000 })
+  return res.ok ? res.stdout : ''
 }
 
 function decodeXmlEntities(value: string): string {
@@ -104,13 +135,7 @@ export function parsePlist(filepath: string): PlistEntry {
   return { label, program, runAtLoad, keepAlive, disabled, filepath }
 }
 
-/**
- * Parse a plist (XML or binary) to a generic key-value object.
- * Tracks `<dict>` nesting depth so nested dictionaries (e.g. `CFBundleURLTypes`)
- * never overwrite top-level keys like `CFBundleIdentifier` or `CFBundleName`.
- */
-export function parsePlistToObject(filepath: string): Record<string, string | boolean | string[]> {
-  const content = readPlistAsXml(filepath)
+function parsePlistXmlToObject(content: string): Record<string, string | boolean | string[]> {
   const result: Record<string, string | boolean | string[]> = {}
 
   const tokenPattern = /<(\/?dict)\b[^>]*>|<key>([^<]+)<\/key>/g
@@ -119,7 +144,8 @@ export function parsePlistToObject(filepath: string): Record<string, string | bo
 
   while ((match = tokenPattern.exec(content)) !== null) {
     if (match[1] === 'dict') {
-      dictDepth++
+      if (!match[0].endsWith('/>'))
+        dictDepth++
       continue
     }
     if (match[1] === '/dict') {
@@ -166,9 +192,33 @@ export function parsePlistToObject(filepath: string): Record<string, string | bo
 }
 
 /**
+ * Parse a plist (XML or binary) to a generic key-value object.
+ * Tracks `<dict>` nesting depth so nested dictionaries (e.g. `CFBundleURLTypes`)
+ * never overwrite top-level keys like `CFBundleIdentifier` or `CFBundleName`.
+ */
+export function parsePlistToObject(filepath: string): Record<string, string | boolean | string[]> {
+  return parsePlistXmlToObject(readPlistAsXml(filepath))
+}
+
+/**
+ * Async version of `parsePlistToObject` so bulk plist scans never stall the event loop.
+ */
+export async function parsePlistToObjectAsync(filepath: string): Promise<Record<string, string | boolean | string[]>> {
+  return parsePlistXmlToObject(await readPlistAsXmlAsync(filepath))
+}
+
+/**
  * Read an app bundle's Info.plist (handles binary plists transparently).
  */
 export function readAppInfoPlist(appPath: string): Record<string, string | boolean | string[]> {
   const plistPath = path.join(appPath, 'Contents', 'Info.plist')
   return parsePlistToObject(plistPath)
+}
+
+/**
+ * Async version of `readAppInfoPlist` for bulk bundle scans.
+ */
+export async function readAppInfoPlistAsync(appPath: string): Promise<Record<string, string | boolean | string[]>> {
+  const plistPath = path.join(appPath, 'Contents', 'Info.plist')
+  return parsePlistToObjectAsync(plistPath)
 }

@@ -86,14 +86,14 @@ export async function getPrimaryDiskInfo(): Promise<DiskInfo | null> {
  * Windows does not have `du`. In the Store edition, walk granted folders
  * from the agent that holds access to them. Other builds use `du` for speed.
  */
-export async function getDirSize(dirPath: string): Promise<number> {
+export async function getDirSize(dirPath: string, timeoutMs = 15_000): Promise<number> {
   // The async form on purpose. `du` ran in another process, so a 15-second
   // measure cost this one nothing; an in-process walk awaited from a request
   // handler would freeze the agent that serves the UI for the whole duration.
   if (NEEDS_PORTABLE_SIZER)
-    return await sizeOfTreeAsync(dirPath, { deadline: Date.now() + 15_000 })
+    return await sizeOfTreeAsync(dirPath, { deadline: Date.now() + timeoutMs })
 
-  const result = await exec(`du -sk ${shellEscape(dirPath)} 2>/dev/null | cut -f1`, { timeout: 15_000 })
+  const result = await exec(`du -sk ${shellEscape(dirPath)} 2>/dev/null | cut -f1`, { timeout: timeoutMs })
   if (!result.ok)
     return 0
   return (Number.parseInt(result.stdout) || 0) * 1024

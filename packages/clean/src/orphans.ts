@@ -1,5 +1,5 @@
 import * as path from 'node:path'
-import { exec, getDirSize, HOME, macPaths, pathExists, safeReadDir, safeStat, shellEscape, readAppInfoPlist } from '@system-cleaner/core'
+import { exec, getDirSize, HOME, macPaths, pathExists, readAppInfoPlistAsync, safeReadDir, safeStat, shellEscape } from '@system-cleaner/core'
 
 /**
  * Where an installed `.app` lives, read directly rather than through
@@ -148,6 +148,15 @@ export async function findOrphanedAppData(): Promise<OrphanedItem[]> {
   const orphans: OrphanedItem[] = []
   const seen = new Set<string>()
 
+  const candidates: Array<{
+    fullPath: string
+    bundleId: string
+    dir: OrphanDir
+    isDirectory: boolean
+    fileSize: number
+    daysSinceModified: number
+  }> = []
+
   for (const dir of ORPHAN_DIRS) {
     if (!pathExists(dir.basePath))
       continue
@@ -211,31 +220,51 @@ export async function findOrphanedAppData(): Promise<OrphanedItem[]> {
       if (!safeName)
         continue
 
-      // Final check against Spotlight: verify the app is truly gone rather
-      // than merely absent from the index we built.
-      const query = dir.nameKind === 'bundle-id'
-        ? `kMDItemCFBundleIdentifier == ${shellEscape(bundleId)}`
-        : `kMDItemFSName == ${shellEscape(`${bundleId}.app`)}`
+      seen.add(fullPath)
+      candidates.push({
+        fullPath,
+        bundleId,
+        dir,
+        isDirectory: stat.isDirectory(),
+        fileSize: stat.size,
+        daysSinceModified,
+      })
+    }
+  }
+
+  // Verify Spotlight absence and measure directory sizes with bounded
+  // concurrency so dozens of candidates complete in a couple of seconds
+  // instead of waiting sequentially on each `mdfind` + `du`.
+  const CANDIDATE_BATCH = 8
+  for (let i = 0; i < candidates.length; i += CANDIDATE_BATCH) {
+    const batch = candidates.slice(i, i + CANDIDATE_BATCH)
+    const resolved = await Promise.all(batch.map(async (candidate): Promise<OrphanedItem | null> => {
+      const query = candidate.dir.nameKind === 'bundle-id'
+        ? `kMDItemCFBundleIdentifier == ${shellEscape(candidate.bundleId)}`
+        : `kMDItemFSName == ${shellEscape(`${candidate.bundleId}.app`)}`
       const mdfindResult = await exec(
         `mdfind ${shellEscape(query)} 2>/dev/null | head -1`,
         { timeout: 3000 },
       )
       if (mdfindResult.ok && mdfindResult.stdout.trim())
-        continue
+        return null
 
-      const sizeBytes = stat.isDirectory()
-        ? await getDirSizeQuick(fullPath)
-        : stat.size
+      const sizeBytes = candidate.isDirectory
+        ? await getDirSizeQuick(candidate.fullPath)
+        : candidate.fileSize
 
-      seen.add(fullPath)
-      orphans.push({
-        path: fullPath,
-        bundleId,
-        type: dir.type,
+      return {
+        path: candidate.fullPath,
+        bundleId: candidate.bundleId,
+        type: candidate.dir.type,
         sizeBytes,
-        daysSinceModified,
-        holdsUserData: dir.holdsUserData,
-      })
+        daysSinceModified: candidate.daysSinceModified,
+        holdsUserData: candidate.dir.holdsUserData,
+      }
+    }))
+    for (const item of resolved) {
+      if (item)
+        orphans.push(item)
     }
   }
 
@@ -257,32 +286,11 @@ async function getInstalledApps(): Promise<InstalledApps> {
   const ids = new Set<string>()
   const names = new Set<string>()
 
+  const allAppPaths = new Set<string>()
   if (result.ok) {
-    // No artificial cap. The previous `slice(0, 300)` silently classified
-    // every app installed past index 300 as an orphan — and its support
-    // data was queued for deletion. The PLIST_BATCH below already keeps
-    // FS pressure bounded.
-    const appPaths = result.stdout.split('\n').filter(Boolean)
-    const PLIST_BATCH = 20
-    for (let i = 0; i < appPaths.length; i += PLIST_BATCH) {
-      for (const appPath of appPaths.slice(i, i + PLIST_BATCH)) {
-        // The filename is recorded whether or not the plist is readable —
-        // an unreadable bundle is still an installed app, and treating it as
-        // absent is how live data gets reported as orphaned.
-        names.add(path.basename(appPath, '.app').toLowerCase())
-        try {
-          const info = readAppInfoPlist(appPath)
-          const bid = info.CFBundleIdentifier as string
-          if (bid)
-            ids.add(bid)
-          for (const key of ['CFBundleName', 'CFBundleDisplayName'] as const) {
-            const value = info[key]
-            if (typeof value === 'string' && value)
-              names.add(value.toLowerCase())
-          }
-        }
-        catch { /* skip unreadable bundles */ }
-      }
+    for (const appPath of result.stdout.split('\n')) {
+      if (appPath)
+        allAppPaths.add(appPath)
     }
   }
 
@@ -303,12 +311,26 @@ async function getInstalledApps(): Promise<InstalledApps> {
   // installed and the index only reports on it.
   for (const dir of APP_SEARCH_DIRS) {
     for (const entry of safeReadDir(dir)) {
-      if (!entry.endsWith('.app'))
-        continue
+      if (entry.endsWith('.app'))
+        allAppPaths.add(path.join(dir, entry))
+    }
+  }
 
-      names.add(path.basename(entry, '.app').toLowerCase())
+  // No artificial cap. The previous `slice(0, 300)` silently classified
+  // every app installed past index 300 as an orphan — and its support
+  // data was queued for deletion. Reading plists asynchronously in bounded
+  // batches keeps the agent event loop responsive while scanning every app.
+  const appPaths = Array.from(allAppPaths)
+  const PLIST_BATCH = 16
+  for (let i = 0; i < appPaths.length; i += PLIST_BATCH) {
+    const batch = appPaths.slice(i, i + PLIST_BATCH)
+    await Promise.all(batch.map(async (appPath) => {
+      // The filename is recorded whether or not the plist is readable —
+      // an unreadable bundle is still an installed app, and treating it as
+      // absent is how live data gets reported as orphaned.
+      names.add(path.basename(appPath, '.app').toLowerCase())
       try {
-        const info = readAppInfoPlist(path.join(dir, entry))
+        const info = await readAppInfoPlistAsync(appPath)
         const bid = info.CFBundleIdentifier as string
         if (bid)
           ids.add(bid)
@@ -319,7 +341,7 @@ async function getInstalledApps(): Promise<InstalledApps> {
         }
       }
       catch { /* an unreadable bundle is still installed; the name is enough */ }
-    }
+    }))
   }
 
   // Well-known system bundle IDs as fallback in case mdfind is unavailable
@@ -332,5 +354,5 @@ async function getInstalledApps(): Promise<InstalledApps> {
 }
 
 async function getDirSizeQuick(dirPath: string): Promise<number> {
-  return getDirSize(dirPath)
+  return getDirSize(dirPath, 5_000)
 }

@@ -112,11 +112,13 @@ describe('parsePlistToObject (XML)', () => {
     expect(o.ProgramArguments).toEqual(['/usr/local/bin/thing', '--flag'])
   })
 
-  it('keeps top-level keys intact when nested dicts reuse key names', () => {
+  it('keeps top-level keys intact after self-closing <dict/> and nested dicts', () => {
     const nestedPath = path.join(TMP, 'nested.plist')
     fs.writeFileSync(nestedPath, `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
+  <key>LSEnvironment</key>
+  <dict/>
   <key>CFBundleIdentifier</key>
   <string>com.example.top</string>
   <key>CFBundleName</key>
