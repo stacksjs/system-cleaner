@@ -1,5 +1,58 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.0.2...v1.1.0)
+
+## ✨ Features
+
+- polish sidebar shortcuts, Settings, and cleanup feedback ([c200bb4](https://github.com/stacksjs/system-cleaner/commit/c200bb4)) _(by Chris)_
+
+## 🐛 Bug Fixes
+
+- **ui**: bound background metric concurrency and abort detached page scans on navigate ([d6cd71e](https://github.com/stacksjs/system-cleaner/commit/d6cd71e)) _(by Chris)_
+- **vpn,build**: harden VPN lock recovery and compare Windows Craft semver ([9dae973](https://github.com/stacksjs/system-cleaner/commit/9dae973)) _(by Chris)_
+- **ui**: fix leaks, keyboard accessibility, rescan shortcuts, and selection desyncs ([4b0b87e](https://github.com/stacksjs/system-cleaner/commit/4b0b87e)) _(by Chris)_
+- **ui**: harden Updates error handling, badge sync, icons, and Settings/Sandbox UI ([57d1c95](https://github.com/stacksjs/system-cleaner/commit/57d1c95)) _(by Chris)_
+- **ui**: protect duplicate keepers, drop build-time host facts in monitor, and guard schedule 400 ([7a90ef1](https://github.com/stacksjs/system-cleaner/commit/7a90ef1)) _(by Chris)_
+- **api**: enforce protected paths, fix cache invalidation, Windows paths, and sandbox checks ([4205186](https://github.com/stacksjs/system-cleaner/commit/4205186)) _(by Chris)_
+- **desktop**: harden agent server, launcher port timeout, SQLite WAL, and scan streaming ([e71f6cd](https://github.com/stacksjs/system-cleaner/commit/e71f6cd)) _(by Chris)_
+- **monitor**: fix macOS disk I/O, memory pressure, process names, and polling overhead ([13d9cf5](https://github.com/stacksjs/system-cleaner/commit/13d9cf5)) _(by Chris)_
+- **clean,disk**: fix Safari/Firefox privacy cleaning, similar-image batching, and duplicate hard-links ([e59da4c](https://github.com/stacksjs/system-cleaner/commit/e59da4c)) _(by Chris)_
+- **core**: harden plist parsing, sandbox grant checks, cache bounds, and orphan sizing ([2c40524](https://github.com/stacksjs/system-cleaner/commit/2c40524)) _(by Chris)_
+- **security**: eliminate shell injection and unsafe defaults in startup and CLI ([25ea349](https://github.com/stacksjs/system-cleaner/commit/25ea349)) _(by Chris)_
+- **security**: harden path safety, trash validation, and exec timeout cleanup ([fe308ca](https://github.com/stacksjs/system-cleaner/commit/fe308ca)) _(by Chris)_
+- bound browser checks during extension removal ([e49aab7](https://github.com/stacksjs/system-cleaner/commit/e49aab7)) _(by Chris)_
+- **store**: measure granted folders inside the app ([759cc91](https://github.com/stacksjs/system-cleaner/commit/759cc91)) _(by Chris)_
+- **store**: measure disk space inside the sandbox ([57e3998](https://github.com/stacksjs/system-cleaner/commit/57e3998)) _(by Chris)_
+- **store**: bundle Craft with folder access support ([aa4050d](https://github.com/stacksjs/system-cleaner/commit/aa4050d)) _(by Chris)_
+- deliver macOS cleanup notifications in the foreground ([a03d8e1](https://github.com/stacksjs/system-cleaner/commit/a03d8e1)) _(by Chris)_
+- **store**: skip the direct installer during Store builds ([b2d91ad](https://github.com/stacksjs/system-cleaner/commit/b2d91ad)) _(by Chris)_
+- **store**: restore sandbox detection and installer permissions ([9cb78cb](https://github.com/stacksjs/system-cleaner/commit/9cb78cb)) _(by Chris)_
+
+## ⚡ Performance Improvements
+
+- **core,clean**: async plist reads, self-closing dict fix, and concurrent orphan scans ([48e7e10](https://github.com/stacksjs/system-cleaner/commit/48e7e10)) _(by Chris)_
+
+## ✅ Tests
+
+- **update**: compare relative relaunch loop durations to prevent load flakes ([b19f2f8](https://github.com/stacksjs/system-cleaner/commit/b19f2f8)) _(by Chris)_
+- align cleanup scan guard, history invalidation, and relaunch timing assertions ([8b1122e](https://github.com/stacksjs/system-cleaner/commit/8b1122e)) _(by Chris)_
+
+## 💚 Continuous Integration
+
+- **store**: publish Mac App Store releases and sync listing via Pantry ([dbac1cc](https://github.com/stacksjs/system-cleaner/commit/dbac1cc)) _(by Chris)_
+
+## 🔧 Chores
+
+- **config**: remove duplicate config/stx.ts, sync stx router config, and align macOS 15 requirement ([eab6137](https://github.com/stacksjs/system-cleaner/commit/eab6137)) _(by Chris)_
+
+## 🎉 Miscellaneous
+
+- Merge remote-tracking branch 'origin/main' into codex/mac-app-store-validation ([0860fc0](https://github.com/stacksjs/system-cleaner/commit/0860fc0)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.0.1...v1.0.2)
 
 ## ✨ Features
