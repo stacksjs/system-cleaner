@@ -25,28 +25,29 @@ SystemCleaner ships two artifacts from one tag:
 | Signed `.pkg` delivered to App Store Connect | `Publish Mac App Store` | macOS |
 
 Both run for version tags. The Store job requires the repository variable
-`APPLE_STORE_ENABLED` and validates the package by default.
+`APPLE_STORE_ENABLED` and delivers the signed package to App Store Connect via Pantry on every release tag.
 
 ## What runs where
 
-`buddy` builds and signs. Pantry prepares the keychain and delivers packages.
+`buddy` builds and signs. Pantry prepares the keychain, delivers packages, and syncs the App Store listing.
 
 1. **`pantry-pm/pantry/packages/action`** with `apple-signing` creates an
    ephemeral keychain, imports the application and installer identities, writes
    the provisioning profile, and deletes the keychain in its post step — which
    runs even if the job is cancelled.
 2. **`bun run build:app-store`** builds the Craft-backed app and prepares its
-   bundled migrations for an installed copy. Buddy applies the App Sandbox
-   entitlements, signs the helper before the parent, and produces the installer `.pkg`.
-3. **`ts-pantry app-store:deliver`** validates or uploads the package to
-   App Store Connect.
+   bundled migrations for an installed copy. Buddy reads the marketing version
+   from `package.json`, applies the App Sandbox entitlements, signs the helper
+   before the parent, and produces the installer `.pkg`.
+3. **`ts-pantry app-store:deliver`** validates and uploads the package to
+   App Store Connect, and **`ts-pantry app-store:listing`** applies
+   `app-store.config.ts` and attaches the processed build to the release version.
 
-## Validate before you upload
+## Validate or publish
 
-A tag push builds and signs the package and checks it against App Store Connect.
+A tag push (`v*`) builds, signs, validates, and uploads the package to App Store Connect via Pantry, then syncs the listing metadata and attaches the processed build.
 
-To upload, run **Publish Mac App Store** with `upload` enabled and the next build
-number after checking the app locally.
+To dry-run validation without uploading, dispatch **Publish Mac App Store** with `upload` unchecked. To also submit for App Review in CI, configure the `APP_STORE_REVIEW_CONTACT` secret and dispatch with `submit` checked.
 
 A Store build number is immutable. Retry a failed upload with the same signed
 artifact; only rebuild with a new number when the binary itself changes.

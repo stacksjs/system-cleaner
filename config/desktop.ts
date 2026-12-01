@@ -23,7 +23,7 @@ export default {
     githubUpdates: 'stacksjs/system-cleaner',
     appStore: {
       teamId: '3JJRNQW6B7',
-      version: '1.0.0',
+      // Marketing version comes from package.json so every release tag ships with the right CFBundleShortVersionString.
       minimumSystemVersion: '15.0',
       category: 'public.app-category.utilities',
       icon: 'resources/assets/images/AppIcon.icns',

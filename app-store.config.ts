@@ -9,6 +9,40 @@
  */
 import { readFileSync } from 'node:fs'
 
+function latestWhatsNew(): string {
+  try {
+    const changelog = readFileSync(new URL('./CHANGELOG.md', import.meta.url), 'utf8')
+    const firstCompare = changelog.indexOf('[Compare changes](')
+    if (firstCompare === -1) return 'Bug fixes, safety improvements, and Mac App Store enhancements.'
+    const afterFirst = changelog.slice(firstCompare + 1)
+    const nextCompare = afterFirst.indexOf('[Compare changes](')
+    const section = nextCompare === -1 ? afterFirst : afterFirst.slice(0, nextCompare)
+    const bullets: string[] = []
+    let keepHeading = false
+    for (const rawLine of section.split('\n')) {
+      const line = rawLine.trim()
+      if (line.startsWith('## ')) {
+        keepHeading = /Features|Bug Fixes/i.test(line)
+        continue
+      }
+      if (!keepHeading || !line.startsWith('- ')) continue
+      const cleaned = line
+        .slice(2)
+        .replace(/\s*\(\[[0-9a-f]+\]\([^)]*\)\)/g, '')
+        .replace(/\s*_\(by [^)]+\)_/g, '')
+        .replace(/\s*\(\[#\d+\]\([^)]*\)\)/g, '')
+        .replace(/^\*\*[^*]+\*\*:\s*/, '')
+        .trim()
+      if (cleaned) bullets.push(`• ${cleaned.charAt(0).toUpperCase()}${cleaned.slice(1)}`)
+    }
+    if (bullets.length === 0) return 'Bug fixes, safety improvements, and Mac App Store enhancements.'
+    return bullets.join('\n').slice(0, 3900)
+  }
+  catch {
+    return 'Bug fixes, safety improvements, and Mac App Store enhancements.'
+  }
+}
+
 const description = `SystemCleaner shows you what is filling your Mac before you delete anything.
 
 Give it your home folder once, and it sizes the caches, logs and leftovers that are safe to clear, maps where the rest of your disk went, and lists what takes up room you forgot about. Nothing is removed until you have seen it and said yes, and removed files go to the Trash, so you can change your mind.
@@ -33,7 +67,7 @@ export default {
   promotionalText: 'Find the caches, leftovers and forgotten files filling your Mac, see each one before it goes, and keep every scan on your own machine.',
   description,
   keywords: 'cleaner,disk,storage,junk,cache,space,duplicates,large files,uninstall,leftovers,cleanup',
-  whatsNew: 'The first Mac App Store release of SystemCleaner.',
+  whatsNew: latestWhatsNew(),
   marketingUrl: 'https://system-cleaner.app',
   supportUrl: 'https://github.com/stacksjs/system-cleaner/issues',
   privacyPolicyUrl: 'https://github.com/stacksjs/system-cleaner/blob/main/PRIVACY.md',

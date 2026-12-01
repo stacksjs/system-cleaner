@@ -1,14 +1,14 @@
 name: Publish Mac App Store
 
-# Buddy packages the local launcher under Craft's App Store host. Configure
-# DESKTOP_STORE_BUN_URL and DESKTOP_STORE_BUN_SHA256 with a pinned arm64 Bun
-# executable built with upstream ICU (see docs/guide/mac-app-store.md).
+# Buddy packages the local launcher under Craft's App Store host, and Pantry
+# handles Apple signing, package delivery (`app-store:deliver`), and listing
+# sync (`app-store:listing`). Configure DESKTOP_STORE_BUN_URL and
+# DESKTOP_STORE_BUN_SHA256 with a pinned arm64 Bun executable built with
+# upstream ICU (see docs/guide/mac-app-store.md).
 #
-# Tag pushes validate the signed package against App Store Connect without
-# uploading it, so a signing or entitlement regression surfaces on the release
-# that caused it. Uploading is a deliberate act: dispatch this workflow with
-# `upload` checked and the next build number. A build number is immutable, so
-# an upload cannot be retracted and burns that number.
+# Release tag pushes (`v*`) build, sign, validate, and upload the package to
+# App Store Connect via Pantry, then sync the listing metadata and attach the
+# processed build. Dispatch manually with `upload: false` to validate only.
 #
 # Nothing runs until the repository variable APPLE_STORE_ENABLED is `true`,
 # which is set once these secrets exist:
@@ -26,11 +26,16 @@ on:
   workflow_dispatch:
     inputs:
       build-number:
-        description: CFBundleVersion for this upload; one higher than the last build App Store Connect accepted
-        required: true
+        description: CFBundleVersion for this build (defaults to github.run_number)
+        required: false
         type: string
       upload:
-        description: Upload to App Store Connect (unchecked only validates)
+        description: Upload to App Store Connect via Pantry (uncheck to validate only)
+        required: false
+        default: true
+        type: boolean
+      submit:
+        description: Submit to App Review after listing sync (requires APP_STORE_REVIEW_CONTACT secret)
         required: false
         default: false
         type: boolean
@@ -43,7 +48,7 @@ jobs:
     name: Mac App Store package
     if: ${{ vars.APPLE_STORE_ENABLED == 'true' }}
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v7
@@ -58,9 +63,9 @@ jobs:
       # and writes the provisioning profile.
       - name: Setup Pantry
         id: pantry
-        uses: pantry-pm/pantry/packages/action@v0.11.210
+        uses: pantry-pm/pantry/packages/action@v0.11.231
         with:
-          version: '0.11.210'
+          version: '0.11.231'
           apple-signing: 'true'
           apple-signing-application-certificate: ${{ secrets.APPLE_STORE_APP_CERTIFICATE_BASE64 }}
           apple-signing-installer-certificate: ${{ secrets.APPLE_STORE_INSTALLER_CERTIFICATE_BASE64 }}
@@ -83,42 +88,105 @@ jobs:
           chmod +x "$runtime"
           echo "DESKTOP_BUN_EXECUTABLE=$runtime" >> "$GITHUB_ENV"
 
-      # app-store:package and app-store:deliver ship after ts-pantry 0.11.210.
       - name: Install the ts-pantry CLI
         run: |
           mkdir -p "$RUNNER_TEMP/ts-pantry"
           cd "$RUNNER_TEMP/ts-pantry"
           bun init -y >/dev/null
-          bun add ts-pantry@latest
+          bun add ts-pantry@0.11.231
           echo "TS_PANTRY_CLI=$RUNNER_TEMP/ts-pantry/node_modules/ts-pantry/dist/bin/cli.js" >> "$GITHUB_ENV"
+
+      - name: Resolve Store version and build number
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_BUILD_NUMBER: ${{ inputs.build-number }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          pkg_version=$(bun -e "console.log(JSON.parse(await Bun.file('package.json').text()).version)")
+          if [ "$EVENT_NAME" = "push" ] && [ "${REF_NAME#v}" != "$REF_NAME" ]; then
+            app_version="${REF_NAME#v}"
+          else
+            app_version="$pkg_version"
+          fi
+          build_number="${INPUT_BUILD_NUMBER:-$RUN_NUMBER}"
+          echo "APPLE_APP_VERSION=$app_version" >> "$GITHUB_ENV"
+          echo "APPLE_BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
+          echo "Resolved Mac App Store version=$app_version build=$build_number"
 
       - name: Build and package the Store edition
         run: bun run build:app-store
         env:
-          APPLE_BUILD_NUMBER: ${{ inputs.build-number || github.run_number }}
           APPLE_APP_SIGNING_IDENTITY: ${{ steps.pantry.outputs.apple-signing-identity }}
           APPLE_INSTALLER_SIGNING_IDENTITY: ${{ steps.pantry.outputs.apple-signing-installer-identity }}
           APPLE_PROVISIONING_PROFILE: ${{ steps.pantry.outputs.apple-signing-provisioning-profile }}
 
-      - name: ${{ inputs.upload && 'Upload to App Store Connect' || 'Validate against App Store Connect' }}
+      - name: ${{ (github.event_name == 'push' || inputs.upload) && 'Publish to App Store Connect via Pantry' || 'Validate against App Store Connect via Pantry' }}
         run: |
           pkg=$(ls storage/framework/desktop-dist/apple/*.pkg | head -1)
           test -s "$pkg"
-          if [ "$UPLOAD" = true ]; then
-            bun "$TS_PANTRY_CLI" app-store:deliver "$pkg"
+          receipt="$RUNNER_TEMP/app-store-receipt.json"
+          if [ "$SHOULD_UPLOAD" = true ]; then
+            bun "$TS_PANTRY_CLI" app-store:deliver "$pkg" \
+              --bundle-id org.stacksjs.system-cleaner \
+              --app-version "$APPLE_APP_VERSION" \
+              --build-number "$APPLE_BUILD_NUMBER" \
+              --retry-existing | tee "$receipt"
           else
-            bun "$TS_PANTRY_CLI" app-store:deliver "$pkg" --validate-only
+            bun "$TS_PANTRY_CLI" app-store:deliver "$pkg" \
+              --bundle-id org.stacksjs.system-cleaner \
+              --app-version "$APPLE_APP_VERSION" \
+              --build-number "$APPLE_BUILD_NUMBER" \
+              --validate-only | tee "$receipt"
           fi
         env:
-          UPLOAD: ${{ inputs.upload }}
+          SHOULD_UPLOAD: ${{ github.event_name == 'push' || inputs.upload }}
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
 
-      - name: Keep the package
+      - name: Sync App Store listing and attach build via Pantry
+        if: ${{ github.event_name == 'push' || inputs.upload }}
+        run: |
+          key_file="$RUNNER_TEMP/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s\n' "$APP_STORE_CONNECT_PRIVATE_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          args=(
+            app-store:listing
+            --bundle-id org.stacksjs.system-cleaner
+            --app-version "$APPLE_APP_VERSION"
+            --build-number "$APPLE_BUILD_NUMBER"
+            --api-key-path "$key_file"
+          )
+          if [ "$SHOULD_SUBMIT" = true ] && [ -n "${APP_STORE_REVIEW_CONTACT:-}" ]; then
+            args+=(--submit)
+          fi
+          set +e
+          output=$(bun "$TS_PANTRY_CLI" "${args[@]}" 2>&1)
+          status=$?
+          set -e
+          echo "$output"
+          if [ "$status" -ne 0 ]; then
+            if echo "$output" | grep -qiE "is not editable|is already (WAITING_FOR_REVIEW|IN_REVIEW|PENDING_DEVELOPER_RELEASE|READY_FOR_SALE)"; then
+              echo "::warning::Build $APPLE_APP_VERSION ($APPLE_BUILD_NUMBER) was uploaded to App Store Connect, but the App Store version is currently locked for editing. Attach it once the current review completes."
+              exit 0
+            fi
+            exit "$status"
+          fi
+        env:
+          SHOULD_SUBMIT: ${{ inputs.submit == true }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          APP_STORE_REVIEW_CONTACT: ${{ secrets.APP_STORE_REVIEW_CONTACT }}
+
+      - name: Keep the package and delivery receipt
         uses: actions/upload-artifact@v4
         with:
           name: mac-app-store-pkg
-          path: storage/framework/desktop-dist/apple/*.pkg
+          path: |
+            storage/framework/desktop-dist/apple/*.pkg
+            ${{ runner.temp }}/app-store-receipt.json
           if-no-files-found: error
           retention-days: 7
