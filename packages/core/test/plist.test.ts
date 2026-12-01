@@ -82,6 +82,25 @@ describe('parsePlist (XML)', () => {
     expect(r.keepAlive).toBe(false)
     expect(r.disabled).toBe(false)
   })
+
+  it('does not misread an adjacent key <true/> as true for a <false/> field', () => {
+    const adjacentPath = path.join(TMP, 'adjacent.plist')
+    fs.writeFileSync(adjacentPath, `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.a &amp; b</string>
+  <key>Disabled</key>
+  <false/>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>`)
+    const r = parsePlist(adjacentPath)
+    expect(r.label).toBe('com.example.a & b')
+    expect(r.disabled).toBe(false)
+    expect(r.runAtLoad).toBe(true)
+  })
 })
 
 describe('parsePlistToObject (XML)', () => {
@@ -91,6 +110,34 @@ describe('parsePlistToObject (XML)', () => {
     expect(o.RunAtLoad).toBe(true)
     expect(o.KeepAlive).toBe(false)
     expect(o.ProgramArguments).toEqual(['/usr/local/bin/thing', '--flag'])
+  })
+
+  it('keeps top-level keys intact when nested dicts reuse key names', () => {
+    const nestedPath = path.join(TMP, 'nested.plist')
+    fs.writeFileSync(nestedPath, `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.example.top</string>
+  <key>CFBundleName</key>
+  <string>Top &amp; App</string>
+  <key>Offset</key>
+  <integer>-42</integer>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleIdentifier</key>
+      <string>com.example.nested</string>
+      <key>CFBundleName</key>
+      <string>Nested</string>
+    </dict>
+  </array>
+</dict>
+</plist>`)
+    const o = parsePlistToObject(nestedPath)
+    expect(o.CFBundleIdentifier).toBe('com.example.top')
+    expect(o.CFBundleName).toBe('Top & App')
+    expect(o.Offset).toBe('-42')
   })
 })
 

@@ -61,9 +61,16 @@ export function grantedFolders(env: NodeJS.ProcessEnv = process.env): string[] {
  * above it. A grant inside it (only Downloads, say) is not enough for the
  * cleaning targets, which live under `~/Library`.
  */
+function stripTrailingSlashes(folder: string): string {
+  return folder.length > 1 ? folder.replace(/\/+$/, '') || '/' : folder
+}
+
 export function homeIsGranted(env: NodeJS.ProcessEnv = process.env): boolean {
-  const home = realHomeFolder(env)
-  return grantedFolders(env).some(folder => home === folder || home.startsWith(folder.endsWith('/') ? folder : `${folder}/`))
+  const home = stripTrailingSlashes(realHomeFolder(env))
+  return grantedFolders(env).some((raw) => {
+    const folder = stripTrailingSlashes(raw)
+    return home === folder || home.startsWith(folder === '/' ? '/' : `${folder}/`)
+  })
 }
 
 /**

@@ -1,5 +1,5 @@
 import * as path from 'node:path'
-import { exec, HOME, macPaths, pathExists, safeReadDir, safeStat, shellEscape, readAppInfoPlist } from '@system-cleaner/core'
+import { exec, getDirSize, HOME, macPaths, pathExists, safeReadDir, safeStat, shellEscape, readAppInfoPlist } from '@system-cleaner/core'
 
 /**
  * Where an installed `.app` lives, read directly rather than through
@@ -332,8 +332,5 @@ async function getInstalledApps(): Promise<InstalledApps> {
 }
 
 async function getDirSizeQuick(dirPath: string): Promise<number> {
-  const result = await exec(`du -sk ${shellEscape(dirPath)} 2>/dev/null | cut -f1`, { timeout: 5000 })
-  if (!result.ok)
-    return 0
-  return (Number.parseInt(result.stdout) || 0) * 1024
+  return getDirSize(dirPath)
 }

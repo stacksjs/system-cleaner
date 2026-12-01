@@ -1,5 +1,5 @@
 import type { CleanTarget } from './types'
-import { HOME, isWithinHome, macPaths, PLATFORM, SANDBOXED } from '@system-cleaner/core'
+import { HOME, isPermissionGated, isWithinHome, macPaths, PLATFORM, SANDBOXED } from '@system-cleaner/core'
 import { WINDOWS_TARGETS } from './categories-windows'
 import { c, iconForCategory, t } from './target-factory'
 
@@ -422,9 +422,10 @@ const PLATFORM_TARGETS: CleanTarget[] = PLATFORM === 'windows' ? WINDOWS_TARGETS
  * would always measure 0 B and fail to clean, so it is left out rather than
  * listed as nothing to do.
  */
-export const CLEAN_TARGETS: CleanTarget[] = SANDBOXED
+export const CLEAN_TARGETS: CleanTarget[] = (SANDBOXED
   ? PLATFORM_TARGETS.filter(target => target.category !== 'trash' && isWithinHome(target.path))
   : PLATFORM_TARGETS
+).filter(target => !isPermissionGated(target.path))
 
 /**
  * Get all clean targets, optionally filtered by category

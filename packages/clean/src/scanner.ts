@@ -1,11 +1,20 @@
 import * as fs from 'node:fs'
-import { formatBytes, getDirSize, pathExists, safeStat } from '@system-cleaner/core'
+import { formatBytes, getDirSize, isPermissionGated, pathExists, safeStat } from '@system-cleaner/core'
 import type { CleanTarget, CleanScanResult } from './types'
 
 /**
  * Scan a single clean target to determine if it exists and its size
  */
 export async function scanTarget(target: CleanTarget): Promise<CleanScanResult> {
+  if (isPermissionGated(target.path)) {
+    return {
+      target,
+      sizeBytes: 0,
+      sizeFormatted: '0 B',
+      exists: false,
+      itemCount: 0,
+    }
+  }
   const exists = pathExists(target.path)
   if (!exists) {
     return {

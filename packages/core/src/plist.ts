@@ -48,6 +48,15 @@ function readPlistAsXml(filepath: string): string {
   }
 }
 
+function decodeXmlEntities(value: string): string {
+  return value
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', '\'')
+    .replaceAll('&amp;', '&')
+}
+
 /**
  * Parse a macOS plist (XML or binary) and extract launch-agent fields.
  */
@@ -56,7 +65,7 @@ export function parsePlist(filepath: string): PlistEntry {
 
   const getStringField = (key: string): string => {
     const match = content.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`))
-    return match ? match[1] : ''
+    return match ? decodeXmlEntities(match[1]) : ''
   }
 
   const getBoolField = (key: string): boolean => {
@@ -65,7 +74,7 @@ export function parsePlist(filepath: string): PlistEntry {
     if (keyIdx === -1)
       return false
     const after = content.substring(keyIdx + keyTag.length, keyIdx + keyTag.length + 50)
-    return /\s*<true[\s/>]/.test(after)
+    return /^\s*<true[\s/>]/.test(after)
   }
 
   const getArrayField = (key: string): string[] => {
@@ -74,14 +83,14 @@ export function parsePlist(filepath: string): PlistEntry {
     if (keyIdx === -1)
       return []
     const afterKey = content.substring(keyIdx + keyPattern.length)
-    const arrayMatch = afterKey.match(/\s*<array>([\s\S]*?)<\/array>/)
+    const arrayMatch = afterKey.match(/^\s*<array>([\s\S]*?)<\/array>/)
     if (!arrayMatch)
       return []
     const strings: string[] = []
     const stringPattern = /<string>([^<]*)<\/string>/g
     let m: RegExpExecArray | null
     while ((m = stringPattern.exec(arrayMatch[1])) !== null) {
-      strings.push(m[1])
+      strings.push(decodeXmlEntities(m[1]))
     }
     return strings
   }
@@ -97,25 +106,39 @@ export function parsePlist(filepath: string): PlistEntry {
 
 /**
  * Parse a plist (XML or binary) to a generic key-value object.
+ * Tracks `<dict>` nesting depth so nested dictionaries (e.g. `CFBundleURLTypes`)
+ * never overwrite top-level keys like `CFBundleIdentifier` or `CFBundleName`.
  */
 export function parsePlistToObject(filepath: string): Record<string, string | boolean | string[]> {
   const content = readPlistAsXml(filepath)
   const result: Record<string, string | boolean | string[]> = {}
 
-  const keyPattern = /<key>([^<]+)<\/key>/g
+  const tokenPattern = /<(\/?dict)\b[^>]*>|<key>([^<]+)<\/key>/g
+  let dictDepth = 0
   let match: RegExpExecArray | null
 
-  while ((match = keyPattern.exec(content)) !== null) {
-    const key = match[1]
+  while ((match = tokenPattern.exec(content)) !== null) {
+    if (match[1] === 'dict') {
+      dictDepth++
+      continue
+    }
+    if (match[1] === '/dict') {
+      dictDepth = Math.max(0, dictDepth - 1)
+      continue
+    }
+    if (dictDepth !== 1)
+      continue
+
+    const key = decodeXmlEntities(match[2])
     const afterKey = content.substring(match.index + match[0].length).trim()
 
     if (afterKey.startsWith('<string>')) {
-      const valMatch = afterKey.match(/<string>([^<]*)<\/string>/)
+      const valMatch = afterKey.match(/^<string>([^<]*)<\/string>/)
       if (valMatch)
-        result[key] = valMatch[1]
+        result[key] = decodeXmlEntities(valMatch[1])
     }
     else if (afterKey.startsWith('<integer>')) {
-      const intMatch = afterKey.match(/<integer>(\d+)<\/integer>/)
+      const intMatch = afterKey.match(/^<integer>(-?\d+)<\/integer>/)
       if (intMatch)
         result[key] = intMatch[1]
     }
@@ -126,13 +149,13 @@ export function parsePlistToObject(filepath: string): Record<string, string | bo
       result[key] = false
     }
     else if (afterKey.startsWith('<array>')) {
-      const arrayMatch = afterKey.match(/<array>([\s\S]*?)<\/array>/)
+      const arrayMatch = afterKey.match(/^<array>([\s\S]*?)<\/array>/)
       if (arrayMatch) {
         const strings: string[] = []
         const strPattern = /<string>([^<]*)<\/string>/g
         let m: RegExpExecArray | null
         while ((m = strPattern.exec(arrayMatch[1])) !== null) {
-          strings.push(m[1])
+          strings.push(decodeXmlEntities(m[1]))
         }
         result[key] = strings
       }

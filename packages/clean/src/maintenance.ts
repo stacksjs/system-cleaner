@@ -105,7 +105,7 @@ const MACOS_TASKS: Omit<MaintenanceTask, 'elevationLabel'>[] = [
     name: 'Compact Mail & Safari Databases',
     description: 'VACUUM the Mail and Safari SQLite databases',
     effect: 'Shrinks databases that have grown far past their content, and speeds up search in both',
-    command: 'pgrep -x Mail >/dev/null && echo "SKIP: Mail is running" || find ~/Library -name "*.db" -path "*/Mail/*" -exec sqlite3 {} "VACUUM;" \\; 2>/dev/null; pgrep -x Safari >/dev/null && echo "SKIP: Safari is running" || find ~/Library -name "*.db" -path "*/Safari/*" -exec sqlite3 {} "VACUUM;" \\; 2>/dev/null',
+    command: 'pgrep -x Mail >/dev/null && echo "SKIP: Mail is running" || (test -d ~/Library/Mail && find ~/Library/Mail -name "*.db" -exec sqlite3 {} "VACUUM;" \\; 2>/dev/null || true); pgrep -x Safari >/dev/null && echo "SKIP: Safari is running" || (test -d ~/Library/Safari && find ~/Library/Safari -name "*.db" -exec sqlite3 {} "VACUUM;" \\; 2>/dev/null || true)',
     requiresSudo: false,
     category: 'storage',
     icon: 'i-f7-doc-chart-fill',
@@ -115,7 +115,7 @@ const MACOS_TASKS: Omit<MaintenanceTask, 'elevationLabel'>[] = [
     name: 'Check Preference Files',
     description: 'Lint every .plist in ~/Library/Preferences and report the corrupt ones',
     effect: 'Names the preference files behind an app that forgets its settings on every launch',
-    command: 'find ~/Library/Preferences -name "*.plist" -exec plutil -lint {} \\; 2>&1 | grep -v "OK$" | head -40',
+    command: 'find ~/Library/Preferences -name "*.plist" -exec plutil -lint {} \\; 2>&1 | { grep -v "OK$" || true; } | head -40',
     requiresSudo: false,
     category: 'storage',
     icon: 'i-f7-gear-alt-fill',
@@ -305,22 +305,42 @@ export async function runMaintenanceTask(id: string): Promise<MaintenanceRunResu
 
 /** Run a cmd.exe command line, without a shell wrapper in between. */
 async function runThroughCmd(command: string): Promise<{ ok: boolean, stdout: string, stderr: string }> {
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const proc = Bun.spawn(['cmd.exe', '/d', '/c', command], {
       stdout: 'pipe',
       stderr: 'pipe',
       stdin: 'ignore',
     })
-    const timer = setTimeout(() => proc.kill(), 120_000)
-    const [stdout, stderr] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-    ])
-    const code = await proc.exited
-    clearTimeout(timer)
-    return { ok: code === 0, stdout, stderr }
+    const TIMED_OUT = Symbol('cmd-timeout')
+    const collected = (async () => {
+      const [stdout, stderr] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+      ])
+      const code = await proc.exited
+      return { ok: code === 0, stdout, stderr }
+    })()
+    const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(TIMED_OUT)
+        try { proc.kill() }
+        catch {}
+      }, 120_000)
+    })
+    const settled = await Promise.race([collected, deadline])
+    if (settled === TIMED_OUT) {
+      collected.catch(() => {})
+      void (proc.stdout as ReadableStream<Uint8Array>).cancel().catch(() => {})
+      void (proc.stderr as ReadableStream<Uint8Array>).cancel().catch(() => {})
+      return { ok: false, stdout: '', stderr: 'timed out after 120000ms' }
+    }
+    return settled
   }
   catch (err) {
     return { ok: false, stdout: '', stderr: err instanceof Error ? err.message : String(err) }
+  }
+  finally {
+    if (timer) clearTimeout(timer)
   }
 }
