@@ -214,18 +214,45 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
  * running, and a second copy of the app.
  */
 async function readPort(): Promise<number> {
-  const deadline = Date.now() + STARTUP_TIMEOUT_MS
+  const reader = (agent.stdout as ReadableStream<Uint8Array>).getReader()
   const decoder = new TextDecoder()
   let buffered = ''
+  const deadline = Date.now() + STARTUP_TIMEOUT_MS
 
-  for await (const chunk of agent.stdout as ReadableStream<Uint8Array>) {
-    buffered += decoder.decode(chunk, { stream: true })
-    const match = buffered.match(/listening on http:\/\/127\.0\.0\.1:(\d+)/)
-    if (match)
-      return Number(match[1])
-    if (Date.now() > deadline)
-      break
+  try {
+    while (true) {
+      const remaining = deadline - Date.now()
+      if (remaining <= 0)
+        break
+
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const next = await Promise.race([
+        reader.read(),
+        new Promise<{ done: true, value: undefined }>((resolve) => {
+          timer = setTimeout(() => resolve({ done: true, value: undefined }), remaining)
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer)
+      })
+
+      if (next.done || !next.value)
+        break
+
+      buffered += decoder.decode(next.value, { stream: true })
+      const match = buffered.match(/listening on http:\/\/127\.0\.0\.1:(\d+)/)
+      if (match) {
+        // Keep draining stdout in the background so later writes never hit EPIPE.
+        void (async () => {
+          try {
+            while (!(await reader.read()).done) {}
+          }
+          catch {}
+        })()
+        return Number(match[1])
+      }
+    }
   }
+  catch {}
 
   fail('the agent server did not report a port')
 }

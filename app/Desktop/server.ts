@@ -74,7 +74,13 @@ const MIME: Record<string, string> = {
  * before giving up.
  */
 function resolveStaticFile(webRoot: string, urlPath: string): string | null {
-  const decoded = decodeURIComponent(urlPath)
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(urlPath)
+  }
+  catch {
+    return null
+  }
   const cleaned = decoded.replace(/\/+$/, '') || '/index'
 
   const candidates = cleaned === '/index'
@@ -132,6 +138,8 @@ export function ensureSchema(databasePath: string, migrationsDir: string): void 
 
   const db = new Database(databasePath)
   try {
+    db.run('PRAGMA journal_mode = WAL')
+    db.run('PRAGMA busy_timeout = 5000')
     for (const file of files)
       db.run(fs.readFileSync(path.join(migrationsDir, file), 'utf8'))
   }
@@ -185,6 +193,13 @@ export async function startAgentServer(options: AgentServerOptions) {
         return Response.redirect(`${url.origin}/app`, 302)
 
       if (url.pathname.startsWith('/api/')) {
+        // Reject cross-origin requests from arbitrary web pages trying to reach
+        // the static loopback port.
+        const origin = req.headers.get('origin')
+        const fetchSite = req.headers.get('sec-fetch-site')?.toLowerCase()
+        if ((origin && origin !== url.origin) || fetchSite === 'cross-site')
+          return Response.json({ success: false, error: 'Cross-origin API request rejected' }, { status: 403 })
+
         const handler = routes.get(`${req.method} ${url.pathname}`)
         if (!handler)
           return Response.json({ success: false, error: 'Unknown endpoint' }, { status: 404 })
@@ -262,12 +277,12 @@ export async function runAgent(): Promise<void> {
       await finishActivity(activityId, outcome.errors.length ? (outcome.freedBytes > 0 ? 'partial' : 'failed') : 'completed')
       // stdout is the launch agent's log file, which is the only place anyone
       // will look to find out whether last night's clean ran.
-      Bun.write(Bun.stdout, `${outcome.ranAt} cleaned ${outcome.targets} item(s), freed ${outcome.freedFormatted}${outcome.errors.length > 0 ? `, ${outcome.errors.length} error(s): ${outcome.errors.slice(0, 3).join('; ')}` : ''}\n`)
+      await Bun.write(Bun.stdout, `${outcome.ranAt} cleaned ${outcome.targets} item(s), freed ${outcome.freedFormatted}${outcome.errors.length > 0 ? `, ${outcome.errors.length} error(s): ${outcome.errors.slice(0, 3).join('; ')}` : ''}\n`)
       process.exit(0)
     }
     catch (err) {
       await finishActivity(activityId, 'failed')
-      Bun.write(Bun.stdout, `${new Date().toISOString()} scheduled clean failed: ${err instanceof Error ? err.message : String(err)}\n`)
+      await Bun.write(Bun.stdout, `${new Date().toISOString()} scheduled clean failed: ${err instanceof Error ? err.message : String(err)}\n`)
       process.exit(1)
     }
   }
@@ -297,18 +312,21 @@ export async function runAgent(): Promise<void> {
       stopping = true
       // Release the remembered address before the replacement launcher starts.
       void server.stop(true)
-      void cancelAllScans().finally(async () => {
-        await closeDesktopActivity(activityId)
+      const cancelWithTimeout = Promise.race([
+        cancelAllScans().catch(() => {}),
+        Bun.sleep(1500),
+      ])
+      void cancelWithTimeout.finally(async () => {
+        try { await closeDesktopActivity(activityId) }
+        catch {}
         process.exit(0)
       })
     })
   }
 
   // The launcher reads this line to learn which port the OS handed out.
-  // Written to stdout explicitly rather than through `console.warn`, which
-  // goes to stderr — the launcher pipes stdout and inherits stderr, so a
-  // `console.warn` here left it waiting for a port that never arrived.
-  Bun.write(Bun.stdout, `system-cleaner-agent listening on ${server.url.origin}\n`)
+  // Flush before warming the first screen so heavy scans never delay startup.
+  await Bun.write(Bun.stdout, `system-cleaner-agent listening on ${server.url.origin}\n`)
 
   warmFirstScreen()
 }

@@ -21,6 +21,11 @@ let pending: Promise<SystemStatus> | undefined
 let diskRead: ReturnType<typeof getPrimaryDiskInfo> | undefined
 let diskReadAt = 0
 
+export function invalidateSystemStatusDiskCache(): void {
+  diskRead = undefined
+  diskReadAt = 0
+}
+
 /** No process listings, cleanup walks, or startup-item scans for a tray refresh. */
 export function getSystemStatus(): Promise<SystemStatus> {
   if (pending) return pending

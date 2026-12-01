@@ -7,6 +7,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
 import { text as readText } from 'node:stream/consumers'
+import { fileURLToPath } from 'node:url'
 import type { ScanRequest } from './disk-scan'
 import type { ScanProgress, ScanResult } from './scan-jobs'
 import { ScanJobs } from './scan-jobs'
@@ -19,7 +20,7 @@ function scannerCommand(): string[] {
   const sibling = path.join(path.dirname(process.execPath), 'system-cleaner-scan')
   if (fs.existsSync(sibling)) return [sibling]
   return path.basename(process.execPath).replace(/\.exe$/, '') === 'bun'
-    ? [process.execPath, new URL('./disk-scan.ts', import.meta.url).pathname]
+    ? [process.execPath, fileURLToPath(new URL('./disk-scan.ts', import.meta.url))]
     : [process.execPath, 'scan']
 }
 
@@ -94,8 +95,12 @@ async function runWorker({ request, hardTimeoutMs }: WorkerRequest, signal: Abor
     clearInterval(ticker)
     clearTimeout(deadline)
     signal.removeEventListener('abort', stop)
-    if (stopped) await stopped
-    fs.rmSync(directory, { recursive: true, force: true })
+    try {
+      if (stopped) await stopped
+    }
+    finally {
+      fs.rmSync(directory, { recursive: true, force: true })
+    }
   }
 }
 

@@ -105,6 +105,19 @@ describe('agent static files', () => {
     finally {
       await second.stop()
     }
+  }, 30_000)
+
+  it('answers malformed percent-encoded URLs with 404 instead of crashing', async () => {
+    const response = await fetch(`http://127.0.0.1:${agent.port}/%E0%A4%A`)
+    expect(response.status).toBe(404)
+  })
+
+  it('rejects cross-origin API requests with 403', async () => {
+    const response = await fetch(`http://127.0.0.1:${agent.port}/api/platform`, {
+      method: 'POST',
+      headers: { Origin: 'https://evil.example' },
+    })
+    expect(response.status).toBe(403)
   })
 
   // Craft's App Store host opens `/?session=<token>`; the window belongs in the app.

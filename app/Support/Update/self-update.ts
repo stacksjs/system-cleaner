@@ -16,6 +16,7 @@ import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { SANDBOXED } from '@system-cleaner/core'
 import {
   bundlePathForExecutable,
@@ -97,7 +98,7 @@ function readInstalledVersion(bundlePath: string | null): string {
   }
 
   try {
-    const pkg = JSON.parse(fs.readFileSync(new URL('../../../package.json', import.meta.url).pathname, 'utf8'))
+    const pkg = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../../package.json', import.meta.url)), 'utf8'))
     return typeof pkg.version === 'string' ? pkg.version : '0.0.0'
   }
   catch {
@@ -335,9 +336,12 @@ async function reconcileDownloads(
  * of the process — but every entry point wants it, because it is what the UI
  * shows to say *whose* updates this copy will accept.
  */
+let teamIdResolved = false
+
 async function ensureTeamId(): Promise<void> {
-  if (status.teamId !== null || !bundlePath)
+  if (teamIdResolved || !bundlePath)
     return
+  teamIdResolved = true
   const identity = await readBundleIdentity(bundlePath)
   status = { ...status, teamId: identity.teamId }
 }
