@@ -1,5 +1,6 @@
 import type { CLI } from '@stacksjs/clapp'
 import { formatBytes, HOME, exec, shellEscape } from '@system-cleaner/core'
+import { moveManyToTrash } from '@system-cleaner/disk'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
@@ -52,8 +53,8 @@ export function registerInstallerCommand(app: CLI): void {
           if (result.ok && result.stdout) {
             for (const filePath of result.stdout.split('\n').filter(Boolean)) {
               try {
-                const stat = fs.statSync(filePath)
-                if (stat.isSymbolicLink())
+                const stat = fs.lstatSync(filePath)
+                if (stat.isSymbolicLink() || !stat.isFile())
                   continue
                 installers.push({
                   path: filePath,
@@ -129,25 +130,22 @@ export function registerInstallerCommand(app: CLI): void {
       // Move to trash (safer than rm)
       s.start('Moving to Trash...')
       let freed = 0
+      let moved = 0
+      let failedCount = 0
 
-      for (const file of selectedFiles) {
-        try {
-          if (!options.dryRun) {
-            // Use Finder to move to Trash (recoverable)
-            const escapedPath = file.path.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
-            await exec(`osascript -e 'tell application "Finder" to delete POSIX file "${escapedPath}"'`, { timeout: 10_000 })
-          }
-          freed += file.sizeBytes
-        }
-        catch {
-          // Fallback to rm
-          try {
-            if (!options.dryRun)
-              fs.unlinkSync(file.path)
-            freed += file.sizeBytes
-          }
-          catch { /* skip */ }
-        }
+      if (options.dryRun) {
+        freed = selectedFiles.reduce((sum, f) => sum + f.sizeBytes, 0)
+        moved = selectedFiles.length
+      }
+      else {
+        const sizeByPath = new Map(selectedFiles.map(f => [f.path, f.sizeBytes]))
+        const outcome = await moveManyToTrash(selectedFiles.map(f => f.path))
+        moved = outcome.succeeded.length
+        failedCount = outcome.failed.length
+        for (const p of outcome.succeeded)
+          freed += sizeByPath.get(p) ?? 0
+        for (const f of outcome.failed)
+          log.warn(`Could not trash ${path.basename(f.path)}: ${f.error}`)
       }
       s.stop('Done')
 
@@ -155,7 +153,9 @@ export function registerInstallerCommand(app: CLI): void {
         log.info(`[DRY RUN] Would free: ${formatBytes(freed)}`)
       }
       else {
-        log.success(`Moved ${selectedFiles.length} file(s) to Trash — freed ${formatBytes(freed)}`)
+        log.success(`Moved ${moved} file(s) to Trash — freed ${formatBytes(freed)}`)
+        if (failedCount > 0)
+          log.warn(`${failedCount} file(s) could not be moved to Trash`)
       }
 
       outro('Done')

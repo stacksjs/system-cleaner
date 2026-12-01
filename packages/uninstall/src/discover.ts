@@ -1,5 +1,6 @@
+import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { HOME, appleScriptEscape, pathExists, safeReadDir, safeStat, parsePlist, exec, isWindows, shellEscape } from '@system-cleaner/core'
+import { HOME, appleScriptEscape, pathExists, safeReadDir, safeStat, parsePlist, execFile, isWindows, shellEscape } from '@system-cleaner/core'
 import { readBundleInfo } from './bundle'
 import { discoverWindowsPrograms, toAppInfo } from './apps-windows'
 import { discoverWindowsStartup, toggleWindowsStartupItem } from './startup-windows'
@@ -231,25 +232,38 @@ export async function discoverStartupItems(): Promise<StartupItem[]> {
 function validateLaunchAgentPath(filepath: string): string | null {
   if (!filepath || !path.isAbsolute(filepath)) return null
   const resolved = path.resolve(filepath)
+  if (!resolved.endsWith('.plist')) return null
   const userAgentsDir = path.join(HOME, 'Library/LaunchAgents')
-  const inUser = resolved === userAgentsDir || resolved.startsWith(`${userAgentsDir}/`)
+  const inUser = resolved !== userAgentsDir && resolved.startsWith(`${userAgentsDir}/`)
   const inSystem = resolved.startsWith('/Library/LaunchAgents/') || resolved.startsWith('/Library/LaunchDaemons/')
   if (!inUser && !inSystem) return null
+  try {
+    if (fs.lstatSync(resolved).isSymbolicLink()) return null
+  }
+  catch {
+    // Missing files are handled by the caller's operation.
+  }
   return resolved
+}
+
+/** Run a shell command via osascript administrator privileges without an outer sh -c. */
+async function runElevatedScript(shellCmd: string, timeout: number): Promise<{ success: boolean, error?: string }> {
+  const innerForAS = appleScriptEscape(shellCmd)
+  const result = await execFile(
+    ['osascript', '-e', `do shell script "${innerForAS}" with administrator privileges`],
+    { timeout },
+  )
+  if (!result.ok)
+    return formatOsaError(new Error(result.stderr || result.stdout || 'Operation failed'))
+  return { success: true }
 }
 
 /**
  * Toggle a launch agent on or off.
  *
- * For system agents we go through `osascript -e 'do shell script "..."'`
- * to get a sudo prompt. The shell command is *itself* embedded in an
- * AppleScript double-quoted string — historically the filepath was only
- * shell-escaped (single-quoted), so a path containing `"` (which the
- * `startsWith('/Library/LaunchAgents/')` check did not block) would
- * close the AppleScript literal and inject extra script. We now apply
- * BOTH shell-quoting (for the inner sh) and AppleScript-escaping (for
- * the outer "..."), and validate the resolved path so traversal
- * sequences can't reach non-LaunchAgents files.
+ * System agents invoke `osascript` directly through `execFile` (no outer
+ * `sh -c`) so embedded single quotes or spaces in a path can never break out
+ * of quoting or inject shell commands.
  */
 export async function toggleStartupItem(filepath: string, action: 'enable' | 'disable'): Promise<{ success: boolean, error?: string }> {
   if (isWindows)
@@ -257,23 +271,22 @@ export async function toggleStartupItem(filepath: string, action: 'enable' | 'di
 
   const resolved = validateLaunchAgentPath(filepath)
   if (resolved === null) return { success: false, error: 'Invalid launch agent path' }
-  const isUserAgent = resolved.startsWith(path.join(HOME, 'Library/LaunchAgents'))
-
-  const shellQuoted = shellEscape(resolved)
-  const launchctlCmd = action === 'disable'
-    ? `launchctl unload -w ${shellQuoted}`
-    : `launchctl load -w ${shellQuoted}`
+  const isUserAgent = resolved.startsWith(`${path.join(HOME, 'Library/LaunchAgents')}/`)
 
   try {
     if (isUserAgent) {
-      await exec(`${launchctlCmd} 2>/dev/null`, { timeout: 5000 })
+      const subcmd = action === 'disable' ? 'unload' : 'load'
+      const result = await execFile(['launchctl', subcmd, '-w', resolved], { timeout: 5000 })
+      if (!result.ok)
+        return formatOsaError(new Error(result.stderr || result.stdout || 'Operation failed'))
+      return { success: true }
     }
-    else {
-      const innerForAS = appleScriptEscape(launchctlCmd)
-      const osaCmd = `osascript -e 'do shell script "${innerForAS}" with administrator privileges'`
-      await exec(osaCmd, { timeout: 30000 })
-    }
-    return { success: true }
+
+    const shellQuoted = shellEscape(resolved)
+    const launchctlCmd = action === 'disable'
+      ? `launchctl unload -w ${shellQuoted}`
+      : `launchctl load -w ${shellQuoted}`
+    return await runElevatedScript(launchctlCmd, 30000)
   }
   catch (e: any) {
     return formatOsaError(e)
@@ -282,28 +295,23 @@ export async function toggleStartupItem(filepath: string, action: 'enable' | 'di
 
 /**
  * Remove a launch agent/daemon permanently.
- * Same dual-escaping defense as `toggleStartupItem`.
+ * Same direct `execFile` + dual-escaping defense as `toggleStartupItem`.
  */
 export async function removeStartupItem(filepath: string): Promise<{ success: boolean, error?: string }> {
   const resolved = validateLaunchAgentPath(filepath)
   if (resolved === null) return { success: false, error: 'Invalid launch agent path' }
-  const isUserAgent = resolved.startsWith(path.join(HOME, 'Library/LaunchAgents'))
-
-  const shellQuoted = shellEscape(resolved)
+  const isUserAgent = resolved.startsWith(`${path.join(HOME, 'Library/LaunchAgents')}/`)
 
   try {
     if (isUserAgent) {
-      await exec(`launchctl unload -w ${shellQuoted} 2>/dev/null`, { timeout: 5000 }).catch(() => {})
-      const fs = await import('node:fs')
+      await execFile(['launchctl', 'unload', '-w', resolved], { timeout: 5000 })
       fs.unlinkSync(resolved)
+      return { success: true }
     }
-    else {
-      const cmd = `launchctl unload -w ${shellQuoted} 2>/dev/null; rm -f ${shellQuoted}`
-      const innerForAS = appleScriptEscape(cmd)
-      const osaCmd = `osascript -e 'do shell script "${innerForAS}" with administrator privileges'`
-      await exec(osaCmd, { timeout: 30000 })
-    }
-    return { success: true }
+
+    const shellQuoted = shellEscape(resolved)
+    const cmd = `launchctl unload -w ${shellQuoted} 2>/dev/null; rm -f ${shellQuoted}`
+    return await runElevatedScript(cmd, 30000)
   }
   catch (e: any) {
     return formatOsaError(e)
@@ -368,13 +376,12 @@ export async function removeStartupItems(
         })
         .join('; ')
 
-      try {
-        const innerForAS = appleScriptEscape(cmd)
-        await exec(`osascript -e 'do shell script "${innerForAS}" with administrator privileges'`, { timeout: 60000 })
+      const result = await runElevatedScript(cmd, 60000)
+      if (result.success) {
         succeeded.push(...systemPaths)
       }
-      catch (e: any) {
-        const { error } = formatOsaError(e)
+      else {
+        const error = result.error || 'Operation failed'
         for (const filepath of systemPaths)
           failed.push({ filepath, error })
       }

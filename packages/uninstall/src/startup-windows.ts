@@ -393,22 +393,24 @@ async function toggleShortcut(
   filepath: string,
   action: 'enable' | 'disable',
 ): Promise<{ success: boolean, error?: string }> {
-  const withinStartup = startupFolders().some(f => filepath.toLowerCase().startsWith(f.dir.toLowerCase()))
+  const resolved = path.win32.resolve(filepath)
+  const parent = path.win32.dirname(resolved).toLowerCase()
+  const withinStartup = startupFolders().some(f => parent === path.win32.resolve(f.dir).toLowerCase())
   if (!withinStartup)
     return { success: false, error: 'That path is not in a Startup folder' }
 
-  const isDisabled = filepath.endsWith(DISABLED_SUFFIX)
+  const isDisabled = resolved.endsWith(DISABLED_SUFFIX)
   if (action === 'disable' && isDisabled)
     return { success: true }
   if (action === 'enable' && !isDisabled)
     return { success: true }
 
   const target = action === 'disable'
-    ? `${filepath}${DISABLED_SUFFIX}`
-    : filepath.slice(0, -DISABLED_SUFFIX.length)
+    ? `${resolved}${DISABLED_SUFFIX}`
+    : resolved.slice(0, -DISABLED_SUFFIX.length)
 
   try {
-    fs.renameSync(filepath, target)
+    fs.renameSync(resolved, target)
     return { success: true }
   }
   catch (err) {

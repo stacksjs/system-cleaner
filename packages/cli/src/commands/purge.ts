@@ -1,6 +1,6 @@
 import type { CLI } from '@stacksjs/clapp'
 import { findProjectArtifacts } from '@system-cleaner/disk'
-import { formatBytes, HOME } from '@system-cleaner/core'
+import { formatBytes, HOME, isPathSafe } from '@system-cleaner/core'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
@@ -61,7 +61,16 @@ export function registerPurgeCommand(app: CLI): void {
       let selected: string[]
 
       if (options.all) {
-        selected = artifacts.map(a => a.path)
+        const safeArtifacts = artifacts.filter(a => a.risk === 'safe')
+        const skippedCaution = artifacts.length - safeArtifacts.length
+        if (skippedCaution > 0)
+          log.info(`Skipped ${skippedCaution} caution artifact(s) under --all (select interactively to remove build outputs or lockfile-less trees).`)
+        selected = safeArtifacts.map(a => a.path)
+        if (selected.length === 0) {
+          log.info('No safe project artifacts to remove under --all.')
+          outro('Done')
+          return
+        }
       }
       else {
         const result = await multiselect({
@@ -101,6 +110,12 @@ export function registerPurgeCommand(app: CLI): void {
 
       for (const artifact of selectedArtifacts) {
         try {
+          const check = isPathSafe(artifact.path)
+          if (!check.safe) {
+            log.warn(`Refused ${artifact.path}: ${check.reason || 'Unsafe path'}`)
+            errors++
+            continue
+          }
           if (!options.dryRun) {
             fs.rmSync(artifact.path, { recursive: true, force: true })
           }
