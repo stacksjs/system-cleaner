@@ -6,19 +6,17 @@ window.dashboardXData = function () {
 
     init() {
       var self = this
-      var load = window.__dashboardStatsPromise
-        || fetch('/api/dashboard-stats', { method: 'POST' }).then(function (r) { return r.json() })
-      window.__dashboardStatsPromise = load
-      load
+      fetch('/api/dashboard-stats', { method: 'POST', cache: 'no-store' })
+        .then(function (r) { return r.json() })
         .then(function (d) {
-          if (d.success) self.stats = d
+          if (d && d.success) self.stats = d
           self.statsLoading = false
         })
         .catch(function () { self.statsLoading = false })
 
-      ;(window.__updatesSummaryPromise
-        || fetch('/api/updates-summary', { method: 'POST' }).then(function (r) { return r.json() }))
-        .then(function (d) { self.pendingUpdates = d.success ? d.total : 0 })
+      fetch('/api/updates-summary', { method: 'POST', cache: 'no-store' })
+        .then(function (r) { return r.json() })
+        .then(function (d) { self.pendingUpdates = d && d.success ? d.total : 0 })
         .catch(function () { self.pendingUpdates = 0 })
     },
 

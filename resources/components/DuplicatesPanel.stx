@@ -147,7 +147,7 @@
           <template x-for='file in group.files' :key='file.path'>
             <tr :class="isOn(file.path) ? 'dp-row-on' : ''">
               <td>
-                <input type='checkbox' class='check' :checked='isOn(file.path)' @click='toggle(file.path)'
+                <input type='checkbox' class='check' :checked='isOn(file.path)' :disabled='isLastUnselected(group, file)' @click='toggle(file.path)'
                   :aria-label="'Select ' + file.path" />
               </td>
               <td>

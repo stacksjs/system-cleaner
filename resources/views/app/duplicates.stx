@@ -91,10 +91,25 @@
   },
 
   isOn(p) { return this.selected.indexOf(p) !== -1; },
+  isLastUnselected(group, file) {
+    if (!group || !file) return false;
+    if (this.isOn(file.path)) return false;
+    var self = this;
+    var unselected = group.files.filter(function(f) { return !self.isOn(f.path); });
+    return unselected.length <= 1;
+  },
   toggle(p) {
-    this.selected = this.selected.indexOf(p) === -1
-      ? this.selected.concat([p])
-      : this.selected.filter(function(x) { return x !== p; });
+    if (this.isOn(p)) {
+      this.selected = this.selected.filter(function(x) { return x !== p; });
+      return;
+    }
+    var group = this.groups.find(function(g) { return g.files.some(function(f) { return f.path === p; }); });
+    if (group) {
+      var self = this;
+      var unselected = group.files.filter(function(f) { return !self.isOn(f.path); });
+      if (unselected.length <= 1) return;
+    }
+    this.selected = this.selected.concat([p]);
   },
 
   redundantPaths() {
@@ -169,7 +184,13 @@
 
       self.groups = self.groups
         .map(function(g) {
-          return Object.assign({}, g, { files: g.files.filter(function(f) { return !gone[f.path]; }) });
+          var surviving = g.files.filter(function(f) { return !gone[f.path]; });
+          if (surviving.length > 1 && !surviving.some(function(f) { return f.keep; })) {
+            surviving = surviving.map(function(f, idx) {
+              return idx === 0 ? Object.assign({}, f, { keep: true }) : f;
+            });
+          }
+          return Object.assign({}, g, { files: surviving });
         })
         .filter(function(g) { return g.files.length > 1; });
 

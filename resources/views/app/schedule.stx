@@ -135,8 +135,11 @@
       emptyTrash: this.emptyTrash,
     }).then(function(r) {
       self.saving = false;
-      self.apply(r);
-      if (r.error) { self.toast('Saved, but launchd refused it: ' + r.error, 'error'); return; }
+      if (r && r.spec) self.apply(r);
+      if (!r || !r.success || r.error) {
+        self.toast(r && r.spec ? 'Saved, but launchd refused it: ' + r.error : (r && r.error ? r.error : 'Could not save schedule'), 'error');
+        return;
+      }
       self.toast(r.installed ? 'Scheduled - ' + r.description : 'Automatic cleaning is off', 'success');
     }).catch(function(err) {
       self.saving = false;
