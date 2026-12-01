@@ -168,8 +168,8 @@ jobs:
           set -e
           echo "$output"
           if [ "$status" -ne 0 ]; then
-            if echo "$output" | grep -qiE "is not editable|is already (WAITING_FOR_REVIEW|IN_REVIEW|PENDING_DEVELOPER_RELEASE|READY_FOR_SALE)"; then
-              echo "::warning::Build $APPLE_APP_VERSION ($APPLE_BUILD_NUMBER) was uploaded to App Store Connect, but the App Store version is currently locked for editing. Attach it once the current review completes."
+            if echo "$output" | grep -qiE "is not editable|is queued behind|is already (WAITING_FOR_REVIEW|IN_REVIEW|PENDING_DEVELOPER_RELEASE|READY_FOR_SALE)"; then
+              echo "::warning::Build $APPLE_APP_VERSION ($APPLE_BUILD_NUMBER) was uploaded to App Store Connect, but the App Store version is currently locked or queued behind an active review. Attach it once the current review completes."
               exit 0
             fi
             exit "$status"
@@ -182,11 +182,12 @@ jobs:
           APP_STORE_REVIEW_CONTACT: ${{ secrets.APP_STORE_REVIEW_CONTACT }}
 
       - name: Keep the package and delivery receipt
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: mac-app-store-pkg
           path: |
             storage/framework/desktop-dist/apple/*.pkg
             ${{ runner.temp }}/app-store-receipt.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
