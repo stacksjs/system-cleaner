@@ -24,12 +24,36 @@ type Json = Record<string, any>
 const TTL_MS = 60_000
 const cache = new Map<string, { at: number, data: Promise<Json | null> }>()
 
+// Keep background hub metrics to at most 2 concurrent HTTP/1.1 requests so
+// slow disk walks never saturate the browser's 6-connection per-origin pool
+// and stall SPA page navigations or user-initiated actions.
+const MAX_CONCURRENT_API = 2
+let inFlightApi = 0
+const apiQueue: Array<() => void> = []
+
+function runQueued<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      inFlightApi++
+      task().then(resolve, reject).finally(() => {
+        inFlightApi--
+        const next = apiQueue.shift()
+        if (next) next()
+      })
+    }
+    if (inFlightApi < MAX_CONCURRENT_API) start()
+    else apiQueue.push(start)
+  })
+}
+
 function api(path: string): Promise<Json | null> {
   const hit = cache.get(path)
   if (hit && Date.now() - hit.at < TTL_MS) return hit.data
-  const data = fetch(`/api/${path}`, { method: 'POST', cache: 'no-store' })
-    .then(response => (response.ok ? response.json() as Promise<Json> : null))
-    .catch(() => null)
+  const data = runQueued(() =>
+    fetch(`/api/${path}`, { method: 'POST', cache: 'no-store' })
+      .then(response => (response.ok ? response.json() as Promise<Json> : null))
+      .catch(() => null),
+  )
   const entry = { at: Date.now(), data }
   cache.set(path, entry)
   // A failure is not an answer. The agent is briefly busy during a long walk,
