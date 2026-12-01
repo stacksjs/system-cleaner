@@ -51,18 +51,25 @@ export async function getBatteryMetrics(): Promise<BatteryMetrics | null> {
   }
 }
 
+let cachedBatteryHealth: { cycleCount: number, healthPercent: number, temperature?: number } | null = null
+let batteryHealthCachedAt = 0
+const BATTERY_HEALTH_TTL_MS = 5 * 60_000
+
 async function getBatteryHealth(): Promise<{
   cycleCount: number
   healthPercent: number
   temperature?: number
 }> {
+  if (cachedBatteryHealth && Date.now() - batteryHealthCachedAt < BATTERY_HEALTH_TTL_MS)
+    return cachedBatteryHealth
+
   const result = await exec(
     'system_profiler SPPowerDataType 2>/dev/null',
     { timeout: 10_000 },
   )
 
   if (!result.ok) {
-    return { cycleCount: 0, healthPercent: 100 }
+    return cachedBatteryHealth ?? { cycleCount: 0, healthPercent: 100 }
   }
 
   const output = result.stdout
@@ -75,9 +82,12 @@ async function getBatteryHealth(): Promise<{
   const capacityMatch = output.match(/Maximum Capacity:\s*(\d+)%/i)
   const healthPercent = capacityMatch ? Number.parseInt(capacityMatch[1]) : 100
 
-  // Temperature (in centidegrees)
+  // Temperature (centidegrees on older macOS, Celsius directly on newer ones)
   const tempMatch = output.match(/Temperature:\s*([\d.]+)/i)
-  const temperature = tempMatch ? Number.parseFloat(tempMatch[1]) / 100 : undefined
+  const rawTemp = tempMatch ? Number.parseFloat(tempMatch[1]) : Number.NaN
+  const temperature = Number.isFinite(rawTemp) ? (rawTemp > 100 ? rawTemp / 100 : rawTemp) : undefined
 
-  return { cycleCount, healthPercent, temperature }
+  cachedBatteryHealth = { cycleCount, healthPercent, temperature }
+  batteryHealthCachedAt = Date.now()
+  return cachedBatteryHealth
 }

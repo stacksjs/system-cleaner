@@ -12,10 +12,28 @@ import type { CollectorState } from './types'
  * `Bytes (Write)` per disk; sample twice with a short gap and diff to
  * get an honest rate (the same approach Activity Monitor uses).
  */
-// eslint-disable-next-line pickier/no-unused-vars
 export async function getDiskIoMetrics(state: CollectorState): Promise<DiskIoMetrics> {
-  const diskInfo = await getDiskInfo()
-  const ioRates = await getIoRatesPerDisk()
+  const [diskInfo, counters] = await Promise.all([getDiskInfo(), readIoCounters()])
+  const now = Date.now()
+  const ioRates = new Map<string, IoCounters>()
+
+  for (const [name, current] of counters) {
+    const prev = state.lastDiskSnapshot.get(name)
+    if (prev) {
+      const elapsedSec = (now - prev.timestamp) / 1000
+      if (elapsedSec > 0) {
+        ioRates.set(name, {
+          read: Math.max(0, (current.read - prev.readBytes) / elapsedSec),
+          write: Math.max(0, (current.write - prev.writeBytes) / elapsedSec),
+        })
+      }
+    }
+    state.lastDiskSnapshot.set(name, {
+      readBytes: current.read,
+      writeBytes: current.write,
+      timestamp: now,
+    })
+  }
 
   const partitions: DiskPartitionMetrics[] = diskInfo.map((disk) => {
     // Match by leading disk identifier (e.g. `disk0s5` → `disk0`).
@@ -80,16 +98,16 @@ interface IoCounters { read: number, write: number }
 async function readIoCounters(): Promise<Map<string, IoCounters>> {
   const out = new Map<string, IoCounters>()
 
+  // `-d 2 -l` includes the child IOMedia node carrying `"BSD Name"` alongside
+  // IOBlockStorageDriver's `"Statistics"` counters.
   const r = await exec(
-    `ioreg -rc IOBlockStorageDriver -d 1 2>/dev/null`,
+    `ioreg -rc IOBlockStorageDriver -d 2 -l 2>/dev/null`,
     { timeout: 5000 },
   )
   if (!r.ok)
     return out
 
-  // Each device is a block; we walk lines and snapshot when we see a
-  // BSD Name plus the matching read/write counters in the same block.
-  const blocks = r.stdout.split(/\n\s*\+-o /)
+  const blocks = r.stdout.split(/^(?=\+-o IOBlockStorageDriver\b)/m)
   for (const block of blocks) {
     const name = block.match(/"BSD Name"\s*=\s*"([^"]+)"/)?.[1]
     if (!name)
@@ -100,30 +118,4 @@ async function readIoCounters(): Promise<Map<string, IoCounters>> {
       out.set(name, { read, write })
   }
   return out
-}
-
-/**
- * Sample ioreg twice with a 1s gap and diff the cumulative counters to
- * get per-disk read/write bytes-per-second.
- */
-async function getIoRatesPerDisk(): Promise<Map<string, IoCounters>> {
-  const t0 = await readIoCounters()
-  if (t0.size === 0)
-    return new Map()
-
-  const t0Time = Date.now()
-  await new Promise(r => setTimeout(r, 1000))
-  const t1 = await readIoCounters()
-  const elapsedSec = Math.max(0.001, (Date.now() - t0Time) / 1000)
-
-  const rates = new Map<string, IoCounters>()
-  for (const [name, t1Counters] of t1) {
-    const prev = t0.get(name)
-    if (!prev) continue
-    rates.set(name, {
-      read: Math.max(0, (t1Counters.read - prev.read) / elapsedSec),
-      write: Math.max(0, (t1Counters.write - prev.write) / elapsedSec),
-    })
-  }
-  return rates
 }

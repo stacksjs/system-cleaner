@@ -97,10 +97,10 @@ async function getAppleSiliconGpuUsage(): Promise<{ percent: number, temperature
     }
   }
 
-  // Fallback: powermetrics requires sudo — will fail silently for non-root
+  // Fallback: non-interactive sudo only so non-root sessions never stall on a prompt
   const result = await exec(
-    'sudo powermetrics --samplers gpu_power -i1000 -n1 2>/dev/null | grep "GPU active residency"',
-    { timeout: 5000 },
+    'sudo -n powermetrics --samplers gpu_power -i1000 -n1 2>/dev/null | grep "GPU active residency"',
+    { timeout: 3000 },
   )
 
   if (result.ok) {

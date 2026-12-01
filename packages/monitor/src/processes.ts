@@ -102,10 +102,12 @@ async function parseProcessList(filterLowUsage: boolean, limit?: number): Promis
         continue
     }
 
+    const bundleMatch = command.match(/\/([^/]+)\.app\/Contents\/MacOS\//)
     const cmdPath = command.split(' ')[0]
+    const name = bundleMatch?.[1] || (cmdPath ? path.basename(cmdPath) : `pid-${pid}`)
     procs.push({
       pid,
-      name: cmdPath ? path.basename(cmdPath) : `pid-${pid}`,
+      name,
       fullCommand: command.slice(0, 200),
       user,
       cpuPercent: cpu,

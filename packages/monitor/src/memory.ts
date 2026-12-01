@@ -10,26 +10,25 @@ export async function getMemoryMetrics(): Promise<MemoryMetrics> {
   const freeBytes = os.freemem()
   const usedBytes = totalBytes - freeBytes
 
-  // Get detailed vm_stat data for macOS-specific metrics
-  const vmStat = await parseVmStat()
-
-  // Get swap info
-  const swap = await getSwapInfo()
+  const [vmStat, swap, pressureResult] = await Promise.all([
+    parseVmStat(),
+    getSwapInfo(),
+    // 1 = nominal, 2 = warning, 4 = critical on macOS
+    exec('sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null', { timeout: 2000 }),
+  ])
 
   const usagePercent = Math.round((usedBytes / totalBytes) * 100)
 
-  // Use macOS memory_pressure command for accurate pressure detection
   let pressure: 'nominal' | 'warning' | 'critical' = 'nominal'
-  const pressureResult = await exec('memory_pressure 2>/dev/null | head -1', { timeout: 2000 })
-  if (pressureResult.ok) {
-    const output = pressureResult.stdout.toLowerCase()
-    if (output.includes('critical'))
+  const level = pressureResult.ok ? Number.parseInt(pressureResult.stdout.trim(), 10) : Number.NaN
+  if (Number.isFinite(level)) {
+    if (level >= 4)
       pressure = 'critical'
-    else if (output.includes('warn'))
+    else if (level >= 2)
       pressure = 'warning'
   }
   else {
-    // Fallback to percentage-based estimation
+    // Fallback to percentage-based estimation off macOS
     if (usagePercent > 90)
       pressure = 'critical'
     else if (usagePercent > 75)

@@ -1,3 +1,4 @@
+import * as os from 'node:os'
 import { exec } from '@system-cleaner/core'
 import type { NetworkInterfaceMetrics, NetworkMetrics } from '@system-cleaner/core'
 import type { CollectorState } from './types'
@@ -18,6 +19,7 @@ export async function getNetworkMetrics(state: CollectorState): Promise<NetworkM
   const interfaces: NetworkInterfaceMetrics[] = []
   const seen = new Set<string>()
   const now = Date.now()
+  const osIfaces = os.networkInterfaces()
 
   for (const line of lines) {
     const parts = line.trim().split(/\s+/)
@@ -57,8 +59,8 @@ export async function getNetworkMetrics(state: CollectorState): Promise<NetworkM
     // Update snapshot
     state.lastNetworkSnapshot.set(name, { rxBytes: rxTotalBytes, txBytes: txTotalBytes, timestamp: now })
 
-    // Get IP address
-    const ipAddress = await getInterfaceIp(name)
+    // Read IPv4 directly from os.networkInterfaces() instead of spawning ipconfig per interface
+    const ipAddress = osIfaces[name]?.find(addr => addr.family === 'IPv4' && !addr.internal)?.address ?? ''
     const isUp = rxTotalBytes > 0 || txTotalBytes > 0
 
     interfaces.push({
@@ -73,9 +75,4 @@ export async function getNetworkMetrics(state: CollectorState): Promise<NetworkM
   }
 
   return { interfaces }
-}
-
-async function getInterfaceIp(interfaceName: string): Promise<string> {
-  const result = await exec(`ipconfig getifaddr ${interfaceName} 2>/dev/null`, { timeout: 2000 })
-  return result.ok ? result.stdout.trim() : ''
 }

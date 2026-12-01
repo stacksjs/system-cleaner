@@ -1,5 +1,5 @@
 import * as os from 'node:os'
-import { exec, execSync } from '@system-cleaner/core'
+import { exec, execSync, isMacOS } from '@system-cleaner/core'
 import type { CpuMetrics } from './types'
 
 let lastCpuTimes: { idle: number, total: number }[] | null = null
@@ -171,8 +171,8 @@ async function detectCoreTopology(): Promise<{ pCores: number, eCores: number }>
  * Matches Mole's approach: ioreg → sysctl thermal level → undefined.
  */
 async function getCpuTemperature(): Promise<number | undefined> {
-  // Apple Silicon: ioreg for battery temperature (proxy for SoC temp)
-  if (os.arch() === 'arm64') {
+  // Apple Silicon macOS: ioreg for battery temperature (proxy for SoC temp)
+  if (isMacOS && os.arch() === 'arm64') {
     const result = await exec('ioreg -rn AppleSmartBattery 2>/dev/null | grep Temperature', { timeout: 2000 })
     if (result.ok) {
       const match = result.stdout.match(/"Temperature"\s*=\s*(\d+)/)
