@@ -4,7 +4,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { formatBytes, HOME, isMacOS } from '@system-cleaner/core'
-import { BUNDLE_SUFFIXES, SKIP_DIRS } from './large-files'
+import { BUNDLE_SUFFIXES, DEPENDENCY_DIRS, SKIP_DIRS } from './large-files'
 
 /**
  * Photos that look the same without being the same file.
@@ -347,7 +347,8 @@ interface Candidate {
 }
 
 function isBundle(name: string): boolean {
-  return BUNDLE_SUFFIXES.some(suffix => name.endsWith(suffix))
+  const lower = name.toLowerCase()
+  return BUNDLE_SUFFIXES.some(suffix => lower.endsWith(suffix))
 }
 
 function collectImages(
@@ -388,7 +389,9 @@ function collectImages(
         // library, so the whole bundle is skipped.
         if (isBundle(entry.name))
           continue
-        if (!includeDependencies && SKIP_DIRS.has(entry.name))
+        if (SKIP_DIRS.has(entry.name))
+          continue
+        if (!includeDependencies && DEPENDENCY_DIRS.has(entry.name))
           continue
         if (entry.name.startsWith('.'))
           continue
@@ -519,9 +522,12 @@ export function batchByUniqueBasename(paths: string[], batchSize: number): strin
     const leftover: string[] = []
 
     for (const p of pending) {
-      const base = path.basename(p).toLowerCase()
-      if (batch.length < batchSize && !taken.has(base)) {
-        taken.add(base)
+      // `sips -s format bmp --out <dir>` writes `<stem>.bmp`, so `IMG_0001.heic`
+      // and `IMG_0001.jpg` collide in the same batch even though their full
+      // basenames differ. Key on the extension-stripped stem instead.
+      const stem = path.basename(p, path.extname(p)).toLowerCase()
+      if (batch.length < batchSize && !taken.has(stem)) {
+        taken.add(stem)
         batch.push(p)
       }
       else {

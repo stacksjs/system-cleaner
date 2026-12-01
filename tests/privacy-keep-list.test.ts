@@ -70,6 +70,18 @@ describe('cookie keep-list', () => {
     expect(survivors(makeCookieDb(), ['github.com'])).toContain('.github.com')
   })
 
+  it('escapes SQL LIKE wildcards in kept domains', () => {
+    const file = makeCookieDb()
+    const db = new Database(file, { readwrite: true })
+    db.run('INSERT INTO cookies (host_key, name) VALUES (?, ?)', ['sub.a_b.com', 'session'])
+    db.run('INSERT INTO cookies (host_key, name) VALUES (?, ?)', ['sub.axb.com', 'session'])
+    db.close()
+
+    const kept = survivors(file, ['a_b.com'])
+    expect(kept).toContain('sub.a_b.com')
+    expect(kept).not.toContain('sub.axb.com')
+  })
+
   it('keeps subdomains of a kept domain', () => {
     expect(survivors(makeCookieDb(), ['github.com'])).toContain('.gist.github.com')
   })

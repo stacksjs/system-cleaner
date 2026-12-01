@@ -223,6 +223,8 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
   // ── Pass 1: group by size ──────────────────────────────────
   const bySize = new Map<number, Array<{ path: string, mtimeMs: number }>>()
   const stack: string[] = [...roots]
+  const visitedDirs = new Set<string>()
+  const seenInodes = new Set<string>()
 
   while (stack.length > 0) {
     if (Date.now() > deadline || entriesLeft <= 0) {
@@ -230,7 +232,10 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
       break
     }
 
-    const dir = stack.pop()!
+    const dir = path.resolve(stack.pop()!)
+    if (visitedDirs.has(dir))
+      continue
+    visitedDirs.add(dir)
 
     let entries: fs.Dirent[]
     try {
@@ -285,6 +290,15 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
 
       if (stat.size < minSize)
         continue
+
+      // Hard links share the same blocks on disk, so deleting one frees zero
+      // bytes and grouping them overstates wasted space.
+      if (stat.nlink > 1) {
+        const inodeKey = `${stat.dev}:${stat.ino}`
+        if (seenInodes.has(inodeKey))
+          continue
+        seenInodes.add(inodeKey)
+      }
 
       const group = bySize.get(stat.size)
       if (group)

@@ -108,10 +108,18 @@ function shallowDirSize(dir: string): number {
 const CHROMIUM_HISTORY_TABLES = ['urls', 'visits', 'visit_source', 'keyword_search_terms', 'segments', 'segment_usage']
 const CHROMIUM_DOWNLOAD_TABLES = ['downloads', 'downloads_url_chains', 'downloads_slices']
 const FIREFOX_HISTORY_TABLES = ['moz_historyvisits', 'moz_places', 'moz_inputhistory']
-const FIREFOX_DOWNLOAD_TABLES = ['moz_annos']
+const SAFARI_HISTORY_TABLES = ['history_visits', 'history_items', 'history_tombstones']
 
 function isFirefox(browser: string): boolean {
   return browser === 'Firefox'
+}
+
+function isSafari(browser: string): boolean {
+  return browser === 'Safari'
+}
+
+function escapeLike(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')
 }
 
 /**
@@ -128,12 +136,14 @@ function isFirefox(browser: string): boolean {
  */
 export function buildKeepClause(hostColumn: string, domains: string[]): { clause: string, params: string[] } {
   const clause = domains
-    .map(() => `(${hostColumn} = ? OR ${hostColumn} LIKE ? OR ${hostColumn} LIKE ?)`)
+    .map(() => `(${hostColumn} = ? OR ${hostColumn} LIKE ? ESCAPE '\\' OR ${hostColumn} LIKE ? ESCAPE '\\')`)
     .join(' OR ')
 
   const params: string[] = []
-  for (const domain of domains)
-    params.push(domain, `%.${domain}`, `.${domain}`)
+  for (const domain of domains) {
+    const escaped = escapeLike(domain)
+    params.push(domain, `%.${escaped}`, `.${escaped}`)
+  }
 
   return { clause, params }
 }
@@ -432,7 +442,7 @@ export async function cleanPrivacyItems(
   }
 
   for (const item of items) {
-    const blocked = blockedByRunningBrowser(item.browser, busy, 'clear')
+    const blocked = item.kind === 'system' ? null : blockedByRunningBrowser(item.browser, busy, 'clear')
     if (blocked) {
       outcome.skipped.push({ id: item.id, reason: blocked })
       continue
@@ -496,12 +506,22 @@ function clearSqliteRows(item: PrivacyItem, keepDomains: string[]): number {
         db.run(`DELETE FROM ${table} WHERE NOT (${clause})`, params)
       }
     }
+    else if (item.kind === 'downloads' && firefox) {
+      // Scope to download annotations only so Firefox bookmark annotations survive.
+      try {
+        db.run(`DELETE FROM moz_annos WHERE anno_attribute_id IN (SELECT id FROM moz_anno_attributes WHERE name LIKE 'downloads/%')`)
+      }
+      catch {
+        // Older or clean Firefox profiles may not have moz_annos / moz_anno_attributes yet.
+      }
+    }
     else {
+      const safari = isSafari(item.browser)
       const tables = item.kind === 'history'
-        ? (firefox ? FIREFOX_HISTORY_TABLES : CHROMIUM_HISTORY_TABLES)
+        ? (safari ? SAFARI_HISTORY_TABLES : firefox ? FIREFOX_HISTORY_TABLES : CHROMIUM_HISTORY_TABLES)
         : item.kind === 'downloads'
-          ? (firefox ? FIREFOX_DOWNLOAD_TABLES : CHROMIUM_DOWNLOAD_TABLES)
-          : (firefox ? ['moz_formhistory'] : ['autofill', 'autofill_profiles', 'autofill_profile_emails', 'autofill_profile_phones', 'autofill_profile_names'])
+          ? (safari ? [] : CHROMIUM_DOWNLOAD_TABLES)
+          : (firefox ? ['moz_formhistory'] : safari ? [] : ['autofill', 'autofill_profiles', 'autofill_profile_emails', 'autofill_profile_phones', 'autofill_profile_names'])
 
       for (const table of tables) {
         try {
@@ -532,27 +552,28 @@ function clearSqliteRows(item: PrivacyItem, keepDomains: string[]): number {
  * the button.
  */
 export function previewKeptCookies(keepDomains: string[]): number {
-  if (keepDomains.length === 0)
+  const normalized = keepDomains.map(d => d.trim().toLowerCase()).filter(Boolean)
+  if (normalized.length === 0)
     return 0
 
   let kept = 0
 
-  for (const item of scanPrivacyItems()) {
-    if (item.kind !== 'cookies' || item.strategy !== 'sqlite-rows')
+  for (const profile of detectBrowserProfiles()) {
+    if (isSafari(profile.browser))
       continue
 
-    const file = item.paths[0]
-    if (!file)
+    const file = profile.cookiePaths[0]
+    if (!file || !pathExists(file))
       continue
 
-    const firefox = isFirefox(item.browser)
+    const firefox = isFirefox(profile.browser)
     const table = firefox ? 'moz_cookies' : 'cookies'
     const hostColumn = firefox ? 'host' : 'host_key'
 
     try {
       const db = new Database(file, { readonly: true })
       try {
-        const { clause, params } = buildKeepClause(hostColumn, keepDomains)
+        const { clause, params } = buildKeepClause(hostColumn, normalized)
         kept += Number((db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE ${clause}`).get(...params) as { n: number } | null)?.n ?? 0)
       }
       finally {
