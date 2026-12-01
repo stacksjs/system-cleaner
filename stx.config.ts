@@ -14,6 +14,7 @@
  */
 export default {
   router: {
+    enabled: true,
     // The shell renders the rail and the top bar once and marks the routed
     // region; swapping only that is what keeps the nav mounted across a
     // navigation instead of rebuilding it on every click.
@@ -21,5 +22,6 @@ export default {
     viewTransitions: true,
     scrollToTop: true,
     prefetch: true,
+    progress: false,
   },
 }

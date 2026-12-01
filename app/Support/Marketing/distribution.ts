@@ -27,4 +27,4 @@ export const SOURCE_URL = 'https://github.com/stacksjs/system-cleaner'
  * click. Apple silicon only, matching what `scripts/build-binaries.ts` can
  * actually produce: Bun stopped shipping a darwin-x64 runtime in 1.4.
  */
-export const SYSTEM_REQUIREMENT = 'macOS 14 Sonoma or later. Apple silicon.'
+export const SYSTEM_REQUIREMENT = 'macOS 15 Sequoia or later. Apple silicon.'
