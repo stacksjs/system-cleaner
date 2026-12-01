@@ -150,7 +150,7 @@
   }
 
   async function poll() {
-    if (!document.getElementById('processes-scope')) return;
+    if (document.hidden || !document.getElementById('processes-scope')) return;
     try {
       var response = await fetch('/api/live-processes', { method: 'POST' });
       if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -165,11 +165,10 @@
   poll();
   if (!window.__procPollTimer) {
     window.__procPollTimer = setInterval(poll, 5000);
+    document.addEventListener('visibilitychange', function() {
+      if (!document.hidden && document.getElementById('processes-scope')) poll();
+    });
   }
-  window.addEventListener('stx:load', function() {
-    if (window.__latestProcs) applySnapshot(window.__latestProcs, window.__procFeedLabel || 'Auto refresh');
-    else poll();
-  }, { once: true });
 
   var configuredUrl = typeof window.__broadcastUrl === 'string' ? window.__broadcastUrl : '';
   var configuredPort = window.__broadcastPort;
@@ -204,7 +203,8 @@
     };
     ws.onclose = function() {
       window.__procWs = null;
-      retryTimer = setTimeout(connect, 3000);
+      if (document.getElementById('processes-scope'))
+        retryTimer = setTimeout(connect, 3000);
     };
   }
 

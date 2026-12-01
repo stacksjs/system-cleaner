@@ -131,7 +131,7 @@
         <tbody>
           <template x-for='a in artifacts' :key='a.path'>
             <tr :data-path='a.path' :data-label='a.label' :data-risk='a.risk'>
-              <td><input type='checkbox' class='check' :checked='isOn(a.path)' @change='toggle(a.path)' /></td>
+              <td><input type='checkbox' class='check' :checked='isOn(a.path)' :disabled="a.risk === 'blocked'" @change='toggle(a.path)' /></td>
               <td>
                 <span x-text='a.name'></span>
                 <span class='badge' x-text='a.type'></span>

@@ -77,7 +77,7 @@
       <h1>Activity</h1>
       <p>App sessions, actions, and cleanup history saved on this device.</p>
     </div>
-    <button type='button' class='btn btn-sm' :disabled='loading' @click='load()'>Refresh</button>
+    <button type='button' class='btn btn-sm' data-rescan :disabled='loading' @click='load()'>Refresh</button>
   </header>
 
   <p class='activity-note' role='status' x-show='loading && !history'>Loading activity…</p>

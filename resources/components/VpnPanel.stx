@@ -127,7 +127,7 @@
           </ul>
         </div>
       </details>
-      <button type='button' class='vpn-button vpn-button--quiet' @click='refresh(true)' :disabled='refreshing'>
+      <button type='button' class='vpn-button vpn-button--quiet' data-rescan @click='refresh(true)' :disabled='refreshing'>
         <span class='i-f7-arrow-clockwise' aria-hidden='true'></span>
         <span x-text="refreshing ? 'Checking…' : 'Refresh status'">Refresh status</span>
       </button>

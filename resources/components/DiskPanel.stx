@@ -214,7 +214,7 @@
       <button type='button' class='btn btn-danger btn-sm' x-show='selectedSuggestions.length'
         :disabled="cleanupBusy || (scanState === 'scanning' && !backgroundRefresh)"
         @click='diskRemoveWorktrees(selectedSuggestions.slice(), minimumAge)'>Remove selected worktrees…</button>
-      <a href='/app/cleanup' class='btn btn-sm' x-show="suggestionCategory === 'caches' || suggestionCategory === 'logs'">Open Quick Clean</a>
+      <a href='/app/cleanup' data-stx-link class='btn btn-sm' x-show="suggestionCategory === 'caches' || suggestionCategory === 'logs'">Open Quick Clean</a>
     </div>
 
     <p class='disk-cleanup-note' role='status' x-show='suggestionsLoading && !suggestionsReady'>Looking for cleanup candidates…</p>

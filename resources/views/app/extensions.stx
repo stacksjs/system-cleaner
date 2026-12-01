@@ -58,7 +58,7 @@
       self.running = d.running || [];
       self.sizesPending = false;
       var present = {};
-      self.browserExtensions.forEach(function(e) { present[e.id] = true; });
+      self.browserExtensions.forEach(function(e) { if (!self.isBusy(e)) present[e.id] = true; });
       self.selected = self.selected.filter(function(id) { return present[id]; });
     }).catch(function() { self.loading = false; self.sizesPending = false; });
   },

@@ -113,7 +113,7 @@
       <button class='btn btn-danger' x-cloak x-show='selected.length > 0' onclick='doCleanSelected()'>
         Move to Trash (<span x-text='selected.length'>0</span>) &middot; <span x-text='selectedFormatted()'>0 B</span>
       </button>
-      <button class='btn btn-icon btn-sm' style='margin-left: auto;' onclick='scanOrphans()'>
+      <button class='btn btn-icon btn-sm' style='margin-left: auto;' data-rescan onclick='scanOrphans()'>
         <span class='i-f7-arrow-clockwise' aria-hidden='true'></span>
         Rescan
       </button>

@@ -49,7 +49,7 @@ function api(path: string): Promise<Json | null> {
  * catches all of them, including tools added later, without each page having
  * to announce what it did.
  */
-const CHANGES_DISK = /^\/api\/(?:clean(?!up-(?:targets|history))[\w-]*|empty-trash|bulk-delete|delete-[\w-]+|remove-[\w-]+|shred-paths|privacy-clean|app-uninstall)(?:\?|$)/
+const CHANGES_DISK = /^\/api\/(?:clean(?!up-(?:targets|history))[\w-]*|empty-trash|bulk-delete|delete-[\w-]+|remove-[\w-]+|disk-remove-worktrees|shred-paths|privacy-clean|app-uninstall)(?:\?|$)/
 
 function forgetAfterChanges(): void {
   const original = window.fetch.bind(window)

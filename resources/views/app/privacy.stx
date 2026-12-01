@@ -59,7 +59,7 @@
       self.keptDomains = r.keptDomains || [];
       self.keptCookieCount = r.keptCookieCount || 0;
       var present = {};
-      self.items.forEach(function(item) { present[item.id] = true; });
+      self.items.forEach(function(item) { if (!self.isBusy(item)) present[item.id] = true; });
       self.selected = self.selected.filter(function(id) { return present[id]; });
     }).catch(function() { self.loading = false; });
   },

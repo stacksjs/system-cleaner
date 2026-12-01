@@ -476,6 +476,7 @@
   }
 
   function detachPanel() {
+    closeSegmentMenu();
     if (attachedScan) attachedScan();
     attachedScan = null;
     mountedPanel = null;

@@ -411,7 +411,10 @@ function scanCleanupSizes(force) {
   // the table and to localStorage - the "nothing happened" bug, seen from the
   // client side rather than the server's.
   if (force) window._cleanupScanGen = (window._cleanupScanGen || 0) + 1;
-  else if (window._cleanupScanPromise) return;
+  else if (window._cleanupScanPromise) {
+    _exec('scanPending = true');
+    return;
+  }
 
   var gen = window._cleanupScanGen || 0;
   _exec('scanPending = true');
@@ -435,9 +438,10 @@ function scanCleanupSizes(force) {
   }).catch(function(err) {
     if (window._cleanupScanPromise === pending) window._cleanupScanPromise = null;
     if (gen !== (window._cleanupScanGen || 0)) return;
-    if (totalEl) {
-      totalEl.textContent = '-';
-      totalEl.classList.remove('is-scanning');
+    var currentTotalEl = document.getElementById('total-cleanable');
+    if (currentTotalEl) {
+      currentTotalEl.textContent = '-';
+      currentTotalEl.classList.remove('is-scanning');
     }
     _exec("toast('Scan failed: " + (err && err.message || 'network').replace(/'/g, "\\'") + "', 'error')");
   }).finally(function() {

@@ -104,7 +104,12 @@
           <template x-for='file in group.files' :key='file.path'>
             <figure class='si-shot'
               :class="isKeeper(group, file) ? 'is-keeper' : (isPicked(file.path) ? 'is-picked' : '')"
+              :tabindex='isKeeper(group, file) ? -1 : 0'
+              :role="isKeeper(group, file) ? 'img' : 'checkbox'"
+              :aria-checked="isKeeper(group, file) ? null : String(isPicked(file.path))"
               @click='toggle(group, file)'
+              @keydown.enter.prevent='toggle(group, file)'
+              @keydown.space.prevent='toggle(group, file)'
               :title='file.path'>
               <div class='si-frame'>
                 <img class='si-img' loading='lazy' :src='thumb(file, 160)' :alt='file.name'>

@@ -704,11 +704,26 @@ function wire(): void {
   search?.addEventListener('input', () => applySearch(search.value))
 
   document.addEventListener('keydown', (event) => {
-    // Cmd+W and Escape both close a Settings window on a Mac. Craft routes the
-    // call to the window it came from, so this closes *this* one.
-    const closing = event.key === 'Escape'
-      || ((event.key === 'w' || event.key === 'W') && event.metaKey)
-    if (closing) {
+    if (event.key === 'Escape') {
+      if (search && document.activeElement === search) {
+        event.preventDefault()
+        if (search.value) {
+          search.value = ''
+          applySearch('')
+        }
+        else {
+          search.blur()
+        }
+        return
+      }
+      if (document.activeElement instanceof HTMLSelectElement)
+        return
+      event.preventDefault()
+      void nativeWindow.close()
+      return
+    }
+
+    if ((event.key === 'w' || event.key === 'W') && event.metaKey) {
       event.preventDefault()
       void nativeWindow.close()
       return
