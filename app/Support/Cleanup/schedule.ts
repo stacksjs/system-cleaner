@@ -1,7 +1,7 @@
 import type { ScheduleRunner, ScheduleSpec } from '@system-cleaner/clean'
 import * as path from 'node:path'
 import process from 'node:process'
-import { formatBytes } from '@system-cleaner/core'
+import { classifyByGit, formatBytes, isPermissionGated, refusesDeletion } from '@system-cleaner/core'
 import {
   CLEAN_TARGETS,
   cleanDirectory,
@@ -18,7 +18,9 @@ import {
 } from '@system-cleaner/clean'
 import CleanSchedule from '../../Models/CleanSchedule'
 import KeptCookie from '../../Models/KeptCookie'
-import { recordCleanupRun } from './history'
+import { protectedPathSet } from './bulk-delete'
+import { overlapsProtectedPath } from './disk-worktrees'
+import { recordRemoval } from './history'
 
 /**
  * The automatic clean, joined up: the row that stores intent, the launchd
@@ -220,17 +222,27 @@ export interface ScheduledRunOutcome {
  */
 export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
   const config = await readSchedule()
+  const protectedPaths = await protectedPathSet()
   const errors: string[] = []
   let freedBytes = 0
   let cleaned = 0
 
-  for (const id of config.targetIds) {
-    const target = CLEAN_TARGETS.find(entry => entry.id === id)
-    if (!target || target.requiresSudo)
+  const selectedTargets = config.targetIds
+    .map(id => CLEAN_TARGETS.find(entry => entry.id === id))
+    .filter((target): target is NonNullable<typeof target> => Boolean(target && !target.requiresSudo && !isPermissionGated(target.path)))
+  const gitVerdicts = selectedTargets.length > 0
+    ? await classifyByGit(selectedTargets.map(target => path.resolve(target.path)))
+    : new Map<string, string>()
+
+  for (const target of selectedTargets) {
+    const resolved = path.resolve(target.path)
+    if (overlapsProtectedPath(resolved, protectedPaths))
+      continue
+    if (refusesDeletion((gitVerdicts.get(resolved) ?? 'unknown') as Parameters<typeof refusesDeletion>[0]))
       continue
 
     try {
-      const result = await cleanDirectory(target.path)
+      const result = await cleanDirectory(resolved)
       freedBytes += result.freedBytes
       cleaned++
       if (result.errors.length > 0)
@@ -273,6 +285,9 @@ export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
     try {
       const result = await emptyTrash()
       freedBytes += result.freedBytes
+      if (result.freedBytes > 0 || result.success) cleaned++
+      if (result.errors.length > 0)
+        errors.push(`Trash: ${result.errors[0]}`)
     }
     catch (err) {
       errors.push(`Trash: ${err instanceof Error ? err.message : String(err)}`)
@@ -289,7 +304,7 @@ export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
     await CleanSchedule.update(row.id, { lastRunAt: ranAt, lastFreedBytes: freedBytes, lastStatus: status })
 
   if (freedBytes > 0 || cleaned > 0) {
-    await recordCleanupRun({
+    await recordRemoval({
       source: 'schedule',
       mode: 'permanent',
       itemCount: cleaned,

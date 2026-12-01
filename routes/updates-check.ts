@@ -251,6 +251,10 @@ export function invalidateUpdatesCaches(): void {
   quickTierCache.clear()
   fullScanCache.clear()
   brewOutdatedCache.clear()
+  localCheckCache.clear()
+  pantryAnswerCache.clear()
+  pantryRecentCache.clear()
+  brewCaskListCache.clear()
 }
 
 /**
@@ -310,7 +314,7 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
           }
           return answer
         })
-  const pantryChecked = network || pantryAnswerCache.get('answer') !== undefined
+  const pantryChecked = !SANDBOXED && (network || pantryAnswerCache.get('answer') !== undefined)
 
   const [brewJson, pantryResult, pantryPkgs, systemUpdates, brewCaskList, masResult] = await Promise.all([
     getBrewOutdatedJson(),
@@ -318,7 +322,7 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
     Promise.resolve(getPantryTrackedFromLock()),
     checkSoftwareUpdates({ fullScan }),
     skipDesktop ? Promise.resolve('') : getBrewCaskList(),
-    skipDesktop
+    skipDesktop || SANDBOXED
       ? Promise.resolve({ ok: false, stdout: '', stderr: '' })
       : (async () => {
           const masInstalled = await isMasInstalled()
@@ -421,11 +425,11 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
   }
 
   const caskVersions: Record<string, { version: string, autoUpdates: boolean }> = {}
-  if (tokensToQuery.length > 0) {
+  if (!SANDBOXED && tokensToQuery.length > 0) {
     await Promise.all(
       Array.from({ length: Math.ceil(tokensToQuery.length / 15) }, (_, i) => {
         const batch = tokensToQuery.slice(i * 15, i * 15 + 15)
-        return exec(`brew info --cask --json=v2 ${batch.join(' ')} 2>/dev/null`, { timeout: 30_000 })
+        return exec(`HOMEBREW_NO_AUTO_UPDATE=1 brew info --cask --json=v2 ${batch.join(' ')} 2>/dev/null`, { timeout: 30_000 })
           .then((r) => {
             if (!r.ok || !r.stdout) return
             try {
@@ -561,6 +565,7 @@ export async function getUpdatesSummary(): Promise<{
   const started = responseCache.get('quick')
     || quickTierCache.get('tier-quick')
     || fullScanCache.get('full')
+    || fullScanCache.get('full-quick')
   const check = started ? { ...started, cached: true } : await runLocalUpdatesCheck()
   const fullHit = responseCache.get('quick') || fullScanCache.get('full')
   const desktopCount = fullHit?.desktopOutdated.length ?? 0

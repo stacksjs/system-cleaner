@@ -1,10 +1,11 @@
-import { getSystemStatus } from '../app/Support/Monitor/system-status';
+import { getSystemStatus, invalidateSystemStatusDiskCache } from '../app/Support/Monitor/system-status';
 import type { Router } from '@stacksjs/bun-router';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import process from 'node:process';
 import {
   isPathSafe,
+  isWithin,
   isWindows,
   capabilities,
   classifyByGit,
@@ -115,7 +116,7 @@ import {
   installUpdate,
   updateStatus,
 } from '../app/Support/Update/self-update';
-import { cleanupStats, historyEnabled, recordCleanupRun, recordRemoval, setHistoryEnabled } from '../app/Support/Cleanup/history';
+import { cleanupStats, historyEnabled, recordRemoval, setHistoryEnabled } from '../app/Support/Cleanup/history';
 import KeptCookie from '../app/Models/KeptCookie';
 
 /**
@@ -176,7 +177,17 @@ function refuseInSandbox(feature: string): Response | null {
 function pathInAllowedRoots(p: string, roots: string[]): boolean {
   if (!path.isAbsolute(p)) return false;
   const resolved = path.resolve(p);
-  return roots.some(root => resolved === root || resolved.startsWith(`${root}/`));
+  return roots.some((root) => {
+    const resolvedRoot = path.resolve(root);
+    return resolvedRoot === HOME ? isWithinHome(resolved) : isWithin(resolved, resolvedRoot);
+  });
+}
+
+function isAllowedScanRoot(resolved: string, allowRootSlash = false): boolean {
+  if (isWithinHome(resolved)) return true;
+  if (!isWindows && resolved.startsWith('/Volumes/')) return true;
+  if (allowRootSlash && !isWindows && resolved === '/') return true;
+  return false;
 }
 
 /**
@@ -251,17 +262,21 @@ function invalidateSizeCaches(): void {
   sizeCacheGeneration++;
   diskChanges.mark();
   // Every total derived from what is on disk goes with it: the overview's
-  // junk figure, Maintenance's junk scan, and the dashboard's free space and
-  // startup count. Each route that deletes calls this, so none has to
-  // remember which caches describe what it just removed.
+  // junk figure, Maintenance's junk scan, developer artifacts, leftovers,
+  // installed app sizes, and the dashboard's free space and startup count.
   safeToCleanCache.clear();
   junkScanCache.clear();
   dashboardStatsCache.clear();
+  projectArtifactsCache.clear();
+  orphanCache.clear();
+  systemAppsListCache.clear();
+  systemAppsSizesCache.clear();
   // Free space is a measurement of the same thing these caches describe, and
   // every caller here has just deleted something. Leaving it cached is how
   // Quick Clean reported "freed 20 GB" over a Disk Free card still showing
   // the figure from before the clean.
   invalidateDiskInfoCache();
+  invalidateSystemStatusDiskCache();
 }
 // A full orphan sweep reads every bundle id under ~/Library and sizes what it
 // finds, which is seconds of work for an answer that changes when an app is
@@ -410,7 +425,7 @@ export default async function (router: Router) {
       const resolved = path.isAbsolute(body.path)
         ? path.resolve(body.path)
         : path.resolve(HOME, body.path);
-      if (resolved === HOME || resolved.startsWith(`${HOME}/`) || resolved === '/' || resolved.startsWith('/Volumes/')) {
+      if (isAllowedScanRoot(resolved, true)) {
         scanRoot = resolved;
       }
       else {
@@ -653,7 +668,12 @@ export default async function (router: Router) {
       return badRequest('Path must be under your home directory', 403);
     }
 
-    const tracked = await refuseIfTracked(target);
+    const resolvedTarget = path.resolve(target);
+    if (overlapsProtectedPath(resolvedTarget, await protectedPathSet())) {
+      return badRequest('This path contains or belongs to a protected item', 403);
+    }
+
+    const tracked = await refuseIfTracked(resolvedTarget);
     if (tracked) return tracked;
 
     const result = await cleanDirectory(target);
@@ -815,7 +835,7 @@ export default async function (router: Router) {
     const paths = sanitizeStringArray(body.paths, 1024);
     if (paths === null) return badRequest('paths must be a non-empty string array (≤1024)');
 
-    const measure = async (publish?: (sizes: Record<string, number>) => void) => {
+    const measure = async (publish?: (sizes: Record<string, number>) => void, signal?: AbortSignal) => {
       const cacheKey = paths.slice().sort().join('\0');
       const cached = dirSizesCache.get(cacheKey);
       if (cached) return { success: true, sizes: cached, cached: true };
@@ -825,16 +845,12 @@ export default async function (router: Router) {
       // Bound parallelism so we don't fire 1024 simultaneous `du` walks.
       const CONCURRENCY = 8;
       for (let i = 0; i < paths.length; i += CONCURRENCY) {
+        if (signal?.aborted) break;
         const slice = paths.slice(i, i + CONCURRENCY);
         await Promise.all(
           slice.map(async (p) => {
+            if (signal?.aborted) return;
             const resolved = path.resolve(p);
-            // Containment, not a prefix: `/Users/glenn2` is not inside
-            // `/Users/glenn`, and measuring another account's home is a smaller
-            // version of the same mistake as deleting it. `isWithinHome` rather
-            // than `isWithin(resolved, HOME)` so Windows' alias spellings - an
-            // 8.3 short name reaching the same directory - are resolved before
-            // the comparison instead of reading as a different account.
             if (!isWithinHome(resolved)) return;
             try {
               results[p] = await getDirSize(resolved);
@@ -846,15 +862,11 @@ export default async function (router: Router) {
           }),
         );
       }
-      // Only store this if nothing was deleted while we walked. Caching a
-      // measurement taken before a delete is the stale number all over again,
-      // and it would outlive the invalidation meant to kill it. `stale` lets the
-      // caller drop a payload it can already tell is out of date.
-      const current = sizeCacheGeneration === generation;
+      const current = !signal?.aborted && sizeCacheGeneration === generation;
       if (current) dirSizesCache.set(cacheKey, results);
       return { success: true, sizes: results, cached: false, stale: !current };
     };
-    if (body.stream === true) return measurementStream(measure);
+    if (body.stream === true) return measurementStream((publish, signal) => measure(publish, signal));
     return Response.json(await measure());
   });
 
@@ -911,7 +923,7 @@ export default async function (router: Router) {
       const resolved = path.isAbsolute(body.path)
         ? path.resolve(body.path)
         : path.resolve(HOME, body.path);
-      if (resolved === HOME || resolved.startsWith(`${HOME}/`) || resolved.startsWith('/Volumes/')) {
+      if (isAllowedScanRoot(resolved)) {
         root = resolved;
       }
       else {
@@ -954,7 +966,11 @@ export default async function (router: Router) {
       ]);
 
       if (!result.success) {
-        return Response.json({ success: false, error: result.error || 'Scan failed' });
+        const rawError = result.error || 'Scan failed';
+        const message = /exceeded/.test(rawError)
+          ? `${rawError}. Pick a single folder under "Search in" to scan it completely.`
+          : rawError;
+        return Response.json({ success: false, error: message });
       }
 
       return Response.json({
@@ -1139,6 +1155,7 @@ export default async function (router: Router) {
         : ['brew', 'info', '--json=v2', name];
       const verProc = Bun.spawn(verArgs, { stdout: 'pipe', stderr: 'ignore' });
       const verOutput = await new Response(verProc.stdout).text();
+      await verProc.exited;
       let version = 'latest';
       try {
         const info = JSON.parse(verOutput);
@@ -1229,6 +1246,8 @@ export default async function (router: Router) {
   // ── Desktop app update endpoint ──────────────────────────────
 
   await router.post('/app-update', async (req: Request) => {
+    const limited = refuseInSandbox('homebrew');
+    if (limited) return limited;
     const body = await readJsonBody<{ name?: unknown, caskToken: unknown }>(req);
     if (body === null) return badJson();
 
@@ -1265,6 +1284,7 @@ export default async function (router: Router) {
         { stdout: 'pipe', stderr: 'ignore' },
       );
       const verOutput = await new Response(verProc.stdout).text();
+      await verProc.exited;
       let version = 'latest';
       try {
         const info = JSON.parse(verOutput);
@@ -1272,6 +1292,8 @@ export default async function (router: Router) {
       }
       catch {}
 
+      systemAppsListCache.clear();
+      systemAppsSizesCache.clear();
       return Response.json({ success: true, version });
     }
     catch (err: any) {
@@ -1323,105 +1345,86 @@ export default async function (router: Router) {
       return Response.json({
         success: true,
         ...cached,
-        systemHistory: recordSystemActivity(Number(cached.cpuAvgPercent), Number(cached.memPercent)),
         cached: true,
       });
     }
 
-    const os = await import('node:os');
-    // Measured from the kernel's own per-core counters rather than summed out
-    // of `ps`. The old figure was `sum(process %cpu) / cores`, which on
-    // Windows is 0% forever — `ps` is not there, the process list comes back
-    // empty, and a busy machine reports as idle while the health score below
-    // sees no CPU pressure and inflates. It was also a poor number on macOS:
-    // `ps` reports a process's lifetime average, not what it is doing now, and
-    // counts no kernel time.
-    const [procs, cpu] = await Promise.all([getTopProcesses(8), sampleCpuUsage()]);
-    const base = await getDashboardStatsCached();
-    const host = getHostSnapshot();
-    const memPercent = Math.round(((os.default.totalmem() - os.default.freemem()) / os.default.totalmem()) * 100);
-    const cpuAvgPercent = cpu.usagePercent;
+    const payload = await coalesce('dashboard-stats', async () => {
+      const os = await import('node:os');
+      const [procs, cpu] = await Promise.all([
+        SANDBOXED ? Promise.resolve([]) : getTopProcesses(8),
+        sampleCpuUsage(),
+      ]);
+      const base = await getDashboardStatsCached();
+      const host = getHostSnapshot();
+      const memPercent = Math.round(((os.default.totalmem() - os.default.freemem()) / os.default.totalmem()) * 100);
+      const cpuAvgPercent = cpu.usagePercent;
 
-    // Read the boot volume once, in bytes, and derive every label from it.
-    //
-    // Through `getPrimaryDiskInfo` rather than a `df` of its own. The
-    // arithmetic here was already right - `df`'s "Used" column is unusable on
-    // APFS, where the root volume is the read-only system snapshot (~12Gi)
-    // while "Avail" reports the shared container, so the two columns describe
-    // different things - but it reached `df` through `execSync`, which runs a
-    // shell. Windows has no `df` for that shell to find, so every tile on this
-    // card rendered as "-". One shell-free source now answers for both
-    // platforms, and `usedPercent` there is derived the same way: total minus
-    // available, over total.
-    let dUsedPct = 0;
-    let diskTotalBytes = 0;
-    let diskFreeBytes = 0;
-    try {
-      const { getPrimaryDiskInfo } = await import('@system-cleaner/core');
-      const boot = await getPrimaryDiskInfo();
-      if (boot) {
-        diskTotalBytes = boot.totalBytes;
-        diskFreeBytes = boot.freeBytes;
-        dUsedPct = boot.usedPercent;
+      let dUsedPct = 0;
+      let diskTotalBytes = 0;
+      let diskFreeBytes = 0;
+      try {
+        const { getPrimaryDiskInfo } = await import('@system-cleaner/core');
+        const boot = await getPrimaryDiskInfo();
+        if (boot) {
+          diskTotalBytes = boot.totalBytes;
+          diskFreeBytes = boot.freeBytes;
+          dUsedPct = boot.usedPercent;
+        }
       }
-    }
-    catch {}
+      catch {}
 
-    let healthDeductions = 0;
-    if (cpuAvgPercent > 70) healthDeductions += Math.min(30, Math.round(((cpuAvgPercent - 70) / 30) * 30));
-    else if (cpuAvgPercent > 30) healthDeductions += Math.min(15, Math.round(((cpuAvgPercent - 30) / 40) * 15));
-    if (memPercent > 80) healthDeductions += Math.min(25, Math.round(((memPercent - 80) / 20) * 25));
-    else if (memPercent > 50) healthDeductions += Math.min(12, Math.round(((memPercent - 50) / 30) * 12));
-    if (dUsedPct > 90) healthDeductions += Math.min(20, Math.round(((dUsedPct - 90) / 10) * 20));
-    else if (dUsedPct > 70) healthDeductions += Math.min(10, Math.round(((dUsedPct - 70) / 20) * 10));
-    if (base.enabledStartup > 20) healthDeductions += Math.min(5, Math.floor((base.enabledStartup - 20) / 10));
-    const healthScore = Math.max(0, Math.min(100, 100 - healthDeductions));
+      let healthDeductions = 0;
+      if (cpuAvgPercent > 70) healthDeductions += Math.min(30, Math.round(((cpuAvgPercent - 70) / 30) * 30));
+      else if (cpuAvgPercent > 30) healthDeductions += Math.min(15, Math.round(((cpuAvgPercent - 30) / 40) * 15));
+      if (memPercent > 80) healthDeductions += Math.min(25, Math.round(((memPercent - 80) / 20) * 25));
+      else if (memPercent > 50) healthDeductions += Math.min(12, Math.round(((memPercent - 50) / 30) * 12));
+      if (dUsedPct > 90) healthDeductions += Math.min(20, Math.round(((dUsedPct - 90) / 10) * 20));
+      else if (dUsedPct > 70) healthDeductions += Math.min(10, Math.round(((dUsedPct - 70) / 20) * 10));
+      if (!SANDBOXED && base.enabledStartup > 20) healthDeductions += Math.min(5, Math.floor((base.enabledStartup - 20) / 10));
+      const healthScore = Math.max(0, Math.min(100, 100 - healthDeductions));
 
-    const { formatBytes } = await import('@system-cleaner/core');
-    const diskTotal = diskTotalBytes > 0 ? formatBytes(diskTotalBytes) : '-';
-    const diskUsed = diskTotalBytes > 0 ? formatBytes(diskTotalBytes - diskFreeBytes) : '-';
-    const diskAvail = diskTotalBytes > 0 ? formatBytes(diskFreeBytes) : '-';
-    const diskPercent = dUsedPct;
+      const { formatBytes } = await import('@system-cleaner/core');
+      const diskTotal = diskTotalBytes > 0 ? formatBytes(diskTotalBytes) : '-';
+      const diskUsed = diskTotalBytes > 0 ? formatBytes(diskTotalBytes - diskFreeBytes) : '-';
+      const diskAvail = diskTotalBytes > 0 ? formatBytes(diskFreeBytes) : '-';
+      const diskPercent = dUsedPct;
 
-    // The App Store edition cannot see login items, so it has no count to
-    // give; a missing figure reads "Not available" where a partial one would
-    // read as a short list.
-    const startup = SANDBOXED
-      ? { enabledStartup: null, disabledStartup: null, totalStartup: null }
-      : {};
-    const payload = {
-      ...base,
-      ...startup,
-      // Host facts travel with the stats rather than being rendered into the
-      // page. The packaged app ships prerendered HTML, so anything a
-      // `<script server>` block computed would be the *build machine's* CPU,
-      // memory, and uptime frozen at build time.
-      ...host,
-      healthScore,
-      memPercent,
-      dUsedPct,
-      diskTotal,
-      diskUsed,
-      diskAvail,
-      diskPercent,
-      cpuAvgPercent,
-      processes: procs.map(p => ({
-        id: `proc-${p.pid}`,
-        pid: p.pid,
-        name: p.name,
-        fullCommand: p.fullCommand,
-        user: p.user,
-        cpu: p.cpuPercent,
-        memMB: p.memoryMB,
-        isSystem: p.isSystem,
-      })),
-      cached: false,
-    };
-    dashboardStatsCache.set('stats', payload);
+      const startup = SANDBOXED
+        ? { enabledStartup: null, disabledStartup: null, totalStartup: null }
+        : {};
+      const next = {
+        ...base,
+        ...startup,
+        ...host,
+        healthScore,
+        memPercent,
+        dUsedPct,
+        diskTotal,
+        diskUsed,
+        diskAvail,
+        diskPercent,
+        cpuAvgPercent,
+        processes: procs.map(p => ({
+          id: `proc-${p.pid}`,
+          pid: p.pid,
+          name: p.name,
+          fullCommand: p.fullCommand,
+          user: p.user,
+          cpu: p.cpuPercent,
+          memMB: p.memoryMB,
+          isSystem: p.isSystem,
+        })),
+        systemHistory: recordSystemActivity(cpuAvgPercent, memPercent),
+        cached: false,
+      };
+      dashboardStatsCache.set('stats', next);
+      return next;
+    });
+
     return Response.json({
       success: true,
       ...payload,
-      systemHistory: recordSystemActivity(cpuAvgPercent, memPercent),
     });
   });
 
@@ -1439,7 +1442,7 @@ export default async function (router: Router) {
     if (body?.refresh === true)
       invalidateExtensionsCache();
 
-    if (body?.stream === true) return measurementStream(async publish => ({ success: true, sizes: (await getExtensionSizesCached(publish)).sizes, running: await runningBrowsers() }));
+    if (body?.stream === true) return measurementStream(async (publish, signal) => ({ success: true, sizes: (await getExtensionSizesCached(publish, signal)).sizes, running: await runningBrowsers() }));
 
     const { extensions, cached } = getExtensionsCached();
 
@@ -1478,9 +1481,10 @@ export default async function (router: Router) {
     // disk - must not take the invalidation down with it.
     invalidateSizeCaches();
 
+    let historyError: string | undefined;
     if (outcome.removed.length > 0) {
       invalidateExtensionsCache();
-      await recordCleanupRun({
+      historyError = await recordRemoval({
         source: 'extensions',
         mode: 'permanent',
         itemCount: outcome.removed.length,
@@ -1489,7 +1493,7 @@ export default async function (router: Router) {
       });
     }
 
-    return Response.json({ success: outcome.failed.length === 0, ...outcome });
+    return Response.json({ success: outcome.failed.length === 0, historyError, ...outcome });
   });
 
   /**
@@ -1508,9 +1512,10 @@ export default async function (router: Router) {
     if (!page) return badRequest('Unknown browser', 404);
 
     try {
-      // The app and the URL are both from the table above, never from the
-      // request, so nothing the client sends reaches `open` as an argument.
-      Bun.spawn(['open', '-a', page.app, page.url], { stdout: 'ignore', stderr: 'ignore' });
+      const proc = Bun.spawn(['open', '-a', page.app, page.url], { stdout: 'ignore', stderr: 'ignore' });
+      const exitCode = await proc.exited;
+      if (exitCode !== 0)
+        return Response.json({ success: false, error: `Could not open ${page.app}` });
     }
     catch {
       return Response.json({ success: false, error: `Could not open ${page.app}` });
@@ -1546,113 +1551,90 @@ export default async function (router: Router) {
     const cached = userProfileCache.get('profile');
     if (cached) return Response.json({ success: true, ...cached, cached: true });
 
-    const run = async (cmd: string[]): Promise<string> => {
-      try {
-        const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'ignore' });
-        const out = await new Response(proc.stdout).text();
-        return (await proc.exited) === 0 ? out.trim() : '';
-      }
-      catch {
-        return '';
-      }
-    };
-
-    const user = nodeOs.userInfo().username;
-    const readAttr = async (attr: string) => run(['dscl', '.', '-read', `/Users/${user}`, attr]);
-
-    // "RealName:\n Chris Breuer" — the value can be on the same line as the key
-    // or on the next one, so take everything after the first colon either way.
-    const parseValue = (raw: string, key: string): string => {
-      if (!raw) return '';
-      const body = raw.replace(new RegExp(`^${key}:\\s*`), '').trim();
-      return body.split('\n').map(line => line.trim()).filter(Boolean).join(' ');
-    };
-
-    const fullName = parseValue(await readAttr('RealName'), 'RealName');
-    const hostName = await run(['scutil', '--get', 'ComputerName']);
-
-    /**
-     * The picture, normalised to a small PNG.
-     *
-     * Two sources, and neither is usable as-is. The directory's `JPEGPhoto` is
-     * the picture macOS itself shows and is the one to prefer — but it is a
-     * full-size photo (348 KB on this Mac) being drawn into a 24px circle, and
-     * it arrives as an indented hex dump rather than as bytes. The `Picture`
-     * path is the fallback, and the stock pictures Apple ships are HEIC —
-     * /Library/User Pictures/Animals/Eagle.heic here — which is not a format a
-     * data URI can carry to a WKWebView.
-     *
-     * So both go through `sips`, which is on every Mac: one decode, one
-     * resample, one format, and about 10 KB on the wire instead of 340.
-     */
-    const avatarFrom = async (source: string): Promise<string | null> => {
-      const out = path.join(nodeOs.tmpdir(), `system-cleaner-avatar-${user}.png`);
-      try {
-        const proc = Bun.spawn(['sips', '-Z', String(AVATAR_PX), '-s', 'format', 'png', source, '--out', out], {
-          stdout: 'ignore',
-          stderr: 'ignore',
-        });
-        if (await proc.exited !== 0 || !fs.existsSync(out)) return null;
-
-        const bytes = await Bun.file(out).arrayBuffer();
-        return bytes.byteLength > 0 && bytes.byteLength <= MAX_AVATAR_BYTES
-          ? `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`
-          : null;
-      }
-      catch {
-        return null;
-      }
-      finally {
+    const profile = await coalesce('user-profile', async () => {
+      const run = async (cmd: string[]): Promise<string> => {
         try {
-          fs.rmSync(out, { force: true });
+          const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'ignore' });
+          const out = await new Response(proc.stdout).text();
+          return (await proc.exited) === 0 ? out.trim() : '';
         }
-        catch { /* a temp file we could not remove is not worth failing over */ }
-      }
-    };
+        catch {
+          return '';
+        }
+      };
 
-    let picture: string | null = null;
+      const user = nodeOs.userInfo().username;
+      const readAttr = async (attr: string) => run(['dscl', '.', '-read', `/Users/${user}`, attr]);
 
-    // 1. The bytes in the directory.
-    //
-    // `dscl` prints them as whitespace-separated hex groups under an attribute
-    // name, so the name has to come off before the hex is read. Stripping
-    // non-hex characters from the whole string does not do that: `JPEGPhoto:`
-    // contributes an `E`, which prepends a stray nibble and leaves the string
-    // an odd length — the parse then failed every time and the fallback below
-    // quietly carried the feature. Take whitespace-delimited tokens that are
-    // entirely hex instead, which the attribute name can never be.
-    const raw = await readAttr('JPEGPhoto');
-    const hex = raw
-      .split(/\s+/)
-      .filter(token => /^[0-9a-f]+$/i.test(token) && token.length % 2 === 0)
-      .join('');
+      const parseValue = (raw: string, key: string): string => {
+        if (!raw) return '';
+        const body = raw.replace(new RegExp(`^${key}:\\s*`), '').trim();
+        return body.split('\n').map(line => line.trim()).filter(Boolean).join(' ');
+      };
 
-    if (hex.length >= 2 && hex.length / 2 <= MAX_AVATAR_BYTES) {
-      const source = path.join(nodeOs.tmpdir(), `system-cleaner-avatar-src-${user}.jpg`);
-      try {
-        await Bun.write(source, Buffer.from(hex, 'hex'));
-        picture = await avatarFrom(source);
-      }
-      catch {
-        picture = null;
-      }
-      finally {
+      const fullName = parseValue(await readAttr('RealName'), 'RealName');
+      const hostName = await run(['scutil', '--get', 'ComputerName']);
+
+      const avatarFrom = async (source: string): Promise<string | null> => {
+        const out = path.join(nodeOs.tmpdir(), `system-cleaner-avatar-${crypto.randomUUID()}.png`);
         try {
-          fs.rmSync(source, { force: true });
+          const proc = Bun.spawn(['sips', '-Z', String(AVATAR_PX), '-s', 'format', 'png', source, '--out', out], {
+            stdout: 'ignore',
+            stderr: 'ignore',
+          });
+          if (await proc.exited !== 0 || !fs.existsSync(out)) return null;
+
+          const bytes = await Bun.file(out).arrayBuffer();
+          return bytes.byteLength > 0 && bytes.byteLength <= MAX_AVATAR_BYTES
+            ? `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`
+            : null;
         }
-        catch { /* see above */ }
+        catch {
+          return null;
+        }
+        finally {
+          try {
+            fs.rmSync(out, { force: true });
+          }
+          catch { /* a temp file we could not remove is not worth failing over */ }
+        }
+      };
+
+      let picture: string | null = null;
+      const raw = await readAttr('JPEGPhoto');
+      const hex = raw
+        .split(/\s+/)
+        .filter(token => /^[0-9a-f]+$/i.test(token) && token.length % 2 === 0)
+        .join('');
+
+      if (hex.length >= 2 && hex.length / 2 <= MAX_AVATAR_BYTES) {
+        const source = path.join(nodeOs.tmpdir(), `system-cleaner-avatar-src-${crypto.randomUUID()}.jpg`);
+        try {
+          await Bun.write(source, Buffer.from(hex, 'hex'));
+          picture = await avatarFrom(source);
+        }
+        catch {
+          picture = null;
+        }
+        finally {
+          try {
+            fs.rmSync(source, { force: true });
+          }
+          catch { /* see above */ }
+        }
       }
-    }
 
-    // 2. The path, for an account whose directory carries no bytes.
-    if (!picture) {
-      const picturePath = parseValue(await readAttr('Picture'), 'Picture').replace(/^"|"$/g, '');
-      if (picturePath && fs.existsSync(picturePath))
-        picture = await avatarFrom(picturePath);
-    }
+      if (!picture) {
+        const picturePath = parseValue(await readAttr('Picture'), 'Picture').replace(/^"|"$/g, '');
+        if (picturePath && fs.existsSync(picturePath))
+          picture = await avatarFrom(picturePath);
+      }
 
-    const profile = { shortName: user, fullName: fullName || user, hostName: hostName || '', picture };
-    userProfileCache.set('profile', profile);
+      const next = { shortName: user, fullName: fullName || user, hostName: hostName || '', picture };
+      userProfileCache.set('profile', next);
+      return next;
+    });
+
     return Response.json({ success: true, ...profile, cached: false });
   });
 
@@ -1717,6 +1699,7 @@ export default async function (router: Router) {
    */
   await router.post('/clean-safe', async () => {
     const targets = safeCleanTargets();
+    const protectedPaths = await protectedPathSet();
 
     let freedBytes = 0;
     const cleaned: string[] = [];
@@ -1725,6 +1708,10 @@ export default async function (router: Router) {
     for (const target of targets) {
       const resolved = path.resolve(target.path);
       if (!pathInAllowedRoots(resolved, [HOME])) {
+        skipped.push(target.name);
+        continue;
+      }
+      if (overlapsProtectedPath(resolved, protectedPaths)) {
         skipped.push(target.name);
         continue;
       }
@@ -1946,7 +1933,7 @@ export default async function (router: Router) {
     let root = HOME;
     if (typeof body.path === 'string' && body.path) {
       const resolved = path.isAbsolute(body.path) ? path.resolve(body.path) : path.resolve(HOME, body.path);
-      if (resolved === HOME || resolved.startsWith(`${HOME}/`) || resolved.startsWith('/Volumes/'))
+      if (isAllowedScanRoot(resolved))
         root = resolved;
       else
         return badRequest('Scan root must be your home directory or an external volume', 403);
@@ -1962,6 +1949,8 @@ export default async function (router: Router) {
     similarScanInFlight = true;
     try {
       const result = await runSimilarScan({ roots: [root], threshold, timeoutMs: 120_000 }, 150_000, { path: body.path || '', threshold });
+      if (!result.success)
+        return Response.json({ success: false, error: result.error || 'Similar image scan failed' });
       const groups = result.groups ?? [];
       similarScan = {
         paths: new Set(groups.flatMap(g => g.files.map(f => f.path))),
@@ -2198,10 +2187,14 @@ export default async function (router: Router) {
       : path.join(HOME, 'Library/Application Support/SystemCleaner');
 
     try {
-      Bun.spawn(['open', dir], { stdout: 'ignore', stderr: 'ignore' });
+      const command = isWindows ? ['explorer.exe', dir] : ['open', dir];
+      const proc = Bun.spawn(command, { stdout: 'ignore', stderr: 'ignore' });
+      const exitCode = await proc.exited;
+      return Response.json({ success: exitCode === 0, path: dir });
     }
-    catch {}
-    return Response.json({ success: true, path: dir });
+    catch (err: any) {
+      return Response.json({ success: false, path: dir, error: err?.message || 'Could not open app data folder' });
+    }
   });
 
   await router.post('/open-app-store-updates', async () => {
@@ -2408,8 +2401,9 @@ export default async function (router: Router) {
     // the cleanup screen's figures are now wrong by whatever was freed.
     invalidateSizeCaches();
 
+    let historyError: string | undefined;
     if (outcome.cleaned.length > 0) {
-      await recordCleanupRun({
+      historyError = await recordRemoval({
         source: 'privacy',
         mode: 'permanent',
         itemCount: outcome.cleaned.length,
@@ -2418,7 +2412,7 @@ export default async function (router: Router) {
       });
     }
 
-    return Response.json({ success: outcome.errors.length === 0, ...outcome });
+    return Response.json({ success: outcome.errors.length === 0, historyError, ...outcome });
   });
 
   await router.post('/kept-cookies', async () => {
@@ -2433,15 +2427,16 @@ export default async function (router: Router) {
     if (typeof body.domain !== 'string') return badRequest('No domain provided');
 
     // A pasted URL is the obvious input, so take the host out of one rather
-    // than storing `https://github.com/` as a domain that matches nothing.
+    // than storing `https://github.com/` or `example.com:8443` as a domain.
     const cleaned = body.domain
       .trim()
       .toLowerCase()
       .replace(/^[a-z]+:\/\//, '')
       .replace(/\/.*$/, '')
-      .replace(/^\.+/, '');
+      .replace(/:\d+$/, '')
+      .replace(/^\.+|\.+$/g, '');
 
-    if (!/^[a-z0-9.-]{3,255}$/.test(cleaned) || !cleaned.includes('.'))
+    if (!/^[a-z0-9.-]{3,255}$/.test(cleaned) || !cleaned.includes('.') || cleaned.includes('..'))
       return badRequest('That does not look like a domain');
 
     await KeptCookie.firstOrCreate({ domain: cleaned }, {});
@@ -2561,8 +2556,9 @@ export default async function (router: Router) {
 
     invalidateSizeCaches();
 
+    let historyError: string | undefined;
     if (result.removed > 0) {
-      await recordCleanupRun({
+      historyError = await recordRemoval({
         source: 'junk',
         mode: 'permanent',
         itemCount: result.removed,
@@ -2571,7 +2567,7 @@ export default async function (router: Router) {
       });
     }
 
-    return Response.json({ success: true, ...result });
+    return Response.json({ success: true, historyError, ...result });
   });
 
   // ── Local APFS snapshots ────────────────────────────────────
@@ -2667,7 +2663,7 @@ export default async function (router: Router) {
     let root = HOME;
     if (typeof body.path === 'string' && body.path) {
       const resolved = path.isAbsolute(body.path) ? path.resolve(body.path) : path.resolve(HOME, body.path);
-      if (resolved === HOME || resolved.startsWith(`${HOME}/`) || resolved.startsWith('/Volumes/'))
+      if (isAllowedScanRoot(resolved))
         root = resolved;
       else
         return badRequest('Scan root must be your home directory or an external volume', 403);
@@ -2695,8 +2691,13 @@ export default async function (router: Router) {
         { path: body.path || '', minSizeMB },
       );
 
-      if (!result.success)
-        return Response.json({ success: false, error: result.error || 'Scan failed' });
+      if (!result.success) {
+        const rawError = result.error || 'Scan failed';
+        const message = /exceeded/.test(rawError)
+          ? `${rawError}. Narrow the search to one folder, or raise the minimum size.`
+          : rawError;
+        return Response.json({ success: false, error: message });
+      }
 
       return Response.json({ ...result, success: true, root, minSizeMB });
     }
@@ -2769,6 +2770,15 @@ export default async function (router: Router) {
       ? Math.floor(body.passes)
       : 1;
 
+    const protectedPaths = await protectedPathSet();
+    const blockedProtected = paths.filter(p => overlapsProtectedPath(path.resolve(p), protectedPaths));
+    if (blockedProtected.length > 0) {
+      return badRequest(
+        `Protected path refused: ${blockedProtected.join(', ')}. Remove it from the protected list first.`,
+        403,
+      );
+    }
+
     // The one action with no recovery at all: the bytes are overwritten, so
     // not even the git object store helps afterwards.
     const dispositions = await classifyByGit(paths);
@@ -2786,17 +2796,18 @@ export default async function (router: Router) {
     // unlinked by now, so the invalidation cannot sit behind a failable write.
     invalidateSizeCaches();
 
+    let historyError: string | undefined;
     if (outcome.shredded.length > 0 || outcome.bytesOverwritten > 0) {
-      await recordCleanupRun({
+      historyError = await recordRemoval({
         source: 'shred',
         mode: 'permanent',
         itemCount: Math.max(1, outcome.shredded.length),
         failedCount: outcome.failed.length,
-        freedBytes: outcome.bytesOverwritten / passes,
+        freedBytes: Math.round(outcome.bytesOverwritten / passes),
       });
     }
 
-    return Response.json({ success: outcome.failed.length === 0, passes, ...outcome });
+    return Response.json({ success: outcome.failed.length === 0, historyError, passes, ...outcome });
   });
 
   // ── Scheduled cleaning ──────────────────────────────────────

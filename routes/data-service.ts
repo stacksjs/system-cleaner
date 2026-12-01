@@ -72,18 +72,30 @@ export function invalidateDiskInfoCache(): void {
  * seconds of work, and the list is useful before the numbers arrive — same
  * two-phase shape as `/installed-apps`.
  */
-export async function getExtensionSizesCached(onUpdate?: (sizes: Record<string, number>) => void) {
+export async function getExtensionSizesCached(
+  onUpdate?: (sizes: Record<string, number>) => void,
+  signal?: AbortSignal,
+) {
   const hit = extensionSizesCache.get('sizes')
   if (hit) return { sizes: hit, cached: true }
 
   const { extensions } = getExtensionsCached()
   const sizes: Record<string, number> = {}
-  for (const extension of extensions) {
-    const measured = await getDirSizes([extension.path])
-    sizes[extension.id] = measured[extension.path] ?? 0
-    onUpdate?.({ [extension.id]: sizes[extension.id] })
+  const CONCURRENCY = 8
+  for (let i = 0; i < extensions.length; i += CONCURRENCY) {
+    if (signal?.aborted) break
+    const batch = extensions.slice(i, i + CONCURRENCY)
+    const measured = await getDirSizes(batch.map(ext => ext.path))
+    const chunk: Record<string, number> = {}
+    for (const extension of batch) {
+      const bytes = measured[extension.path] ?? 0
+      sizes[extension.id] = bytes
+      chunk[extension.id] = bytes
+    }
+    onUpdate?.(chunk)
   }
-  extensionSizesCache.set('sizes', sizes)
+  if (!signal?.aborted)
+    extensionSizesCache.set('sizes', sizes)
   return { sizes, cached: false }
 }
 
@@ -95,7 +107,7 @@ export async function getSystemDiskInfoCached() {
   let diskFree = 0
   let diskPurgeable = 0
 
-  if (SANDBOXED) {
+  if (SANDBOXED || process.platform !== 'darwin') {
     const usage = await usageOf(HOME)
     diskTotal = usage?.totalBytes ?? 0
     diskFree = usage?.freeBytes ?? 0
@@ -120,6 +132,7 @@ export async function getSystemDiskInfoCached() {
   const diskPct = diskTotal > 0 ? Math.round((diskUsed / diskTotal) * 100) : 0
 
   const fmt = (bytes: number) => {
+    if (bytes >= 1e12) return `${(bytes / 1e12).toFixed(2)} TB`
     if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`
     if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`
     if (bytes >= 1e3) return `${(bytes / 1e3).toFixed(0)} KB`

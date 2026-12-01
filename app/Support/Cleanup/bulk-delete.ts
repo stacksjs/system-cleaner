@@ -4,7 +4,8 @@ import { formatBytes, getDirSize, isPathSafe, classifyByGit, refusesDeletion } f
 import { moveManyToTrash } from '@system-cleaner/disk'
 import CleanupRun from '../../Models/CleanupRun'
 import ProtectedPath from '../../Models/ProtectedPath'
-import { recordCleanupRun } from './history'
+import { overlapsProtectedPath } from './disk-worktrees'
+import { recordRemoval } from './history'
 
 /**
  * Upper bound on one bulk request. Well above any plausible manual selection,
@@ -164,7 +165,7 @@ export async function bulkDelete(
       continue
     }
 
-    if (protectedPaths.has(target)) {
+    if (overlapsProtectedPath(target, protectedPaths)) {
       skipped.push({ path: target, reason: 'Protected. Remove it from the protected list first.' })
       continue
     }
@@ -183,7 +184,7 @@ export async function bulkDelete(
 
   if (mode === 'permanent') {
     // Deepest first, so a child is removed before the parent that contains it.
-    const ordered = [...deletable].sort((a, b) => b.split('/').length - a.split('/').length)
+    const ordered = [...deletable].sort((a, b) => b.split(/[\\/]+/).length - a.split(/[\\/]+/).length)
     for (const target of ordered) {
       try {
         fs.rmSync(target, { recursive: true, force: true })
@@ -206,7 +207,7 @@ export async function bulkDelete(
   // path was protected is not a cleanup, and logging it would make the
   // history unreadable.
   if (succeeded.length > 0 || failed.length > 0) {
-    await recordCleanupRun({
+    await recordRemoval({
       source,
       mode,
       itemCount: succeeded.length,

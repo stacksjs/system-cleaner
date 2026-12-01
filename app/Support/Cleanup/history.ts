@@ -98,6 +98,7 @@ export async function cleanupStats() {
     addRemoval(lifetime, row)
     // SQLite supplies bare UTC timestamps. Model-written ISO timestamps
     // already include their offset. Group both by the user's local year.
+    if (!row.created_at) continue
     const timestamp = row.created_at.includes('T') ? row.created_at : row.created_at.replace(' ', 'T') + 'Z'
     const year = new Date(timestamp).getFullYear()
     if (!Number.isFinite(year)) continue
