@@ -84,11 +84,18 @@ function run(command: string, args: string[], options: { cwd?: string, env?: Rec
  * the macOS runtime, which is unaffected by either problem; this is the one
  * place that knows Windows needs something newer.
  */
-const MIN_WINDOWS_CRAFT = 175
+const MIN_WINDOWS_CRAFT = '0.0.175'
 
-/** `v0.0.90` → 90. Craft has not left 0.0.x, so the patch is the version. */
-function patchOf(version: string): number {
-  return Number.parseInt(version.replace(/^v0\.0\./, ''), 10) || 0
+/** Compare two `v?major.minor.patch` version strings numerically. */
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/, '').split('.').map(n => Number.parseInt(n, 10) || 0)
+  const pb = b.replace(/^v/, '').split('.').map(n => Number.parseInt(n, 10) || 0)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0)
+    if (diff !== 0)
+      return diff
+  }
+  return 0
 }
 
 /**
@@ -118,10 +125,10 @@ function craftVersion(): string {
     throw new Error(`no craft-native.org dependency in ${depsFile}`)
 
   const version = `v${declared[1]}`
-  if (patchOf(version) >= MIN_WINDOWS_CRAFT)
+  if (compareSemver(version, MIN_WINDOWS_CRAFT) >= 0)
     return version
 
-  const floor = `v0.0.${MIN_WINDOWS_CRAFT}`
+  const floor = `v${MIN_WINDOWS_CRAFT}`
   console.warn(`[windows] ${version} is declared, but it cannot open a window on Windows; using ${floor}`)
   return floor
 }

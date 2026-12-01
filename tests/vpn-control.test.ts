@@ -116,11 +116,15 @@ describe('vpn/control', () => {
 
     it('signals the requested process only after rechecking the root-owned session', () => {
       const command = buildDisconnectCommand(4321, CLI)
+      expect(command).toContain('/bin/mkdir -p -m 755 "$state"')
+      expect(command).toContain('-mmin +5')
       expect(command).toContain('expected=4321')
       expect(command).toContain('same_session() { check_session && [ "$pid" = "$expected" ]; }')
       expect(command).toContain('if same_session; then /bin/kill -TERM "$pid"')
       expect(command).toContain('if same_session; then /bin/kill -KILL "$pid"')
       expect(command).toContain(`'${CLI}' 'vpn:down'`)
+      if (process.platform !== 'win32')
+        expect(Bun.spawnSync(['/bin/sh', '-n'], { stdin: Buffer.from(command) }).exitCode).toBe(0)
     })
   })
 

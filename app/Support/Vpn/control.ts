@@ -122,6 +122,17 @@ function restoreNetwork(cli?: string | null): string {
   return `if [ -f ${shellEscape(RESTORE)} ]; then ${restore} || { echo "The previous VPN network settings could not be restored." >&2; exit 1; }; fi`
 }
 
+function lockScript(): string[] {
+  return [
+    '/bin/mkdir -p -m 755 "$state"',
+    '[ "$( /usr/bin/stat -f %u "$state" )" = 0 ] && [ ! -L "$state" ] || exit 1',
+    // Reclaim a lock directory left behind by a crash or reboot (older than 5 minutes).
+    'if [ -d "$state/starting" ] && [ ! -L "$state/starting" ] && [ -n "$(/usr/bin/find "$state/starting" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then /bin/rmdir "$state/starting" 2>/dev/null || true; fi',
+    '/bin/mkdir "$state/starting" || exit 1',
+    'trap \'/bin/rmdir "$state/starting" 2>/dev/null || true\' EXIT',
+  ]
+}
+
 export function buildConnectCommand(cli: string, request: ConnectRequest): string {
   const args = ['vpn:up', '--coordinator', request.coordinatorUrl, '--listen', '0']
   if (request.useExit)
@@ -133,10 +144,7 @@ export function buildConnectCommand(cli: string, request: ConnectRequest): strin
   return [
     'umask 077',
     ...sessionScript(),
-    '/bin/mkdir -p -m 755 "$state"',
-    '[ "$( /usr/bin/stat -f %u "$state" )" = 0 ] && [ ! -L "$state" ] || exit 1',
-    '/bin/mkdir "$state/starting" || exit 1',
-    'trap \'/bin/rmdir "$state/starting"\' EXIT',
+    ...lockScript(),
     'if check_session; then echo "A VPN session is already running." >&2; exit 1; fi',
     'cd "$state" || exit 1',
     restoreNetwork(cli),
@@ -167,8 +175,7 @@ export function buildDisconnectCommand(expectedPid: number | null, cli?: string 
   return [
     'umask 077',
     ...sessionScript(),
-    '/bin/mkdir "$state/starting" || exit 1',
-    'trap \'/bin/rmdir "$state/starting"\' EXIT',
+    ...lockScript(),
     `expected=${expectedPid ?? 0}`,
     'if check_session && [ "$pid" != "$expected" ]; then echo "The VPN session changed. Refresh its status and try again." >&2; exit 1; fi',
     'stop_session || exit 1',
