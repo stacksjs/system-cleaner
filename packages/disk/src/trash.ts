@@ -146,7 +146,7 @@ function validateTrashPath(targetPath: string): { ok: true, absPath: string } | 
     return { ok: false, error: 'Path traversal detected' }
 
   const absPath = path.resolve(targetPath)
-  if (!absPath || absPath === '/')
+  if (!absPath || absPath === '/' || path.parse(absPath).root === absPath)
     return { ok: false, error: 'Invalid path' }
 
   return { ok: true, absPath }
@@ -185,10 +185,21 @@ export async function moveManyToTrash(
   const valid: string[] = []
   for (const p of sorted) {
     const check = validateTrashPath(p)
-    if (check.ok)
-      valid.push(p)
-    else
+    if (!check.ok) {
       failed.push({ path: p, error: check.error })
+      continue
+    }
+    try {
+      fs.lstatSync(p)
+      valid.push(p)
+    }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR')
+        failed.push({ path: p, error: 'Path does not exist' })
+      else
+        valid.push(p)
+    }
   }
 
   for (let i = 0; i < valid.length; i += TRASH_BATCH_SIZE) {
@@ -247,7 +258,7 @@ export async function moveMultipleToTrash(
   succeeded: string[]
   failed: { path: string, error: string }[]
 }> {
-  const sorted = [...paths].sort((a, b) => b.split('/').length - a.split('/').length)
+  const sorted = [...paths].sort((a, b) => b.split(/[\\/]+/).length - a.split(/[\\/]+/).length)
 
   const succeeded: string[] = []
   const failed: { path: string, error: string }[] = []

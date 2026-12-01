@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { moveToTrash } from '../src/trash'
+import { moveManyToTrash, moveToTrash } from '../src/trash'
 
 const TMP_ROOT = fs.realpathSync(os.tmpdir())
 let ROOT: string
@@ -55,5 +55,13 @@ describe('moveToTrash', () => {
     const r = await moveToTrash(file, { permanent: true })
     expect(r.success).toBe(true)
     expect(fs.existsSync(file)).toBe(false)
+  })
+
+  it('moveManyToTrash reports missing paths as failed instead of succeeded', async () => {
+    const missing = path.join(ROOT, 'never-existed-file.txt')
+    const r = await moveManyToTrash([missing])
+    expect(r.succeeded).toEqual([])
+    expect(r.failed).toHaveLength(1)
+    expect(r.failed[0].path).toBe(missing)
   })
 })

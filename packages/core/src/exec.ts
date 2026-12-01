@@ -78,6 +78,11 @@ export async function execFile(argv: string[], options: ExecOptions = {}): Promi
     const settled = await Promise.race([collected, deadline])
 
     if (settled === TIMED_OUT) {
+      // Avoid unhandled rejections if stream reads fail after SIGKILL and
+      // release pipe readers promptly.
+      collected.catch(() => {})
+      void (proc.stdout as ReadableStream<Uint8Array>).cancel().catch(() => {})
+      void (proc.stderr as ReadableStream<Uint8Array>).cancel().catch(() => {})
       return {
         stdout: '',
         stderr: `timed out after ${timeout}ms`,
@@ -128,6 +133,7 @@ export function execSyncResult(command: string, options: ExecOptions = {}): Exec
       encoding: (options.encoding ?? 'utf8') as BufferEncoding,
       timeout: options.timeout ?? DEFAULT_TIMEOUT,
       cwd: options.cwd,
+      env: options.env ? { ...process.env, ...options.env } : undefined,
       stdio: ['pipe', 'pipe', 'pipe'],
     }).trim()
     return { stdout, stderr: '', ok: true }

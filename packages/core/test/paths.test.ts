@@ -62,6 +62,14 @@ describe('isPathSafe', () => {
     expect(isPathSafe(path.join(HOME, '.aws')).safe).toBe(false)
   })
 
+  it('rejects case-variant protected and sensitive paths on macOS and Windows', () => {
+    if (process.platform !== 'darwin' && process.platform !== 'win32')
+      return
+    expect(isPathSafe(path.join(HOME, 'documents')).safe).toBe(false)
+    expect(isPathSafe(path.join(HOME, '.SSH', 'id_rsa')).safe).toBe(false)
+    expect(isPathSafe(path.join(HOME, 'Library', 'keychains', 'login.keychain')).safe).toBe(false)
+  })
+
   it('matches sensitive segments only as whole path components', () => {
     // The path won't lstat (doesn't exist), but the rejection reason must
     // not be the segment match — substring "credentials" inside another
@@ -103,6 +111,15 @@ describe('isCleanable', () => {
     expect(isCleanable('/etc').safe).toBe(false)
     expect(isCleanable('/usr').safe).toBe(false)
     expect(isCleanable('/System').safe).toBe(false)
+  })
+
+  it('rejects HOME, protected roots, sensitive folders, and sibling prefix lookalikes', () => {
+    expect(isCleanable(HOME).safe).toBe(false)
+    expect(isCleanable(path.join(HOME, 'Documents')).safe).toBe(false)
+    expect(isCleanable(path.join(HOME, 'Library')).safe).toBe(false)
+    expect(isCleanable(path.join(HOME, '.ssh')).safe).toBe(false)
+    expect(isCleanable('/private/tmp2/anything').safe).toBe(false)
+    expect(isCleanable('/Library').safe).toBe(false)
   })
 
   it('rejects paths that do not exist', () => {

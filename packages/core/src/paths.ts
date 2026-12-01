@@ -10,6 +10,7 @@ import type { PathSafetyCheck } from './types'
  * route passes through, and on Windows it had no opinion about either.
  */
 const IS_WINDOWS = process.platform === 'win32'
+const IS_CASE_INSENSITIVE = IS_WINDOWS || process.platform === 'darwin'
 
 /**
  * True when `child` is `parent` or sits beneath it.
@@ -37,11 +38,17 @@ export function isWithin(child: string, parent: string): boolean {
  * with forward slashes answered "not inside" for every input, which is how the
  * Windows CI leg found this.
  *
- * On macOS neither fold is applied. A backslash is a legal character in a
- * filename there, and the volume may be case-sensitive.
+ * On macOS `/` is kept as the only separator (a backslash is a legal filename
+ * character), while case folding is applied separately in safety comparisons
+ * because default APFS volumes are case-insensitive.
  */
 function forCompare(p: string): string {
   return IS_WINDOWS ? p.replace(/\//g, '\\').toLowerCase() : p
+}
+
+/** Case-folded spelling for safety checks on Windows and default APFS macOS. */
+function forSafetyCompare(p: string): string {
+  return IS_CASE_INSENSITIVE ? forCompare(p).toLowerCase() : forCompare(p)
 }
 
 /**
@@ -57,9 +64,16 @@ function trimTrailingSep(p: string): string {
   return p.slice(0, end)
 }
 
-/** Path equality, as the running filesystem defines it. */
+/** Path equality, as the running filesystem defines it for safety checks. */
 function samePath(a: string, b: string): boolean {
-  return forCompare(a) === forCompare(b)
+  return trimTrailingSep(forSafetyCompare(a)) === trimTrailingSep(forSafetyCompare(b))
+}
+
+/** Containment check that folds case on Windows and macOS for safety gates. */
+function isWithinCaseAware(child: string, parent: string): boolean {
+  const c = forSafetyCompare(child)
+  const p = trimTrailingSep(forSafetyCompare(parent))
+  return c === p || c === p + path.sep || c.startsWith(p + path.sep)
 }
 
 /**
@@ -212,19 +226,64 @@ const SENSITIVE_FILES = new Set([
 ])
 
 /**
- * Set membership, case-folded where the filesystem is.
- *
- * `C:\\Users\\x\\.SSH` and `~/.ssh` are the same directory on Windows and
- * different ones on macOS, and only the Windows reading is dangerous.
+ * Set membership, case-folded on case-insensitive filesystems (Windows and
+ * default APFS macOS) so `~/.SSH/id_rsa` or `~/Library/keychains` cannot slip
+ * past sensitive-segment protection.
  */
 function matchesSensitive(set: Set<string>, segment: string): boolean {
   if (set.has(segment)) return true
-  if (!IS_WINDOWS) return false
+  if (!IS_CASE_INSENSITIVE) return false
   const lower = segment.toLowerCase()
   for (const entry of set) {
     if (entry.toLowerCase() === lower) return true
   }
   return false
+}
+
+/** Resolve any symlinks in the parent directory while preserving the leaf name. */
+function resolveParentRealpath(raw: string): string {
+  const parent = path.dirname(raw)
+  if (parent === raw) return raw
+  try {
+    return path.join(fs.realpathSync(parent), path.basename(raw))
+  }
+  catch {
+    return raw
+  }
+}
+
+/** Explicit cache subtrees under otherwise-sensitive dot-directories. */
+const CLEANABLE_SENSITIVE_EXCEPTIONS = [
+  path.join(HOME, '.kube', 'cache'),
+  path.join(CANONICAL_HOME, '.kube', 'cache'),
+  path.join(HOME, '.aws', 'cli', 'cache'),
+  path.join(CANONICAL_HOME, '.aws', 'cli', 'cache'),
+]
+
+function isCleanableSensitiveException(candidate: string): boolean {
+  return CLEANABLE_SENSITIVE_EXCEPTIONS.some(allowed => isWithinCaseAware(candidate, allowed))
+}
+
+function checkProtectedAndSensitive(candidate: string, allowSensitiveExceptions = false): PathSafetyCheck | null {
+  for (const protectedPath of PROTECTED_PATHS) {
+    if (samePath(candidate, protectedPath))
+      return { safe: false, reason: `${path.basename(candidate) || candidate} is a protected directory` }
+  }
+
+  if (allowSensitiveExceptions && isCleanableSensitiveException(candidate))
+    return null
+
+  const segments = segmentsOf(candidate)
+  for (const segment of segments) {
+    if (matchesSensitive(SENSITIVE_SEGMENTS, segment)) {
+      return { safe: false, reason: `Path contains sensitive directory: ${segment}` }
+    }
+  }
+  const basename = segments[segments.length - 1]
+  if (matchesSensitive(SENSITIVE_FILES, basename)) {
+    return { safe: false, reason: `Path contains sensitive file: ${basename}` }
+  }
+  return null
 }
 
 /**
@@ -237,51 +296,32 @@ export function isPathSafe(targetPath: string): PathSafetyCheck {
   const raw = path.resolve(targetPath)
   const resolved = canonical(raw)
 
-  // Allow /Applications (for app uninstall) but reject other system paths.
-  // The allowance is macOS-only on purpose: Windows uninstalls through the
-  // registry rather than by deleting a bundle, and `appUninstall` is false
-  // there, so opening up Program Files would widen the gate for a feature
-  // that does not exist.
-  const inHome = isWithin(resolved, CANONICAL_HOME)
-  const inAppBundles = !IS_WINDOWS && resolved.startsWith('/Applications/')
-  if (!inHome && !inAppBundles) {
-    return { safe: false, reason: 'Path is outside home directory' }
-  }
-
-  if (samePath(resolved, CANONICAL_HOME) || samePath(raw, HOME)) {
-    return { safe: false, reason: 'Cannot delete home directory' }
-  }
-
-  // /Applications itself is protected, but /Applications/SomeApp.app is allowed
-  if (resolved === '/Applications') {
-    return { safe: false, reason: 'Cannot delete /Applications directory' }
-  }
-
-  // Compared with samePath rather than Set.has, because Windows resolves
-  // `C:\\WINDOWS` and `C:\\Windows` to the same directory and a Set does not.
-  for (const protectedPath of PROTECTED_PATHS) {
-    if (samePath(resolved, protectedPath))
-      return { safe: false, reason: `${path.basename(resolved) || resolved} is a protected directory` }
-  }
-
-  // Check for sensitive data — match whole path segments to avoid false positives
-  // (e.g., ".ssh" should block ~/.ssh/keys but NOT ~/Library/Caches/com.ssh-agent-cache)
-  //
-  // Split on either separator. This was `split('/')`, which on Windows returns
-  // the whole path as a single segment and therefore matched nothing: an
-  // `.ssh` or `credentials` directory passed the check completely. Git for
-  // Windows puts keys in ~/.ssh like everywhere else, so this was not
-  // hypothetical.
-  const segments = segmentsOf(resolved)
-  for (const segment of segments) {
-    if (matchesSensitive(SENSITIVE_SEGMENTS, segment)) {
-      return { safe: false, reason: `Path contains sensitive directory: ${segment}` }
+  const checkCandidate = (candidate: string): PathSafetyCheck | null => {
+    // Allow /Applications (for app uninstall) but reject other system paths.
+    // The allowance is macOS-only on purpose: Windows uninstalls through the
+    // registry rather than by deleting a bundle, and `appUninstall` is false
+    // there, so opening up Program Files would widen the gate for a feature
+    // that does not exist.
+    const inHome = isWithinCaseAware(candidate, CANONICAL_HOME)
+    const inAppBundles = !IS_WINDOWS && isWithinCaseAware(candidate, '/Applications') && !samePath(candidate, '/Applications')
+    if (!inHome && !inAppBundles) {
+      return { safe: false, reason: 'Path is outside home directory' }
     }
+
+    if (samePath(candidate, CANONICAL_HOME) || samePath(candidate, HOME)) {
+      return { safe: false, reason: 'Cannot delete home directory' }
+    }
+
+    // /Applications itself is protected, but /Applications/SomeApp.app is allowed
+    if (!IS_WINDOWS && samePath(candidate, '/Applications')) {
+      return { safe: false, reason: 'Cannot delete /Applications directory' }
+    }
+
+    return checkProtectedAndSensitive(candidate, false)
   }
-  const basename = segments[segments.length - 1]
-  if (matchesSensitive(SENSITIVE_FILES, basename)) {
-    return { safe: false, reason: `Path contains sensitive file: ${basename}` }
-  }
+
+  const preCheck = checkCandidate(resolved)
+  if (preCheck) return preCheck
 
   try {
     // `raw`, deliberately: on Windows `canonical` resolves a symlink to its
@@ -294,6 +334,14 @@ export function isPathSafe(targetPath: string): PathSafetyCheck {
   }
   catch {
     return { safe: false, reason: 'Path does not exist' }
+  }
+
+  // Re-verify after resolving any symlinked ancestor directory so a symlink
+  // inside ~/Library/Caches pointing to ~/Documents cannot bypass the guard.
+  const realCandidate = canonical(resolveParentRealpath(raw))
+  if (!samePath(realCandidate, resolved)) {
+    const ancestorCheck = checkCandidate(realCandidate)
+    if (ancestorCheck) return ancestorCheck
   }
 
   return { safe: true }
@@ -329,7 +377,7 @@ const PERMISSION_GATED = [
  */
 export function isPermissionGated(targetPath: string): boolean {
   const resolved = path.resolve(targetPath)
-  return PERMISSION_GATED.some(gated => resolved === path.join(HOME, gated) || resolved.startsWith(`${path.join(HOME, gated)}/`))
+  return PERMISSION_GATED.some(gated => isWithinCaseAware(resolved, path.join(HOME, gated)))
 }
 
 /**
@@ -339,23 +387,30 @@ export function isCleanable(targetPath: string): PathSafetyCheck {
   const raw = path.resolve(targetPath)
   const resolved = canonical(raw)
 
-  if (PERMISSION_GATED.some(gated => resolved === path.join(HOME, gated) || resolved.startsWith(`${path.join(HOME, gated)}/`))) {
-    return {
-      safe: false,
-      reason: 'macOS gates this cache behind a media-library permission; cleaning it blocks until that is granted',
+  const checkCleanableCandidate = (candidate: string): PathSafetyCheck | null => {
+    if (PERMISSION_GATED.some(gated => isWithinCaseAware(candidate, path.join(HOME, gated)))) {
+      return {
+        safe: false,
+        reason: 'macOS gates this cache behind a media-library permission; cleaning it blocks until that is granted',
+      }
     }
+
+    const inAllowedRoot = isWithinCaseAware(candidate, CANONICAL_HOME)
+      || isWithinCaseAware(candidate, '/private/tmp')
+      || isWithinCaseAware(candidate, '/private/var/tmp')
+      || (isWithinCaseAware(candidate, '/Library') && !samePath(candidate, '/Library'))
+      || isWithinCaseAware(candidate, '/private/var/log')
+      || isWithinCaseAware(candidate, '/private/var/db')
+
+    if (!inAllowedRoot) {
+      return { safe: false, reason: 'Path is outside allowed directories' }
+    }
+
+    return checkProtectedAndSensitive(candidate, true)
   }
 
-  if (
-    !isWithin(resolved, CANONICAL_HOME)
-    && !resolved.startsWith('/private/tmp')
-    && !resolved.startsWith('/private/var/tmp')
-    && !resolved.startsWith('/Library/')
-    && !resolved.startsWith('/private/var/log')
-    && !resolved.startsWith('/private/var/db')
-  ) {
-    return { safe: false, reason: 'Path is outside allowed directories' }
-  }
+  const preCheck = checkCleanableCandidate(resolved)
+  if (preCheck) return preCheck
 
   try {
     // `raw` for the same reason as in `isPathSafe`: `canonical` resolves a
@@ -371,6 +426,12 @@ export function isCleanable(targetPath: string): PathSafetyCheck {
   }
   catch {
     return { safe: false, reason: 'Path does not exist' }
+  }
+
+  const realCandidate = canonical(resolveParentRealpath(raw))
+  if (!samePath(realCandidate, resolved)) {
+    const ancestorCheck = checkCleanableCandidate(realCandidate)
+    if (ancestorCheck) return ancestorCheck
   }
 
   return { safe: true }
