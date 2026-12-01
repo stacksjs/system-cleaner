@@ -24,7 +24,7 @@
 
 <div class='toast-area'>
   <template x-for='t in toasts' :key='t.id'>
-    <div class='toast'>{{ (t.type === 'success' ? '\u2713' : t.type === 'error' ? '\u2715' : '\u26A0') + ' ' + t.msg }}</div>
+    <div class='toast'><span :class="t.type === 'success' ? 'i-f7-checkmark-circle-fill' : t.type === 'error' ? 'i-f7-xmark-circle-fill' : 'i-f7-exclamationmark-triangle-fill'" aria-hidden='true' style='margin-right: 6px;'></span><span x-text='t.msg'></span></div>
   </template>
 </div>
 
@@ -176,13 +176,13 @@
       <button class='btn btn-sm' x-show='selected.length > 0' @click='doUpdateSelected()'>
         Update Selected (<span x-text='selected.length'>0</span>)
       </button>
-      <button class='btn btn-sm' @click='doUpdateAll()'>Update All</button>
+      <button class='btn btn-sm' :disabled='updatingAll' @click='doUpdateAll()'>Update All</button>
     </div>
   </div>
   <table>
     <thead>
       <tr>
-        <th style='width: 28px;'><input type='checkbox' class='check' @click='allOn(allBrewKeys())' /></th>
+        <th style='width: 28px;'><input type='checkbox' class='check' :checked='allBrewSelected()' @click='allOn(allBrewKeys())' /></th>
         <th>Package</th>
         <th>Type</th>
         <th>Installed</th>
@@ -210,7 +210,7 @@
       </template>
       <template x-for='pkg in brewFormulae' :key='pkg.name'>
         <tr x-show='!isUpdated(pkg.name)'>
-          <td><input type='checkbox' class='check' :checked='isOn(pkg.name)' @click='toggle(pkg.name)' /></td>
+          <td><input type='checkbox' class='check' :checked='isOn(pkg.name)' :disabled='pkg.pinned' @click='if (!pkg.pinned) toggle(pkg.name)' /></td>
           <td>
             <span class='item-name'>{{ pkg.name }}</span>
             <span class='badge badge-gray' style='margin-left: var(--space-1);' x-show='pkg.pinned'>pinned</span>
@@ -342,7 +342,7 @@
                   <span class='updating-label'>Updating…</span>
                 </template>
                 <template x-if="!isUpdating('app:' + app.name)">
-                  <button class='btn btn-sm' @click='doAppUpdate(app.name, app.caskToken)'>Update</button>
+                  <button class='btn btn-sm' data-sandbox-limit='homebrew' @click='doAppUpdate(app.name, app.caskToken)'>Update</button>
                 </template>
               </span>
             </template>

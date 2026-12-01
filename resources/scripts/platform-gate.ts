@@ -407,7 +407,7 @@ async function gate(): Promise<void> {
   if (!sandbox.sandboxed || sandbox.homeGranted) return
 
   if (route === '/app') {
-    if (!main.querySelector('[data-home-grant-banner]'))
+    if (!main.querySelector('[data-home-grant-banner]') && !main.querySelector('[data-home-grant]'))
       (main.querySelector('.hub') ?? main).insertAdjacentHTML('afterbegin', grantBanner())
     return
   }

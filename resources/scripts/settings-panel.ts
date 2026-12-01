@@ -27,9 +27,11 @@ function warmSettings(): void {
 function wire(): void {
   document.addEventListener('click', (event) => {
     const target = event.target
-    if (target instanceof Element && target.closest('[data-open-settings]')) {
+    const trigger = target instanceof Element ? target.closest('[data-open-settings]') : null
+    if (trigger) {
       event.preventDefault()
-      void openSettings()
+      const dot = trigger.querySelector<HTMLElement>('[data-self-update-dot]')
+      void openSettings(dot && !dot.hidden ? 'software-update' : undefined)
     }
   })
 

@@ -34,7 +34,9 @@ window.updatesXData = function (lazy = false) {
     updateScannedAt: null,
     selected: [],
     updating: {},
+    updatingAll: false,
     updated: {},
+    loadSeq: 0,
     toasts: [],
     toastId: 0,
     appFilter: 'all',
@@ -82,8 +84,17 @@ window.updatesXData = function (lazy = false) {
     },
 
     allBrewKeys() {
-      return this.brewFormulae.map(function (f) { return f.name })
+      return this.brewFormulae
+        .filter(function (f) { return !f.pinned })
+        .map(function (f) { return f.name })
         .concat(this.brewCasks.map(function (c) { return 'cask:' + c.name }))
+    },
+
+    allBrewSelected() {
+      var keys = this.allBrewKeys()
+      if (keys.length === 0) return false
+      var self = this
+      return keys.every(function (k) { return self.isOn(k) })
     },
 
     applyData(data) {
@@ -107,19 +118,20 @@ window.updatesXData = function (lazy = false) {
 
     syncUpdatesBadge() {
       var total = this.totalOutdated()
-      var badge = document.getElementById('updates-badge')
-      if (!badge) return
-      if (total > 0) {
-        badge.textContent = String(total)
-        badge.style.display = ''
-      } else {
-        badge.textContent = ''
-        badge.style.display = 'none'
-      }
+      document.querySelectorAll('[data-updates-badge]').forEach(function (badge) {
+        if (total > 0) {
+          badge.textContent = String(total)
+          badge.hidden = false
+        } else {
+          badge.textContent = ''
+          badge.hidden = true
+        }
+      })
     },
 
     loadUpdates(fullScan, forceRefresh) {
       var self = this
+      var seq = ++this.loadSeq
       var useFullScan = !!fullScan
       var bustCache = !!forceRefresh
       var cacheKey = 'sc-updates-v2-' + (useFullScan ? 'full' : 'quick')
@@ -147,6 +159,7 @@ window.updatesXData = function (lazy = false) {
       })
         .then(function (r) { return r.json() })
         .then(function (data) {
+          if (seq !== self.loadSeq) return null
           self.applyData(data)
           self.loading = false
           try {
@@ -160,7 +173,7 @@ window.updatesXData = function (lazy = false) {
         })
         .then(function (r) { return r && r.json ? r.json() : null })
         .then(function (fullData) {
-          if (!fullData) return
+          if (!fullData || seq !== self.loadSeq) return
           self.applyData(Object.assign({}, fullData, {
             brewFormulae: fullData.brewFormulae || self.brewFormulae,
             brewCasks: fullData.brewCasks || self.brewCasks,
@@ -187,7 +200,7 @@ window.updatesXData = function (lazy = false) {
             }))
           } catch (e) {}
         })
-        .catch(function () { self.loading = false })
+        .catch(function () { if (seq === self.loadSeq) self.loading = false })
     },
 
     refresh(fullScan) {
@@ -212,21 +225,25 @@ window.updatesXData = function (lazy = false) {
     },
 
     openSystemSettings() {
+      var self = this
       fetch('/api/open-software-update', { method: 'POST' })
         .then(function (r) { return r.json() })
         .then(function (r) {
-          if (r.success) this.toast('Opened System Settings', 'success')
-          else this.toast('Could not open System Settings', 'error')
-        }.bind(this))
+          if (r && r.success) self.toast('Opened System Settings', 'success')
+          else self.toast('Could not open System Settings', 'error')
+        })
+        .catch(function () { self.toast('Could not open System Settings', 'error') })
     },
 
     openAppStore() {
+      var self = this
       fetch('/api/open-app-store-updates', { method: 'POST' })
         .then(function (r) { return r.json() })
         .then(function (r) {
-          if (r.success) this.toast('Opened App Store Updates', 'success')
-          else this.toast('Could not open App Store', 'error')
-        }.bind(this))
+          if (r && r.success) self.toast('Opened App Store Updates', 'success')
+          else self.toast('Could not open App Store', 'error')
+        })
+        .catch(function () { self.toast('Could not open App Store', 'error') })
     },
 
     toggle(name) {
@@ -263,6 +280,7 @@ window.updatesXData = function (lazy = false) {
 
     doUpdate(name, type) {
       var key = type === 'cask' ? 'cask:' + name : name
+      if (this.isUpdating(key)) return
       this.setUpdating(key, true)
       var self = this
       fetch('/api/brew-update', {
@@ -270,15 +288,21 @@ window.updatesXData = function (lazy = false) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name, type: type }),
       })
-        .then(function (r) { return r.json() })
+        .then(function (r) { return r.json().catch(function () { return { success: false, error: 'HTTP ' + r.status } }) })
         .then(function (r) {
           self.setUpdating(key, false)
-          if (r.success) {
+          if (r && r.success) {
             self.updated = Object.assign({}, self.updated, Object.fromEntries([[key, true]]))
+            self.selected = self.selected.filter(function (k) { return k !== key })
+            self.syncUpdatesBadge()
             self.toast(name + ' updated to ' + (r.version || 'latest'), 'success')
           } else {
-            self.toast('Failed: ' + (r.error || 'Unknown'), 'error')
+            self.toast('Failed: ' + ((r && r.error) || 'Unknown'), 'error')
           }
+        })
+        .catch(function (err) {
+          self.setUpdating(key, false)
+          self.toast('Failed: ' + (err && err.message ? err.message : 'network error'), 'error')
         })
     },
 
@@ -299,23 +323,31 @@ window.updatesXData = function (lazy = false) {
     },
 
     async doUpdateAll() {
+      if (this.updatingAll) return
       if (!await window.nativeConfirm({
         title: 'Update all outdated Homebrew packages?',
         message: 'This can take several minutes and cannot be interrupted cleanly.',
         confirmLabel: 'Update All',
       })) return
+      this.updatingAll = true
       this.toast('Running brew upgrade...', 'info')
       var self = this
       fetch('/api/brew-update-all', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
-        .then(function (r) { return r.json() })
+        .then(function (r) { return r.json().catch(function () { return { success: false, error: 'HTTP ' + r.status } }) })
         .then(function (r) {
-          if (r.success) { self.toast('All packages updated!', 'success'); self.refresh(false) }
-          else self.toast('Update failed: ' + (r.error || 'Unknown'), 'error')
+          self.updatingAll = false
+          if (r && r.success) { self.toast('All packages updated!', 'success'); self.refresh(false) }
+          else self.toast('Update failed: ' + ((r && r.error) || 'Unknown'), 'error')
+        })
+        .catch(function (err) {
+          self.updatingAll = false
+          self.toast('Update failed: ' + (err && err.message ? err.message : 'network error'), 'error')
         })
     },
 
     doPantryUpdate(name) {
       var key = 'pantry:' + name
+      if (this.isUpdating(key)) return
       this.setUpdating(key, true)
       var self = this
       fetch('/api/pantry-update', {
@@ -323,20 +355,26 @@ window.updatesXData = function (lazy = false) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name }),
       })
-        .then(function (r) { return r.json() })
+        .then(function (r) { return r.json().catch(function () { return { success: false, error: 'HTTP ' + r.status } }) })
         .then(function (r) {
           self.setUpdating(key, false)
-          if (r.success) {
+          if (r && r.success) {
             self.updated = Object.assign({}, self.updated, Object.fromEntries([[key, true]]))
+            self.syncUpdatesBadge()
             self.toast(name + ' updated', 'success')
           } else {
-            self.toast('Failed: ' + (r.error || 'Unknown'), 'error')
+            self.toast('Failed: ' + ((r && r.error) || 'Unknown'), 'error')
           }
+        })
+        .catch(function (err) {
+          self.setUpdating(key, false)
+          self.toast('Failed: ' + (err && err.message ? err.message : 'network error'), 'error')
         })
     },
 
     doAppUpdate(name, caskToken) {
       var key = 'app:' + name
+      if (this.isUpdating(key)) return
       this.setUpdating(key, true)
       var self = this
       fetch('/api/app-update', {
@@ -344,15 +382,20 @@ window.updatesXData = function (lazy = false) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name, caskToken: caskToken }),
       })
-        .then(function (r) { return r.json() })
+        .then(function (r) { return r.json().catch(function () { return { success: false, error: 'HTTP ' + r.status } }) })
         .then(function (r) {
           self.setUpdating(key, false)
-          if (r.success) {
+          if (r && r.success) {
             self.updated = Object.assign({}, self.updated, Object.fromEntries([[key, true]]))
+            self.syncUpdatesBadge()
             self.toast(name + ' updated to ' + (r.version || 'latest'), 'success')
           } else {
-            self.toast('Failed: ' + (r.error || 'Unknown'), 'error')
+            self.toast('Failed: ' + ((r && r.error) || 'Unknown'), 'error')
           }
+        })
+        .catch(function (err) {
+          self.setUpdating(key, false)
+          self.toast('Failed: ' + (err && err.message ? err.message : 'network error'), 'error')
         })
     },
   }
