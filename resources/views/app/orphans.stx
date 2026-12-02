@@ -224,7 +224,8 @@ function scanOrphans() {
     // is the half that may be the only copy of something, so it is reported
     // separately rather than folded into one encouraging total.
     const reclaimable = items.reduce(function(n, i) { return i.holdsUserData ? n : n + i.sizeBytes; }, 0);
-    _exec('items = ' + JSON.stringify(items));
+    window.__orphansLatest = items;
+    _exec('items = window.__orphansLatest');
     _exec('itemCount = ' + items.length);
     _exec('totalFormatted = ' + JSON.stringify(_fmtBytes(r.totalBytes || 0)));
     _exec('reclaimableFormatted = ' + JSON.stringify(_fmtBytes(reclaimable)));

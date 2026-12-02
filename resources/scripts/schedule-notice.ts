@@ -91,8 +91,8 @@ declare global {
 window.rememberScheduledRun = rememberScheduledRun
 
 // After the first screen's own requests, like the update check.
-setTimeout(() => { void tick() }, 10_000)
-setInterval(() => { void tick() }, TICK_MS)
+setTimeout(() => { if (!document.hidden) void tick() }, 10_000)
+setInterval(() => { if (!document.hidden) void tick() }, TICK_MS)
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) void tick()
 })

@@ -214,7 +214,8 @@ function scanArtifacts(refresh) {
       _exec("toast('Scan failed', 'error')");
       return;
     }
-    _exec('artifacts = ' + JSON.stringify(r.artifacts || []));
+    window.__devArtifactsLatest = r.artifacts || [];
+    _exec('artifacts = window.__devArtifactsLatest');
     _exec('artifactCount = ' + (r.artifacts || []).length);
     _exec('totalBytes = ' + (r.totalBytes || 0));
     _exec('totalFormatted = ' + JSON.stringify(_fmtBytes(r.totalBytes || 0)));

@@ -160,13 +160,31 @@
     }
   }
 
-  // Keep one lightweight timer across STX navigations and refresh immediately
-  // whenever this panel is mounted again.
+  // Refresh immediately when mounted, keep one timer while visible on this screen,
+  // and tear down timer + WebSocket as soon as the user navigates away.
   poll();
   if (!window.__procPollTimer) {
     window.__procPollTimer = setInterval(poll, 5000);
+  }
+  if (!window.__procLifecycleWired) {
+    window.__procLifecycleWired = true;
     document.addEventListener('visibilitychange', function() {
       if (!document.hidden && document.getElementById('processes-scope')) poll();
+    });
+    window.addEventListener('stx:navigate', function() {
+      if (document.getElementById('processes-scope')) return;
+      if (window.__procPollTimer) {
+        clearInterval(window.__procPollTimer);
+        window.__procPollTimer = null;
+      }
+      if (window.__procRetryTimer) {
+        clearTimeout(window.__procRetryTimer);
+        window.__procRetryTimer = null;
+      }
+      if (window.__procWs) {
+        try { window.__procWs.close(); } catch (e) {}
+        window.__procWs = null;
+      }
     });
   }
 
@@ -175,16 +193,17 @@
   if (!configuredUrl && configuredPort == null) return;
   if (window.__procWs && window.__procWs.readyState <= 1) return;
 
-  var retryTimer = null;
   function connect() {
-    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    if (window.__procRetryTimer) { clearTimeout(window.__procRetryTimer); window.__procRetryTimer = null; }
+    if (!document.getElementById('processes-scope')) return;
     var ws = null;
     try {
       var wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       var wsUrl = configuredUrl || (wsProto + '//' + window.location.hostname + ':' + configuredPort + '/ws');
       ws = new WebSocket(wsUrl);
     } catch (error) {
-      retryTimer = setTimeout(connect, 3000);
+      if (document.getElementById('processes-scope'))
+        window.__procRetryTimer = setTimeout(connect, 3000);
       return;
     }
 
@@ -202,9 +221,9 @@
       } catch (error) {}
     };
     ws.onclose = function() {
-      window.__procWs = null;
+      if (window.__procWs === ws) window.__procWs = null;
       if (document.getElementById('processes-scope'))
-        retryTimer = setTimeout(connect, 3000);
+        window.__procRetryTimer = setTimeout(connect, 3000);
     };
   }
 

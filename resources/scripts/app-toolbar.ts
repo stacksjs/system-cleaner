@@ -306,7 +306,12 @@ function wireToolbar(): void {
   syncHistory()
   loadProfile()
   loadUpdateCount()
-  setInterval(loadUpdateCount, 300_000)
+  setInterval(() => {
+    if (!document.hidden) loadUpdateCount()
+  }, 300_000)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) loadUpdateCount()
+  })
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireToolbar, { once: true })

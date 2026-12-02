@@ -123,8 +123,8 @@ document.addEventListener('click', (event) => {
 }, true)
 
 // A few seconds after load, so the first screen's own requests go first.
-setTimeout(() => { void tick() }, 8000)
-setInterval(() => { void tick() }, TICK_MS)
+setTimeout(() => { if (!document.hidden) void tick() }, 8000)
+setInterval(() => { if (!document.hidden) void tick() }, TICK_MS)
 // Coming back to the window after a while is when a stale answer shows.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) void tick()

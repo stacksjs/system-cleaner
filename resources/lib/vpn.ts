@@ -43,6 +43,7 @@ function vpnXData() {
   let poll: number | undefined
   let refreshRequest = 0
   let onFocus: (() => void) | undefined
+  let onVisibility: (() => void) | undefined
 
   return {
     reading: null as Reading | null,
@@ -57,8 +58,14 @@ function vpnXData() {
     failed: false,
 
     init() {
-      onFocus = () => { void this.refresh() }
+      onFocus = () => {
+        if (!document.hidden) void this.refresh()
+      }
+      onVisibility = () => {
+        if (!document.hidden) void this.refresh()
+      }
       window.addEventListener('focus', onFocus)
+      document.addEventListener('visibilitychange', onVisibility)
       poll = window.setInterval(onFocus, 4000)
       void this.refresh()
     },
@@ -67,6 +74,8 @@ function vpnXData() {
       window.clearInterval(poll)
       if (onFocus)
         window.removeEventListener('focus', onFocus)
+      if (onVisibility)
+        document.removeEventListener('visibilitychange', onVisibility)
       refreshRequest++
     },
 
