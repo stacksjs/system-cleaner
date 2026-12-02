@@ -18,9 +18,9 @@
  * These are attached to `window` because their callers are `@click` handlers in
  * stx views and the two x-data scripts, none of which are modules.
  */
-import { clipboard, nativeWindow, notifications, showMessageBox, showOpenDialog } from '@stacksjs/desktop/browser'
+import { clipboard, nativeWindow, showMessageBox, showOpenDialog } from '@stacksjs/desktop/browser'
 
-import { postCleanupNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
+import { postCleanupNotice, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { needsConfirmation, shouldNotifyAway } from '../lib/interruptions'
 import { readPref } from '../lib/preferences'
 
@@ -326,32 +326,38 @@ async function notifyIfAway(options: AwayNotice): Promise<void> {
   if (!shouldNotifyAway({ enabled: readPref('notifyOnFinish'), elapsedMs: options.elapsedMs, minMs: options.minMs, focused: document.hasFocus() }))
     return
 
-  try {
-    await notifications.show({ title: options.title, body: options.body || '' })
-  }
-  catch {
-    // A refused notification permission is not worth surfacing: the result is
-    // on screen either way.
-  }
+  await sendNativeNotice(options.title, options.body || '')
+}
+
+let cachedNativeTray: Promise<boolean> | undefined
+
+function isNativeTraySession(): Promise<boolean> {
+  cachedNativeTray ??= fetch('/api/platform', { method: 'POST', cache: 'no-store' })
+    .then(response => response.json() as Promise<{ nativeTray?: boolean }>)
+    .then(data => Boolean(data?.nativeTray))
+    .catch(() => {
+      cachedNativeTray = undefined
+      return false
+    })
+  return cachedNativeTray
 }
 
 /** Completion feedback belongs to Notification Center, even in the foreground. */
-async function notifyCleanup(title: string, body: string): Promise<void> {
+async function notifyCleanup(title: string, body: string, subtitle?: string): Promise<void> {
   if (!readPref('notifyOnCleanup')) return
   if (nativeWindow.available && typeof BroadcastChannel === 'function') {
-    const platform = await fetch('/api/platform', { method: 'POST', cache: 'no-store' })
-      .then(response => response.json() as Promise<{ nativeTray?: boolean }>)
-      .catch(() => null)
     // Craft sends async permission replies to the primary webview. In the
     // direct macOS app that is the tray, even while the dashboard has focus.
-    if (platform?.nativeTray) {
+    if (await isNativeTraySession()) {
       const tray = new BroadcastChannel(TRAY_CHANNEL)
-      tray.postMessage({ action: 'cleanup-notice', title, body })
+      tray.postMessage(subtitle
+        ? { action: 'cleanup-notice', title, body, subtitle }
+        : { action: 'cleanup-notice', title, body })
       tray.close()
       return
     }
   }
-  await postCleanupNotice(title, body)
+  await postCleanupNotice(title, body, subtitle)
 }
 
 async function revealPath(path: string): Promise<void> {

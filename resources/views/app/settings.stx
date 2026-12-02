@@ -118,6 +118,13 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
+    <div class='set-card-row'>
+      <span class='set-card-row-text'>
+        <span class='set-card-label'>Test macOS notification</span>
+        <span class='set-card-hint' data-test-notification-status>Send a sample banner to verify Notification Center delivery.</span>
+      </span>
+      <button class='set-button' type='button' data-action='test-notification'>Send Test</button>
+    </div>
   </div>
   <p class='set-card-note'>
     macOS decides whether a notification is shown at all. If none arrive, look

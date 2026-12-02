@@ -64,8 +64,10 @@ async function install(): Promise<void> {
   const channel = new BroadcastChannel(TRAY_CHANNEL)
   channel.addEventListener('message', event => {
     if (event.data?.action === 'show') host.window?.show?.()
-    if (event.data?.action === 'cleanup-notice' && typeof event.data.title === 'string' && typeof event.data.body === 'string')
-      void postCleanupNotice(event.data.title, event.data.body)
+    if (event.data?.action === 'cleanup-notice' && typeof event.data.title === 'string' && typeof event.data.body === 'string') {
+      const subtitle = typeof event.data.subtitle === 'string' ? event.data.subtitle : undefined
+      void postCleanupNotice(event.data.title, event.data.body, subtitle)
+    }
   })
   await tray.setMenu([
     item('Open SystemCleaner', 'open-app'), item('Settings…', 'settings'),

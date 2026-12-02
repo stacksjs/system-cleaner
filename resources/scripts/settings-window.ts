@@ -21,6 +21,7 @@ import { nativeAutoLaunch, nativeWindow } from '@stacksjs/desktop/browser'
 import { COLOR_MODES, currentColorMode, setColorMode, watchAppearance } from '../lib/appearance'
 import type { ColorMode } from '../lib/appearance'
 import { SETTINGS_CHANNEL } from '../lib/app-windows'
+import { sendNativeNotice } from '../lib/cleanup-notifications'
 import { PREF_DEFAULTS, PREFS_KEY, readPref } from '../lib/preferences'
 
 /** Which pane was open when Settings was last closed. */
@@ -580,8 +581,28 @@ function handleAction(action: string): void {
     void post('/open-privacy-settings')
     return
   }
-  if (action === 'revealDataDir')
+  if (action === 'revealDataDir') {
     void post('/reveal-app-data')
+    return
+  }
+  if (action === 'test-notification') {
+    const button = document.querySelector<HTMLButtonElement>('[data-action="test-notification"]')
+    const hint = document.querySelector<HTMLElement>('[data-test-notification-status]')
+    if (button?.disabled) return
+    if (button) button.disabled = true
+    if (hint) hint.textContent = 'Sending test notification…'
+    void sendNativeNotice('SystemCleaner', 'Native macOS notifications are working.', 'Test Notification')
+      .then((delivered) => {
+        if (hint) {
+          hint.textContent = delivered
+            ? 'Notification sent. Check Notification Center if banners are silenced.'
+            : 'macOS did not deliver the banner. Check System Settings › Notifications.'
+        }
+      })
+      .finally(() => {
+        if (button) button.disabled = false
+      })
+  }
 }
 
 /**

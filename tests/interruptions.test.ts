@@ -69,6 +69,40 @@ describe('When a cleanup finishes', () => {
     expect(permissionRequests).toBe(nativeTray ? 0 : 1)
     expect(displayed).toEqual(nativeTray ? [] : [expect.objectContaining({ ...notice, id: expect.any(String) })])
   })
+
+  it('falls back to /api/notify when Craft notifications are denied or absent', async () => {
+    const calls: Array<{ url: string, body?: string }> = []
+    const browser = {
+      craft: {
+        window: {},
+        notifications: {
+          requestPermission: async () => false,
+          show: async () => {},
+        },
+      },
+      notifyCleanup: async (_title: string, _body: string) => {},
+    }
+
+    runInNewContext(await Bun.file('public/native-dialog.js').text(), {
+      window: browser,
+      crypto,
+      fetch: async (url: string, init?: { body?: string }) => {
+        calls.push({ url, body: init?.body })
+        if (url === '/api/platform') return Response.json({ nativeTray: false })
+        return Response.json({ success: true, delivered: true })
+      },
+      BroadcastChannel: class {
+        postMessage() {}
+        close() {}
+      },
+    })
+
+    await browser.notifyCleanup('Trash emptied', '2.4 GB freed')
+
+    const notifyCall = calls.find(c => c.url === '/api/notify')
+    expect(notifyCall).toBeDefined()
+    expect(JSON.parse(notifyCall!.body || '{}')).toEqual({ title: 'Trash emptied', body: '2.4 GB freed' })
+  })
 })
 
 describe('When scheduled cleaning runs', () => {

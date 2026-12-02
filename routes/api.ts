@@ -2259,6 +2259,35 @@ export default async function (router: Router) {
     return Response.json({ success: true, ...(await installUpdate()) });
   });
 
+  /**
+   * Deliver a native macOS Notification Center banner as a reliable fallback
+   * when the WebView notification bridge is unavailable, unpermitted, or
+   * running outside the packaged Craft host (e.g. dev mode or browser).
+   */
+  await router.post('/notify', async (req: Request) => {
+    if (!isLoopbackJsonRequest(req)) return badRequest('Invalid notification request.', 403);
+    const body = await readJsonBody<{ title?: unknown, body?: unknown, subtitle?: unknown }>(req);
+    if (body === null) return badJson();
+
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 200) : '';
+    const message = typeof body.body === 'string' ? body.body.trim().slice(0, 400) : '';
+    const subtitle = typeof body.subtitle === 'string' ? body.subtitle.trim().slice(0, 120) : '';
+    if (!title) return badRequest('Notification title is required');
+
+    if (process.platform !== 'darwin' || SANDBOXED) {
+      return Response.json({ success: false, delivered: false, reason: 'Native fallback unavailable in this environment' });
+    }
+
+    const { execFile } = await import('@system-cleaner/core');
+    const script = subtitle
+      ? 'display notification (item 2 of argv) with title (item 1 of argv) subtitle (item 3 of argv) sound name "Glass"'
+      : 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"';
+    const argv = ['/usr/bin/osascript', '-e', 'on run argv', '-e', script, '-e', 'end run', title, message || title];
+    if (subtitle) argv.push(subtitle);
+    const result = await execFile(argv, { timeout: 5_000 });
+    return Response.json({ success: result.ok, delivered: result.ok });
+  });
+
   // ── Uninstaller ─────────────────────────────────────────────
 
   /**
