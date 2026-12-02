@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { Database } from 'bun:sqlite'
 import process from 'node:process'
-import { HOME, formatBytes, isWindows, pathExists, safeStat } from '@system-cleaner/core'
+import { HOME, formatBytes, isWindows, pathExists, safeStat, sizeOfTreeAsync } from '@system-cleaner/core'
 import { blockedByRunningBrowser, detectBrowserProfiles, runningBrowsers } from './browser'
 
 /**
@@ -63,22 +63,27 @@ export interface PrivacyItem {
   keepable: boolean
 }
 
+const PRIVACY_DIR_DEADLINE_MS = 2_000
+const PRIVACY_SYNC_DEADLINE_MS = 500
+const PRIVACY_SYNC_MAX_DEPTH = 6
+
 function sizeOfPaths(paths: string[]): number {
   let total = 0
+  const deadline = Date.now() + PRIVACY_SYNC_DEADLINE_MS
   for (const p of paths) {
+    if (Date.now() > deadline)
+      break
     const stat = safeStat(p)
     if (!stat)
       continue
-    // A directory is measured shallowly on purpose. `Local Storage` and
-    // `Service Worker` hold thousands of small files, and an exact `du` per
-    // profile per kind turned the scan into a multi-second walk for a number
-    // that only has to be the right order of magnitude.
-    total += stat.isDirectory() ? shallowDirSize(p) : stat.size
+    total += stat.isDirectory() ? shallowDirSize(p, 0, deadline) : stat.size
   }
   return total
 }
 
-function shallowDirSize(dir: string): number {
+function shallowDirSize(dir: string, depth = 0, deadline = Date.now() + PRIVACY_SYNC_DEADLINE_MS): number {
+  if (depth > PRIVACY_SYNC_MAX_DEPTH || Date.now() > deadline)
+    return 0
   let total = 0
   let entries: fs.Dirent[]
   try {
@@ -89,10 +94,14 @@ function shallowDirSize(dir: string): number {
   }
 
   for (const entry of entries) {
+    if (Date.now() > deadline)
+      break
+    if (entry.isSymbolicLink())
+      continue
     const full = path.join(dir, entry.name)
     try {
       if (entry.isDirectory())
-        total += shallowDirSize(full)
+        total += shallowDirSize(full, depth + 1, deadline)
       else if (entry.isFile())
         total += fs.statSync(full).size
     }
@@ -101,6 +110,23 @@ function shallowDirSize(dir: string): number {
     }
   }
 
+  return total
+}
+
+async function sizeOfPathsAsync(paths: string[]): Promise<number> {
+  let total = 0
+  for (const p of paths) {
+    try {
+      const stat = await fs.promises.lstat(p)
+      if (stat.isSymbolicLink()) continue
+      total += stat.isDirectory()
+        ? await sizeOfTreeAsync(p, { deadline: Date.now() + PRIVACY_DIR_DEADLINE_MS })
+        : stat.size
+    }
+    catch {
+      // Unreadable or vanished entries contribute nothing.
+    }
+  }
   return total
 }
 
@@ -242,8 +268,8 @@ export function systemPrivacyDefinitions(): SystemPrivacyDefinition[] {
   ]
 }
 
-export function scanPrivacyItems(): PrivacyItem[] {
-  const items: PrivacyItem[] = []
+function collectPrivacyCandidates(): Array<Omit<PrivacyItem, 'sizeBytes' | 'sizeFormatted'>> {
+  const items: Array<Omit<PrivacyItem, 'sizeBytes' | 'sizeFormatted'>> = []
 
   for (const profile of detectBrowserProfiles()) {
     const profileName = profile.browser === 'Safari' ? '' : path.basename(profile.profilePath)
@@ -291,9 +317,6 @@ export function scanPrivacyItems(): PrivacyItem[] {
         kind: 'cookies',
         label: 'Cookies',
         description: 'Site logins and tracking identifiers. Keep-listed sites survive',
-        // Safari stores cookies in a binary plist, which cannot be edited a
-        // row at a time — so it is the one browser where cookies are all or
-        // nothing, and `keepable` says so.
         strategy: profile.browser === 'Safari' ? 'delete-paths' : 'sqlite-rows',
         paths: cookieDb ? [cookieDb] : [],
         sensitive: true,
@@ -341,8 +364,6 @@ export function scanPrivacyItems(): PrivacyItem[] {
       const present = candidate.paths.filter(p => pathExists(p))
       if (present.length === 0)
         continue
-
-      const sizeBytes = sizeOfPaths(present)
       items.push({
         id: `${key}:${candidate.kind}`,
         browser: profile.browser,
@@ -351,38 +372,15 @@ export function scanPrivacyItems(): PrivacyItem[] {
         profilePath: profile.profilePath,
         ...candidate,
         paths: present,
-        sizeBytes,
-        sizeFormatted: formatBytes(sizeBytes),
       })
     }
   }
 
-  items.push(...scanSystemPrivacyItems())
-
-  return items
-}
-
-/**
- * Traces macOS itself keeps, which no browser owns.
- *
- * The quarantine log is the interesting one: every file downloaded on this Mac
- * is in it, with the URL it came from and when, going back years.
- */
-function scanSystemPrivacyItems(): PrivacyItem[] {
-  const definitions = systemPrivacyDefinitions()
-
-  const items: PrivacyItem[] = []
-
-  for (const definition of definitions) {
+  for (const definition of systemPrivacyDefinitions()) {
     const present = definition.paths.filter(p => pathExists(p))
     if (present.length === 0)
       continue
-
-    const sizeBytes = sizeOfPaths(present)
     items.push({
-      // Named for the system it came from. Hardcoded `macos::` here would have
-      // labelled a Windows machine's PowerShell history as a macOS item, in an
-      // id the UI keys selections off.
       id: `${isWindows ? 'windows' : 'macos'}::${definition.id}`,
       browser: isWindows ? 'Windows' : 'macOS',
       browserIcon: 'i-f7-desktopcomputer',
@@ -393,11 +391,45 @@ function scanSystemPrivacyItems(): PrivacyItem[] {
       description: definition.description,
       strategy: 'delete-paths',
       paths: present,
-      sizeBytes,
-      sizeFormatted: formatBytes(sizeBytes),
       sensitive: definition.sensitive,
       keepable: false,
     })
+  }
+
+  return items
+}
+
+export function scanPrivacyItems(): PrivacyItem[] {
+  return collectPrivacyCandidates().map((candidate) => {
+    const sizeBytes = sizeOfPaths(candidate.paths)
+    return {
+      ...candidate,
+      sizeBytes,
+      sizeFormatted: formatBytes(sizeBytes),
+    }
+  })
+}
+
+/**
+ * Non-blocking version of {@link scanPrivacyItems} for HTTP routes and
+ * background jobs: measures directories asynchronously with a bounded
+ * per-directory deadline so large Chromium profiles never stall the event loop.
+ */
+export async function scanPrivacyItemsAsync(): Promise<PrivacyItem[]> {
+  const candidates = collectPrivacyCandidates()
+  const items: PrivacyItem[] = []
+  const BATCH = 8
+
+  for (let i = 0; i < candidates.length; i += BATCH) {
+    const sized = await Promise.all(candidates.slice(i, i + BATCH).map(async (item) => {
+      const sizeBytes = await sizeOfPathsAsync(item.paths)
+      return {
+        ...item,
+        sizeBytes,
+        sizeFormatted: formatBytes(sizeBytes),
+      }
+    }))
+    items.push(...sized)
   }
 
   return items
@@ -428,7 +460,7 @@ export async function cleanPrivacyItems(
   options: PrivacyCleanOptions = {},
 ): Promise<PrivacyCleanOutcome> {
   const wanted = new Set(ids)
-  const items = scanPrivacyItems().filter(item => wanted.has(item.id))
+  const items = (await scanPrivacyItemsAsync()).filter(item => wanted.has(item.id))
   const busy = new Set(await runningBrowsers())
   const keepDomains = (options.keepDomains ?? []).map(d => d.trim().toLowerCase()).filter(Boolean)
 
@@ -448,7 +480,7 @@ export async function cleanPrivacyItems(
       continue
     }
 
-    const before = sizeOfPaths(item.paths)
+    const before = item.sizeBytes
 
     try {
       if (item.strategy === 'sqlite-rows') {
@@ -459,7 +491,7 @@ export async function cleanPrivacyItems(
         await Promise.all(item.paths.map(target => fs.promises.rm(target, { recursive: true, force: true })))
       }
 
-      const after = sizeOfPaths(item.paths)
+      const after = await sizeOfPathsAsync(item.paths)
       outcome.freedBytes += Math.max(0, before - after)
       outcome.cleaned.push(item.id)
     }

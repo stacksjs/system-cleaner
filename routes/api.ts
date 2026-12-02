@@ -70,7 +70,7 @@ import {
   removeExtensions,
   runMaintenanceTask,
   runningBrowsers,
-  scanPrivacyItems,
+  scanPrivacyItemsAsync,
 } from '@system-cleaner/clean';
 import {
   killProcess,
@@ -2399,7 +2399,7 @@ export default async function (router: Router) {
     const waiting = awaitHomeGrant();
     if (waiting) return waiting;
     const [items, running, kept] = await Promise.all([
-      Promise.resolve(scanPrivacyItems()),
+      scanPrivacyItemsAsync(),
       runningBrowsers(),
       KeptCookie.all() as Array<{ id: number, domain: string }>,
     ]);

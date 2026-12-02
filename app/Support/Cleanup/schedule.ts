@@ -13,7 +13,7 @@ import {
   normalizeSchedule,
   readScheduleLog,
   removeSchedule,
-  scanPrivacyItems,
+  scanPrivacyItemsAsync,
   scheduleStatus,
 } from '@system-cleaner/clean'
 import CleanSchedule from '../../Models/CleanSchedule'
@@ -259,7 +259,7 @@ export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
       // Only the kinds nothing is lost to. A scheduled clean that closed your
       // tabs and signed you out of every site while you slept would be
       // uninstalled the same morning.
-      const ids = scanPrivacyItems()
+      const ids = (await scanPrivacyItemsAsync())
         .filter(item => item.kind === 'cache' || item.kind === 'history' || item.kind === 'downloads' || item.kind === 'service-workers')
         .map(item => item.id)
 
