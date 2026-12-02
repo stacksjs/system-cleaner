@@ -1,6 +1,6 @@
 import * as os from 'node:os'
 import { getPrimaryDiskInfo } from '@system-cleaner/core'
-import { sampleCpuUsage } from '@system-cleaner/monitor'
+import { getMemoryMetrics, sampleCpuUsage } from '@system-cleaner/monitor'
 
 export interface SystemStatus {
   sampledAt: number
@@ -31,14 +31,21 @@ export function getSystemStatus(): Promise<SystemStatus> {
   if (pending) return pending
   if (!diskRead || Date.now() - diskReadAt > 15000) {
     diskReadAt = Date.now()
-    diskRead = getPrimaryDiskInfo().catch(() => null)
+    diskRead = getPrimaryDiskInfo().catch(() => {
+      diskRead = undefined
+      diskReadAt = 0
+      return null
+    })
   }
-  pending = Promise.all([sampleCpuUsage(), diskRead]).then(([cpu, disk]) => {
+  const memRead = process.platform === 'darwin'
+    ? getMemoryMetrics().then(info => memoryUsage(info.totalBytes, info.freeBytes)).catch(() => memoryUsage(os.totalmem(), os.freemem()))
+    : Promise.resolve(memoryUsage(os.totalmem(), os.freemem()))
+  pending = Promise.all([sampleCpuUsage(), diskRead, memRead]).then(([cpu, disk, memory]) => {
     const cpus = os.cpus()
     return {
       sampledAt: Date.now(), hostname: os.hostname(),
       cpu: { percent: cpu.usagePercent, model: cpus[0]?.model || 'Processor', cores: cpus.length },
-      memory: memoryUsage(os.totalmem(), os.freemem()),
+      memory,
       disk: disk ? { totalBytes: disk.totalBytes, usedBytes: disk.usedBytes, freeBytes: disk.freeBytes, usedPercent: disk.usedPercent } : null,
       uptimeSeconds: os.uptime(),
     }

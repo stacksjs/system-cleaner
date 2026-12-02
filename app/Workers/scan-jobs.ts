@@ -59,6 +59,33 @@ export class ScanJobs<Request> {
     return [...this.jobs.values()].map(job => structuredClone(job.session))
   }
 
+  /** Lightweight read for the single active scan without cloning completed results. */
+  activeProgress(): { id: string, kind: ScanKind, startedAt: number, progress: ScanProgress } | null {
+    for (const job of this.jobs.values()) {
+      if (job.session.status === 'running' || job.session.status === 'cancelling') {
+        return {
+          id: job.session.id,
+          kind: job.session.kind,
+          startedAt: job.session.startedAt!,
+          progress: {
+            scanned: job.session.progress.scanned,
+            path: job.session.progress.path,
+            measuredBytes: job.session.progress.measuredBytes,
+          },
+        }
+      }
+    }
+    return null
+  }
+
+  /** Return the last finished result for a single scan kind without cloning sibling kinds. */
+  lastResult(kind: ScanKind): { at: number, result: ScanResult } | null {
+    const job = this.jobs.get(kind)
+    return job?.session.result
+      ? { at: job.session.finishedAt!, result: structuredClone(job.session.result) }
+      : null
+  }
+
   async cancel(id: string): Promise<ScanSession | null> {
     const job = [...this.jobs.values()].find(item => item.session.id === id)
     if (!job) return null
@@ -88,6 +115,15 @@ export class ScanJobs<Request> {
     job.session.status = status
     job.session.finishedAt = Date.now()
     job.session.result = { ...result, scanId: job.session.id }
+    // Drop the intermediate progress snapshot once the final result is stored
+    // so completed scans do not retain two copies of large trees in memory.
+    if (job.session.progress.snapshot !== undefined) {
+      job.session.progress = {
+        scanned: job.session.progress.scanned,
+        path: job.session.progress.path,
+        measuredBytes: job.session.progress.measuredBytes,
+      }
+    }
     job.resolve(job.session.result)
   }
 

@@ -7,8 +7,6 @@ import type { MemoryMetrics } from './types'
  */
 export async function getMemoryMetrics(): Promise<MemoryMetrics> {
   const totalBytes = os.totalmem()
-  const freeBytes = os.freemem()
-  const usedBytes = totalBytes - freeBytes
 
   const [vmStat, swap, pressureResult] = await Promise.all([
     parseVmStat(),
@@ -17,7 +15,15 @@ export async function getMemoryMetrics(): Promise<MemoryMetrics> {
     exec('sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null', { timeout: 2000 }),
   ])
 
-  const usagePercent = Math.round((usedBytes / totalBytes) * 100)
+  // On macOS, `os.freemem()` excludes inactive/reclaimable cache pages and
+  // routinely reports 95%+ used on a healthy Mac. Use Activity Monitor's
+  // accounting (active + wired + compressed) whenever `vm_stat` succeeds.
+  const vmUsed = vmStat.active + vmStat.wired + vmStat.compressed
+  const usedBytes = vmUsed > 0
+    ? Math.min(totalBytes, vmUsed)
+    : Math.max(0, totalBytes - os.freemem())
+  const freeBytes = Math.max(0, totalBytes - usedBytes)
+  const usagePercent = totalBytes > 0 ? Math.round((usedBytes / totalBytes) * 100) : 0
 
   let pressure: 'nominal' | 'warning' | 'critical' = 'nominal'
   const level = pressureResult.ok ? Number.parseInt(pressureResult.stdout.trim(), 10) : Number.NaN

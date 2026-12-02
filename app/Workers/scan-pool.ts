@@ -56,20 +56,32 @@ async function runWorker({ request, hardTimeoutMs }: WorkerRequest, signal: Abor
   let resultFile = ''
   let timedOut = false
   let stopped: Promise<void> | undefined
+  let lastProgressMtimeMs = -1
+  const STDERR_CAP = 4096
+  let stderrTail = ''
   const proc = spawn(command, [...args, JSON.stringify({ ...request, progressFile, outputDirectory })], {
-    detached: process.platform !== 'win32', cwd: '/', stdio: ['ignore', 'pipe', 'ignore'],
+    detached: process.platform !== 'win32', cwd: '/', stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, TMPDIR: directory, TEMP: directory, TMP: directory },
+  })
+  proc.stderr?.on('data', (chunk: Buffer | string) => {
+    const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+    stderrTail = (stderrTail + text).slice(-STDERR_CAP)
   })
   const closed = new Promise<void>((resolve, reject) => {
     proc.once('error', reject)
     proc.once('close', () => resolve())
   })
-  function progress(): void {
-    try { publish(JSON.parse(fs.readFileSync(progressFile, 'utf8'))) }
+  function progress(force = false): void {
+    try {
+      const mtimeMs = fs.statSync(progressFile).mtimeMs
+      if (!force && mtimeMs === lastProgressMtimeMs) return
+      lastProgressMtimeMs = mtimeMs
+      publish(JSON.parse(fs.readFileSync(progressFile, 'utf8')))
+    }
     catch { /* The worker has not published its first snapshot yet. */ }
   }
   function stop(): void {
-    progress()
+    progress(true)
     stopped ??= terminateScanProcess(proc)
     // Attach a handler immediately; the owning finally still awaits shutdown.
     void stopped.catch(() => {})
@@ -85,10 +97,13 @@ async function runWorker({ request, hardTimeoutMs }: WorkerRequest, signal: Abor
     const [, output] = await Promise.all([closed, readText(proc.stdout!)])
     resultFile = output.trim()
     if (stopped) await stopped
-    progress()
+    progress(true)
     if (signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
     if (timedOut) throw new Error(`Scan exceeded ${Math.round(hardTimeoutMs / 1000)}s`)
-    if (!resultFile) throw new Error('Scan produced no result')
+    if (!resultFile) {
+      const detail = stderrTail.trim().split('\n').slice(-3).join(' ').slice(0, 240)
+      throw new Error(detail ? `Scan failed: ${detail}` : 'Scan produced no result')
+    }
     return JSON.parse(fs.readFileSync(resultFile, 'utf8')) as ScanResult
   }
   finally {
@@ -107,12 +122,11 @@ async function runWorker({ request, hardTimeoutMs }: WorkerRequest, signal: Abor
 export const scanJobs = new ScanJobs<WorkerRequest>(runWorker)
 export const cancelAllScans = () => scanJobs.cancelAll()
 export function lastScanResult(kind: ScanRequest['kind']) {
-  const session = scanJobs.sessions().find(item => item.kind === kind)
-  return session?.result ? { at: session.finishedAt!, result: session.result } : null
+  return scanJobs.lastResult(kind)
 }
 export function scanProgress() {
-  const session = scanJobs.sessions().find(item => item.status === 'running' || item.status === 'cancelling')
-  return session ? { ...session.progress, id: session.id, startedAt: session.startedAt!, kind: session.kind } : null
+  const active = scanJobs.activeProgress()
+  return active ? { ...active.progress, id: active.id, startedAt: active.startedAt, kind: active.kind } : null
 }
 export function runDiskScan(request: Omit<Extract<ScanRequest, { kind: 'tree' }>, 'kind'>, hardTimeoutMs: number, parameters: Record<string, unknown> = {}) {
   return scanJobs.start('tree', { request: { kind: 'tree', ...request }, hardTimeoutMs }, parameters)
