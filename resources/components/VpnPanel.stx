@@ -11,7 +11,18 @@
       <p x-text='summary()'></p>
       <div class='grid gap-2 vpn-session' x-show='reading?.connected' x-cloak>
         <span><span class='vpn-session-label'>Coordinator</span> <strong x-text='reading?.connection?.coordinatorUrl'></strong></span>
-        <span><span class='vpn-session-label'>Tunnel address</span> <strong x-text='reading?.connection?.tunnel?.address'></strong></span>
+        <span>
+          <span class='vpn-session-label'>Tunnel address</span> <strong x-text='reading?.connection?.tunnel?.address'></strong>
+          <template x-if='reading?.uptimeSeconds !== null && reading?.uptimeSeconds !== undefined'>
+            <span> · <span class='vpn-session-label'>Uptime</span> <strong x-text='formatUptime(reading?.uptimeSeconds)'></strong></span>
+          </template>
+        </span>
+        <span x-show="reading?.connection?.mode === 'exit'">
+          <span class='vpn-session-label'>DNS</span> <strong x-text='dnsLabel(reading?.connection?.dns)'></strong>
+          <template x-if='reading?.connection?.killSwitch'>
+            <span> · <strong>Kill switch</strong><span x-show='reading?.connection?.allowLan'> (LAN allowed)</span></span>
+          </template>
+        </span>
       </div>
     </div>
   </section>
@@ -20,6 +31,13 @@
     <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
     <span x-text='statusError'></span>
     <button type='button' class='vpn-button vpn-button--quiet' @click='refresh(true)' :disabled='refreshing'>Refresh</button>
+  </div>
+
+  <div class='vpn-alert' role='status' x-show='!reading?.connected && reading?.externalTunnel' x-cloak>
+    <span class='i-f7-info-circle' aria-hidden='true'></span>
+    <span>
+      Another Localtunnels interface (<code x-text="reading?.externalTunnel?.name + ' · ' + reading?.externalTunnel?.address"></code>) is active outside SystemCleaner.
+    </span>
   </div>
 
   <div class='grid gap-4 vpn-content' x-show='reading' x-cloak>
@@ -35,7 +53,7 @@
 
       <div class='vpn-setup' x-show='available() && !reading?.core.healthy && !reading?.connection'>
         <h3 x-text="reading?.core.updateRequired ? 'Update the VPN core' : 'Set up Localtunnels'">Set up Localtunnels</h3>
-        <p>SystemCleaner downloads the Localtunnels CLI and its VPN library from the official release, then runs a self-test.</p>
+        <p>SystemCleaner downloads the Localtunnels CLI and its VPN library from the official release, verifies its SHA-256 digest, and runs a self-test.</p>
         <button type='button' class='vpn-button vpn-button--primary' @click="act('install')" :disabled='operation()'>
           <span class='i-f7-arrow-down-circle' aria-hidden='true'></span>
           <span x-text='setupLabel()'></span>
@@ -70,8 +88,39 @@
               <span><strong>Use exit node</strong><small>Route internet traffic and DNS through the VPN.</small></span>
             </label>
           </div>
-          <p x-show="routing === 'exit'">Requires a trusted coordinator with an online exit node. Localtunnels selects an advertised exit automatically.</p>
+          <p x-show="routing === 'exit'">Requires a trusted coordinator with an online exit node. Leave the exit key blank to pick one automatically.</p>
         </fieldset>
+
+        <div class='grid gap-3 vpn-exit-options' x-show="routing === 'exit'" x-cloak>
+          <div class='vpn-field'>
+            <label for='vpn-exit-key'>Exit node public key <span>· optional (blank = auto)</span></label>
+            <input id='vpn-exit-key' type='text' x-model='exitKey' placeholder='Automatic'
+              autocomplete='off' spellcheck='false' autocapitalize='off' :disabled='operation()'>
+          </div>
+          <div class='vpn-field'>
+            <label for='vpn-dns'>DNS resolver</label>
+            <select id='vpn-dns' class='vpn-select' x-model='dns' :disabled='operation()'>
+              <option value='cloudflare'>Cloudflare (1.1.1.1)</option>
+              <option value='quad9'>Quad9 (9.9.9.9)</option>
+              <option value='google'>Google (8.8.8.8)</option>
+            </select>
+          </div>
+          <label class='vpn-toggle'>
+            <input type='checkbox' x-model='killSwitch' :disabled='operation()'>
+            <span>
+              <strong>Kill switch</strong>
+              <small>Block internet traffic outside the tunnel if the connection drops unexpectedly.</small>
+            </span>
+          </label>
+          <label class='vpn-toggle vpn-toggle--nested' x-show='killSwitch'>
+            <input type='checkbox' x-model='allowLan' :disabled='operation()'>
+            <span>
+              <strong>Allow local network (LAN)</strong>
+              <small>Keep access to printers, AirPlay, and local devices while the kill switch is active.</small>
+            </span>
+          </label>
+        </div>
+
         <div class='flex gap-3 items-center vpn-actions'>
           <button type='submit' class='vpn-button vpn-button--primary' :disabled='operation() || !coordinator.trim()'>
             <span class='i-f7-power' aria-hidden='true'></span>
@@ -105,9 +154,28 @@
       </div>
       <dl class='vpn-readings'>
         <div><dt>VPN core</dt><dd x-text='coreSummary()'></dd></div>
-        <div><dt>Device identity</dt><dd x-text="reading?.identity ? 'Ready' : 'Created at first connection'"></dd></div>
+        <div>
+          <dt>Device identity</dt>
+          <dd>
+            <span x-text="reading?.identity ? 'Ready' : 'Not created yet'"></span>
+          </dd>
+        </div>
         <div><dt>IPv4 tunnel interfaces</dt><dd x-text='reading?.tunnels?.length ?? 0'></dd></div>
       </dl>
+
+      <div class='vpn-identity-actions' x-show='available() && reading?.core.available'>
+        <button type='button' class='vpn-button vpn-button--quiet' x-show='!reading?.identity'
+          @click='generateKey()' :disabled='generatingKey || operation()'>
+          <span class='i-f7-lock-fill' aria-hidden='true'></span>
+          <span x-text="generatingKey ? 'Generating…' : 'Generate identity'">Generate identity</span>
+        </button>
+        <button type='button' class='vpn-button vpn-button--quiet' x-show='reading?.identity'
+          @click='copyPublicKey()'>
+          <span :class="copiedKey ? 'i-f7-checkmark-alt' : 'i-f7-doc-on-doc'" aria-hidden='true'></span>
+          <span x-text="copiedKey ? 'Public key copied' : 'Copy public key'">Copy public key</span>
+        </button>
+      </div>
+
       <details class='vpn-details'>
         <summary>Technical details</summary>
         <div x-show='reading?.core.cliPath'>
@@ -125,6 +193,10 @@
               <li><code x-text="t.name + ' · ' + t.address"></code></li>
             </template>
           </ul>
+        </div>
+        <div x-show='reading?.logTail?.length'>
+          <strong>Recent tunnel log</strong>
+          <pre class='vpn-log' x-text="(reading?.logTail || []).join('\n')"></pre>
         </div>
       </details>
       <button type='button' class='vpn-button vpn-button--quiet' data-rescan @click='refresh(true)' :disabled='refreshing'>

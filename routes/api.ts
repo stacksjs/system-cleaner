@@ -90,8 +90,19 @@ import { getTopProcesses, sampleCpuUsage, summarizeProcesses } from '@system-cle
 import { recordSystemActivity } from '../app/Support/System/activity-chart';
 import { isLocalAgent } from '../app/Support/Runtime/local-agent';
 import { invalidateVpnCache, readVpnStatus } from '../app/Support/Vpn/status';
-import { connect as vpnConnect, disconnect as vpnDisconnect, hasPendingVpnRestore, readManagedConnection, readManagedIdentity, runVpnOperation, vpnOperation } from '../app/Support/Vpn/control';
-import { installVpnCore } from '../app/Support/Vpn/install';
+import {
+  connect as vpnConnect,
+  disconnect as vpnDisconnect,
+  DNS_LABELS,
+  generateIdentity as generateVpnIdentity,
+  hasPendingVpnRestore,
+  readManagedConnection,
+  readManagedIdentity,
+  readTunnelLog,
+  runVpnOperation,
+  vpnOperation,
+} from '../app/Support/Vpn/control';
+import { installVpnCore, VPN_CORE_RELEASE } from '../app/Support/Vpn/install';
 import {
   bulkDelete,
   cleanupHistory,
@@ -3014,13 +3025,21 @@ export default async function (router: Router) {
       invalidateVpnCache();
     const status = await readVpnStatus();
     const connection = await readManagedConnection(status.tunnels);
+    const externalTunnel = status.tunnels.find(t =>
+      t.localtunnelsRange && (!connection?.tunnel || t.name !== connection.tunnel.name),
+    ) ?? null;
     return Response.json({
       success: true,
       ...status,
       identity: readManagedIdentity() ?? status.identity,
       connected: Boolean(connection?.tunnel),
       managedPid: connection?.pid ?? null,
+      uptimeSeconds: connection?.uptimeSeconds ?? null,
       connection,
+      externalTunnel,
+      logTail: readTunnelLog(30),
+      dnsPresets: Object.entries(DNS_LABELS).map(([id, label]) => ({ id, label })),
+      latestRelease: VPN_CORE_RELEASE,
       needsRestore: !connection && hasPendingVpnRestore(),
       operation: vpnOperation(),
       restriction: sandboxLimit('vpn') || null,
@@ -3034,6 +3053,13 @@ export default async function (router: Router) {
       return badRequest('Invalid VPN request.', 403);
     return refuseInSandbox('vpn');
   }
+
+  await router.post('/vpn-keygen', async (req: Request) => {
+    const limited = checkVpnRequest(req);
+    if (limited) return limited;
+    const result = await generateVpnIdentity();
+    return Response.json(result, { status: result.success ? 200 : 400 });
+  });
 
   await router.post('/vpn-install', async (req: Request) => {
     const limited = checkVpnRequest(req);

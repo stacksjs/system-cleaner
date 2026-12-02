@@ -1,9 +1,15 @@
-import type { ControlResult, ManagedConnection } from '../../app/Support/Vpn/control'
-import type { VpnStatus } from '../../app/Support/Vpn/status'
+import { clipboard } from '@stacksjs/desktop/browser'
+import type { ControlResult, DnsPreset, ManagedConnection } from '../../app/Support/Vpn/control'
+import type { TunnelInterface, VpnStatus } from '../../app/Support/Vpn/status'
 
 type Operation = 'connect' | 'disconnect' | 'install'
 type Reading = VpnStatus & {
   connection: ManagedConnection | null
+  externalTunnel: TunnelInterface | null
+  uptimeSeconds: number | null
+  logTail: string[]
+  dnsPresets: Array<{ id: DnsPreset, label: string }>
+  latestRelease: string
   operation: Operation | null
   needsRestore: boolean
   restriction: string | null
@@ -12,16 +18,28 @@ type Routing = 'mesh' | 'exit'
 
 const PROFILE = 'systemcleaner-vpn-profile'
 
-function savedProfile(): { coordinator: string, routing: Routing } {
+function savedProfile(): {
+  coordinator: string
+  routing: Routing
+  exitKey: string
+  dns: DnsPreset
+  killSwitch: boolean
+  allowLan: boolean
+} {
   try {
     const profile = JSON.parse(localStorage.getItem(PROFILE) || '{}')
+    const dns: DnsPreset = profile.dns === 'google' || profile.dns === 'quad9' ? profile.dns : 'cloudflare'
     return {
       coordinator: typeof profile.coordinator === 'string' ? profile.coordinator : '',
       routing: profile.routing === 'exit' ? 'exit' : 'mesh',
+      exitKey: typeof profile.exitKey === 'string' ? profile.exitKey : '',
+      dns,
+      killSwitch: profile.killSwitch === true,
+      allowLan: profile.allowLan !== false,
     }
   }
   catch {
-    return { coordinator: '', routing: 'mesh' }
+    return { coordinator: '', routing: 'mesh', exitKey: '', dns: 'cloudflare', killSwitch: false, allowLan: true }
   }
 }
 
@@ -49,9 +67,15 @@ function vpnXData() {
     reading: null as Reading | null,
     coordinator: profile.coordinator,
     routing: profile.routing,
+    exitKey: profile.exitKey,
+    dns: profile.dns,
+    killSwitch: profile.killSwitch,
+    allowLan: profile.allowLan,
     authKey: '',
     showKey: false,
     working: null as Operation | null,
+    generatingKey: false,
+    copiedKey: false,
     refreshing: false,
     statusError: '',
     notice: '',
@@ -59,10 +83,10 @@ function vpnXData() {
 
     init() {
       onFocus = () => {
-        if (!document.hidden) void this.refresh()
+        if (!document.hidden && !this.working) void this.refresh()
       }
       onVisibility = () => {
-        if (!document.hidden) void this.refresh()
+        if (!document.hidden && !this.working) void this.refresh()
       }
       window.addEventListener('focus', onFocus)
       document.addEventListener('visibilitychange', onVisibility)
@@ -130,11 +154,17 @@ function vpnXData() {
       if (!this.reading) return 'Localtunnels VPN'
       if (this.reading.restriction) return this.reading.restriction
       if (!this.reading.supported) return 'Localtunnels VPN control is available on macOS.'
-      if (this.reading.connected)
-        return this.reading.connection?.mode === 'exit' ? 'Internet traffic and DNS use your network’s exit node.' : 'Private network traffic uses the tunnel.'
+      if (this.reading.connected) {
+        if (this.reading.connection?.mode === 'exit') {
+          return this.reading.connection.killSwitch
+            ? 'Internet traffic and DNS use your exit node with Kill Switch active.'
+            : 'Internet traffic and DNS use your network’s exit node.'
+        }
+        return 'Private network traffic uses the tunnel.'
+      }
       if (this.reading.connection) return 'The VPN process is running, but the tunnel interface is unavailable.'
       if (this.reading.needsRestore) return 'Restore the network settings from the previous exit-node session.'
-      if (this.reading.core.updateRequired) return 'Update the VPN core for faster reconnects and reliable exit-node routing.'
+      if (this.reading.core.updateRequired) return `Update the VPN core to ${this.reading.latestRelease || 'the latest release'} for faster reconnects and reliable exit-node routing.`
       if (!this.reading.core.healthy) return 'Install the VPN core to join your private network.'
       return 'Connect to your network’s Localtunnels coordinator.'
     },
@@ -147,14 +177,64 @@ function vpnXData() {
     coreSummary() {
       if (!this.reading) return 'Checking…'
       if (!this.reading.core.available) return 'Not installed'
-      if (this.reading.core.updateRequired) return 'Update available'
+      if (this.reading.core.updateRequired) return `${this.reading.core.version || 'Outdated'} (update available)`
       return this.reading.core.healthy ? this.reading.core.version || 'Ready' : 'Self-test failed'
     },
 
     setupLabel() {
       if (this.operation() === 'install') return 'Installing…'
-      if (this.reading?.core.updateRequired) return 'Update Localtunnels'
+      if (this.reading?.core.updateRequired) return `Update to ${this.reading.latestRelease || 'latest'}`
       return this.reading?.core.available ? 'Repair Localtunnels' : 'Install Localtunnels'
+    },
+
+    formatUptime(seconds: number | null | undefined) {
+      if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0)
+        return ''
+      if (seconds < 60) return `${seconds}s`
+      const mins = Math.floor(seconds / 60)
+      if (mins < 60) return `${mins}m ${seconds % 60}s`
+      const hrs = Math.floor(mins / 60)
+      return `${hrs}h ${mins % 60}m`
+    },
+
+    dnsLabel(id: DnsPreset | null | undefined) {
+      if (!id) return ''
+      const found = (this.reading?.dnsPresets || []).find(p => p.id === id)
+      return found ? found.label : id
+    },
+
+    async copyPublicKey() {
+      const key = this.reading?.identity?.publicKey
+      if (!key) return
+      try {
+        await clipboard.writeText(key)
+        this.copiedKey = true
+        window.setTimeout(() => { this.copiedKey = false }, 2000)
+      }
+      catch {
+        this.failed = true
+        this.notice = 'Could not copy the public key to the clipboard.'
+      }
+    },
+
+    async generateKey() {
+      if (!this.available() || this.generatingKey || this.operation())
+        return
+      this.generatingKey = true
+      this.failed = false
+      this.notice = ''
+      try {
+        await request('keygen', {}, 15_000)
+        await this.refresh(true)
+        this.notice = 'Device identity created. Share your public key with your network administrator.'
+      }
+      catch (error) {
+        this.failed = true
+        this.notice = error instanceof Error ? error.message : 'Could not generate a VPN identity.'
+      }
+      finally {
+        this.generatingKey = false
+      }
     },
 
     async act(action: Operation) {
@@ -168,16 +248,29 @@ function vpnXData() {
       this.notice = ''
       this.working = action
       try {
+        const useExit = this.routing === 'exit' ? (this.exitKey.trim() || 'auto') : ''
         await request(action, action === 'connect' ? {
           coordinatorUrl: coordinator,
           authKey: this.authKey.trim(),
-          useExit: this.routing === 'exit' ? 'auto' : '',
+          useExit,
+          ...(this.routing === 'exit' ? {
+            dns: this.dns,
+            killSwitch: this.killSwitch,
+            allowLan: this.killSwitch && this.allowLan,
+          } : {}),
         } : {}, 175_000)
         if (action === 'connect') {
           this.authKey = ''
           this.showKey = false
           try {
-            localStorage.setItem(PROFILE, JSON.stringify({ coordinator, routing: this.routing }))
+            localStorage.setItem(PROFILE, JSON.stringify({
+              coordinator,
+              routing: this.routing,
+              exitKey: this.exitKey.trim(),
+              dns: this.dns,
+              killSwitch: this.killSwitch,
+              allowLan: this.allowLan,
+            }))
           }
           catch {
             // The connection can still be used when storage is unavailable.

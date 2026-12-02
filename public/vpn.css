@@ -98,7 +98,8 @@
 
 .vpn-field label, .vpn-routing legend { display: block; margin-bottom: 7px; font-size: 12px; font-weight: 650; }
 .vpn-field label span { color: var(--secondary); font-weight: 400; }
-.vpn-field input {
+.vpn-field input,
+.vpn-select {
   min-width: 0;
   width: 100%;
   height: 40px;
@@ -111,6 +112,38 @@
   font-size: 13px;
 }
 .vpn-field input::placeholder { color: var(--secondary); }
+.vpn-exit-options {
+  padding: 13px;
+  border: 1px solid var(--vpn-line);
+  border-radius: 11px;
+  background: var(--surface-soft);
+}
+.vpn-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+}
+.vpn-toggle--nested { padding-left: 22px; }
+.vpn-toggle input { margin: 2px 0 0; accent-color: var(--accent); }
+.vpn-toggle strong, .vpn-toggle small { display: block; }
+.vpn-toggle strong { font-size: 12px; font-weight: 650; }
+.vpn-toggle small { margin-top: 2px; color: var(--secondary); font-size: 11px; line-height: 1.4; }
+.vpn-identity-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.vpn-log {
+  margin-top: 6px;
+  padding: 8px 10px;
+  max-height: 150px;
+  overflow: auto;
+  border-radius: 7px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .vpn-input-row { position: relative; }
 .vpn-input-row input { padding-right: 65px; }
 .vpn-input-row .vpn-button { position: absolute; right: 5px; top: 4px; min-height: 32px; }

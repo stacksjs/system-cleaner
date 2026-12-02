@@ -51,6 +51,7 @@ export const activityActions: Record<string, ActivityAction> = {
   'reset-permission': { label: 'Reset an app permission', category: 'Protection' },
   'shred-paths': { label: 'Shred selected files', category: 'Protection' },
   'vpn-install': { label: 'Set up VPN', category: 'Protection' },
+  'vpn-keygen': { label: 'Generate VPN identity', category: 'Protection' },
   'vpn-connect': { label: 'Connect to VPN', category: 'Protection' },
   'vpn-disconnect': { label: 'Disconnect VPN', category: 'Protection' },
   'app-preferences-save': { label: 'Change app settings', category: 'Settings' },

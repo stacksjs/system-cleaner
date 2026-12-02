@@ -23,7 +23,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
 import { exec, isMacOS, shellEscape, TtlCache } from '@system-cleaner/core'
-import { installedVpnCli } from './install'
+import { installedVpnCli, isOlderVersion, listInstalledVpnClis, VPN_CORE_RELEASE } from './install'
 
 /** The CLI, if one could be found and made to answer. */
 export interface VpnCore {
@@ -137,10 +137,11 @@ function findCli(): string | null {
     '/usr/local/bin',
   ]
   const names = ['localtunnels', 'localtunnel', 'lt']
+  const installed = listInstalledVpnClis()
   const candidates = explicit ? [path.resolve(explicit)] : [
     installedVpnCli(),
+    ...installed,
     ...directories.flatMap(dir => names.map(name => path.join(dir, name))),
-    installedVpnCli('v0.3.1'),
   ]
   for (const candidate of new Set(candidates)) {
     try {
@@ -218,10 +219,8 @@ async function probeCore(): Promise<VpnCore> {
     exec(`${shellEscape(cliPath)} vpn:selftest`, { ...at, timeout: 20_000 }),
   ])
   const versionLabel = version.ok ? version.stdout.split('\n')[0].trim() || null : null
-  const match = versionLabel?.match(/\b(\d+)\.(\d+)\.(\d+)\b/)
   const updateRequired = !process.env.LOCALTUNNELS_BIN && Boolean(
-    cliPath === installedVpnCli('v0.3.1') ||
-    (match && Number(match[1]) === 0 && (Number(match[2]) < 3 || (Number(match[2]) === 3 && Number(match[3]) < 2))),
+    versionLabel ? isOlderVersion(versionLabel, VPN_CORE_RELEASE) : cliPath !== installedVpnCli(),
   )
   const healthy = !updateRequired && selftest.ok && /VPN core is healthy/i.test(selftest.stdout)
 
@@ -232,7 +231,7 @@ async function probeCore(): Promise<VpnCore> {
     updateRequired,
     healthy,
     detail: updateRequired
-      ? 'Update Localtunnels for faster reconnects and reliable exit-node routing.'
+      ? `Update Localtunnels to ${VPN_CORE_RELEASE} for faster reconnects and reliable exit-node routing.`
       : healthy
         ? null
         : (selftest.stderr || selftest.stdout || '').split('\n').filter(Boolean).slice(-1)[0]

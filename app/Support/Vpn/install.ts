@@ -1,21 +1,57 @@
+import * as fsSync from 'node:fs'
 import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
 import { isMacOS } from '@system-cleaner/core'
 
-const RELEASE = 'v0.3.2'
+export const VPN_CORE_RELEASE = 'v0.3.11'
 const ASSETS = {
-  arm64: 'f481429cf7cb8ff7304e34cef789798a5c1f232ad407b4e29944b39e3b22b222',
-  x64: '968db7cb15359b7ec5db267fce454e912eb9f8d20c3a2cc0fd738a3d389caff1',
+  arm64: '4f05a3f7b096c46788f3dfcdbd69cfc0c5a12365904801b6755af3671465b916',
+  x64: 'bbabb2621d88c44dc8423d8ae1b31cda46e32d9fda7329f32af25a7833a4c0e7',
 }
 
 function installRoot(): string {
   return path.join(os.homedir(), 'Library', 'Application Support', 'SystemCleaner', 'Localtunnels')
 }
 
-export function installedVpnCli(release = RELEASE): string {
+export function installedVpnCli(release = VPN_CORE_RELEASE): string {
   return path.join(installRoot(), release, 'localtunnels')
+}
+
+function parseVersionTuple(tag: string): [number, number, number] | null {
+  const m = tag.match(/v?(\d+)\.(\d+)\.(\d+)/)
+  if (!m) return null
+  return [Number(m[1]), Number(m[2]), Number(m[3])]
+}
+
+/** True when `version` is strictly older than `target` (e.g. `0.3.2` < `0.3.11`). */
+export function isOlderVersion(version: string, target = VPN_CORE_RELEASE): boolean {
+  const a = parseVersionTuple(version)
+  const b = parseVersionTuple(target)
+  if (!a || !b) return false
+  if (a[0] !== b[0]) return a[0] < b[0]
+  if (a[1] !== b[1]) return a[1] < b[1]
+  return a[2] < b[2]
+}
+
+/** All installed Localtunnels binaries under App Support, newest version first. */
+export function listInstalledVpnClis(): string[] {
+  const root = installRoot()
+  try {
+    const dirs = fsSync.readdirSync(root, { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && /^v?\d+\.\d+\.\d+$/.test(entry.name))
+      .map(entry => entry.name)
+      .sort((a, b) => {
+        const va = parseVersionTuple(a) ?? [0, 0, 0]
+        const vb = parseVersionTuple(b) ?? [0, 0, 0]
+        return (vb[0] - va[0]) || (vb[1] - va[1]) || (vb[2] - va[2])
+      })
+    return dirs.map(dir => path.join(root, dir, 'localtunnels'))
+  }
+  catch {
+    return []
+  }
 }
 
 export async function installVpnCore(): Promise<void> {
@@ -28,7 +64,7 @@ export async function installVpnCore(): Promise<void> {
   const staging = await fs.mkdtemp(path.join(root, 'download-'))
   const filename = `localtunnels-darwin-${arch}`
   try {
-    const response = await fetch(`https://github.com/stacksjs/localtunnels/releases/download/${RELEASE}/${filename}.zip`, {
+    const response = await fetch(`https://github.com/stacksjs/localtunnels/releases/download/${VPN_CORE_RELEASE}/${filename}.zip`, {
       signal: AbortSignal.timeout(90_000),
     })
     if (!response.ok || !response.body)
@@ -53,8 +89,21 @@ export async function installVpnCore(): Promise<void> {
     await fs.rename(path.join(payload, filename), cli)
     await fs.chmod(cli, 0o755)
     const check = Bun.spawn([cli, 'vpn:selftest'], { cwd: staging, stdout: 'pipe', stderr: 'ignore' })
-    const output = await new Response(check.stdout).text()
-    if (await check.exited !== 0 || !output.includes('VPN core is healthy.'))
+    let checkTimedOut = false
+    const checkTimer = setTimeout(() => {
+      checkTimedOut = true
+      check.kill()
+    }, 25_000)
+    let output = ''
+    let exitCode = 1
+    try {
+      output = await new Response(check.stdout).text()
+      exitCode = await check.exited
+    }
+    finally {
+      clearTimeout(checkTimer)
+    }
+    if (checkTimedOut || exitCode !== 0 || !output.includes('VPN core is healthy.'))
       throw new Error('The downloaded Localtunnels core failed its self-test.')
 
     const target = path.dirname(installedVpnCli())
