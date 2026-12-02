@@ -127,11 +127,15 @@ const PROJECT_MARKERS = [
   'tsconfig.json',
 ]
 
+const PROJECT_MARKER_SET = new Set(['.git', ...PROJECT_MARKERS])
+
 /** True when this directory is plausibly the root of a project. */
-function looksLikeProject(dir: string): boolean {
-  if (fs.existsSync(path.join(dir, '.git')))
-    return true
-  return PROJECT_MARKERS.some(marker => fs.existsSync(path.join(dir, marker)))
+function looksLikeProjectEntries(entryNames: Set<string>): boolean {
+  for (const marker of PROJECT_MARKER_SET) {
+    if (entryNames.has(marker))
+      return true
+  }
+  return false
 }
 
 /**
@@ -145,8 +149,14 @@ function looksLikeProject(dir: string): boolean {
  * including `.git`. Nothing in this app goes through the Trash, so that is a
  * repository and any unpushed work in it, gone.
  */
-function isCheckout(dir: string): boolean {
-  return fs.existsSync(path.join(dir, '.git'))
+async function isCheckoutAsync(dir: string): Promise<boolean> {
+  try {
+    await fs.promises.access(path.join(dir, '.git'))
+    return true
+  }
+  catch {
+    return false
+  }
 }
 
 export const DEFAULT_PROJECT_ROOTS: string[] = [
@@ -198,7 +208,7 @@ export async function findProjectArtifacts(
   const queue = artifacts.slice()
   await Promise.all(Array.from({ length: Math.min(SIZE_CONCURRENCY, queue.length) }, async () => {
     for (let artifact = queue.shift(); artifact; artifact = queue.shift()) {
-      artifact.sizeBytes = await getDirSize(artifact.path)
+      artifact.sizeBytes = await getDirSize(artifact.path, 5_000)
       artifact.sizeFormatted = formatBytes(artifact.sizeBytes)
     }
   }))
@@ -235,16 +245,11 @@ export async function findProjectArtifacts(
  */
 const LOCKFILE_NAMES = ['bun.lock', 'bun.lockb', 'pnpm-lock.yaml', 'yarn.lock', 'package-lock.json']
 
-function hasLockfile(projectRoot: string): boolean {
-  return LOCKFILE_NAMES.some((name) => {
-    try {
-      return fs.existsSync(path.join(projectRoot, name))
-    }
-    catch {
-      return false
-    }
-  })
+function hasLockfileEntries(entryNames: Set<string>): boolean {
+  return LOCKFILE_NAMES.some(name => entryNames.has(name))
 }
+
+const WALK_CONCURRENCY = 8
 
 async function scanForArtifacts(
   dirPath: string,
@@ -272,6 +277,11 @@ async function scanForArtifacts(
     return
   }
 
+  const entryNames = new Set(entries.map(e => e.name))
+  const isProject = looksLikeProjectEntries(entryNames)
+  const lockfilePresent = hasLockfileEntries(entryNames)
+  const subdirs: string[] = []
+
   for (const entry of entries) {
     if (!entry.isDirectory())
       continue
@@ -284,15 +294,15 @@ async function scanForArtifacts(
       // Two gates before this counts as build output. Without them the
       // scanner offered a 665 MB git clone and a folder of insurance PDFs,
       // both marked safe, both one click from an unrecoverable delete.
-      if (!looksLikeProject(dirPath) || isCheckout(fullPath)) {
-        await scanForArtifacts(fullPath, depth + 1, maxDepth, patternNames, patterns, artifacts)
+      if (!isProject || await isCheckoutAsync(fullPath)) {
+        subdirs.push(fullPath)
         continue
       }
 
       const pattern = patterns.find(p => p.dirName === entry.name)!
       let mtime = new Date()
       try {
-        mtime = fs.statSync(fullPath).mtime
+        mtime = (await fs.promises.stat(fullPath)).mtime
       }
       catch { /* skip */ }
 
@@ -304,7 +314,7 @@ async function scanForArtifacts(
       // there to come back to. Without one the restored tree is whatever the
       // registry resolves today, which is not necessarily what was deleted —
       // so the name alone no longer justifies putting it in Select All.
-      const missingLockfile = entry.name === 'node_modules' && !hasLockfile(dirPath)
+      const missingLockfile = entry.name === 'node_modules' && !lockfilePresent
 
       artifacts.push({
         path: fullPath,
@@ -322,8 +332,17 @@ async function scanForArtifacts(
       continue
     }
 
-    // Recurse into subdirectories
-    await scanForArtifacts(fullPath, depth + 1, maxDepth, patternNames, patterns, artifacts)
+    subdirs.push(fullPath)
+  }
+
+  if (depth < maxDepth && subdirs.length > 0) {
+    for (let i = 0; i < subdirs.length; i += WALK_CONCURRENCY) {
+      await Promise.all(
+        subdirs.slice(i, i + WALK_CONCURRENCY).map(sub =>
+          scanForArtifacts(sub, depth + 1, maxDepth, patternNames, patterns, artifacts),
+        ),
+      )
+    }
   }
 }
 

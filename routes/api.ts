@@ -1552,37 +1552,46 @@ export default async function (router: Router) {
     if (cached) return Response.json({ success: true, ...cached, cached: true });
 
     const profile = await coalesce('user-profile', async () => {
-      const run = async (cmd: string[]): Promise<string> => {
-        try {
-          const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'ignore' });
-          const out = await new Response(proc.stdout).text();
-          return (await proc.exited) === 0 ? out.trim() : '';
-        }
-        catch {
-          return '';
-        }
-      };
-
       const user = nodeOs.userInfo().username;
-      const readAttr = async (attr: string) => run(['dscl', '.', '-read', `/Users/${user}`, attr]);
+      if (process.platform !== 'darwin') {
+        const fallback = { shortName: user, fullName: user, hostName: nodeOs.hostname(), picture: null };
+        userProfileCache.set('profile', fallback);
+        return fallback;
+      }
 
-      const parseValue = (raw: string, key: string): string => {
-        if (!raw) return '';
-        const body = raw.replace(new RegExp(`^${key}:\\s*`), '').trim();
-        return body.split('\n').map(line => line.trim()).filter(Boolean).join(' ');
-      };
+      const { execFile } = await import('@system-cleaner/core');
+      const [dsclRes, hostRes] = await Promise.all([
+        execFile(['dscl', '.', '-read', `/Users/${user}`, 'RealName', 'JPEGPhoto', 'Picture'], { timeout: 5_000 }),
+        execFile(['scutil', '--get', 'ComputerName'], { timeout: 5_000 }),
+      ]);
 
-      const fullName = parseValue(await readAttr('RealName'), 'RealName');
-      const hostName = await run(['scutil', '--get', 'ComputerName']);
+      // Parse top-level `Key:` sections from a single `dscl -read` invocation.
+      const sections: Record<string, string[]> = {};
+      let activeKey = '';
+      if (dsclRes.ok && dsclRes.stdout) {
+        for (const line of dsclRes.stdout.split('\n')) {
+          const header = line.match(/^(RealName|JPEGPhoto|Picture):(.*)$/);
+          if (header) {
+            activeKey = header[1];
+            sections[activeKey] = [];
+            const inline = header[2].trim();
+            if (inline) sections[activeKey].push(inline);
+          }
+          else if (activeKey) {
+            const trimmed = line.trim();
+            if (trimmed) sections[activeKey].push(trimmed);
+          }
+        }
+      }
+
+      const fullName = (sections.RealName || []).join(' ');
+      const hostName = hostRes.ok ? hostRes.stdout.trim() : '';
 
       const avatarFrom = async (source: string): Promise<string | null> => {
         const out = path.join(nodeOs.tmpdir(), `system-cleaner-avatar-${crypto.randomUUID()}.png`);
         try {
-          const proc = Bun.spawn(['sips', '-Z', String(AVATAR_PX), '-s', 'format', 'png', source, '--out', out], {
-            stdout: 'ignore',
-            stderr: 'ignore',
-          });
-          if (await proc.exited !== 0 || !fs.existsSync(out)) return null;
+          const res = await execFile(['sips', '-Z', String(AVATAR_PX), '-s', 'format', 'png', source, '--out', out], { timeout: 5_000 });
+          if (!res.ok || !fs.existsSync(out)) return null;
 
           const bytes = await Bun.file(out).arrayBuffer();
           return bytes.byteLength > 0 && bytes.byteLength <= MAX_AVATAR_BYTES
@@ -1601,16 +1610,11 @@ export default async function (router: Router) {
       };
 
       let picture: string | null = null;
-      const raw = await readAttr('JPEGPhoto');
-      const hex = raw
-        .split(/\s+/)
-        .filter(token => /^[0-9a-f]+$/i.test(token) && token.length % 2 === 0)
-        .join('');
-
-      if (hex.length >= 2 && hex.length / 2 <= MAX_AVATAR_BYTES) {
+      const jpegHex = (sections.JPEGPhoto || []).join('').replace(/\s+/g, '');
+      if (jpegHex.length >= 2 && jpegHex.length % 2 === 0 && jpegHex.length / 2 <= MAX_AVATAR_BYTES && /^[0-9a-f]+$/i.test(jpegHex)) {
         const source = path.join(nodeOs.tmpdir(), `system-cleaner-avatar-src-${crypto.randomUUID()}.jpg`);
         try {
-          await Bun.write(source, Buffer.from(hex, 'hex'));
+          await Bun.write(source, Buffer.from(jpegHex, 'hex'));
           picture = await avatarFrom(source);
         }
         catch {
@@ -1625,7 +1629,7 @@ export default async function (router: Router) {
       }
 
       if (!picture) {
-        const picturePath = parseValue(await readAttr('Picture'), 'Picture').replace(/^"|"$/g, '');
+        const picturePath = (sections.Picture || []).join(' ').replace(/^"|"$/g, '');
         if (picturePath && fs.existsSync(picturePath))
           picture = await avatarFrom(picturePath);
       }
