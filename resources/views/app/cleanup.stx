@@ -16,6 +16,8 @@ function esc(str) { return escapeHtml(str || '') }
   toasts: [],
   toastId: 0,
   cleanCategories: [],
+  protectedCount: 0,
+  protectedTargets: [],
   diskAvail: '-',
   diskPercent: 0,
   targetsLoading: true,
@@ -29,7 +31,11 @@ function esc(str) { return escapeHtml(str || '') }
     ]).then(function(results) {
       var targets = results[0];
       var disk = results[1];
-      if (targets.success) self.cleanCategories = targets.targets || [];
+      if (targets.success) {
+        self.cleanCategories = targets.targets || [];
+        self.protectedCount = targets.protectedCount || 0;
+        self.protectedTargets = targets.protectedTargets || [];
+      }
       if (disk.success) {
         self.diskAvail = disk.fDiskFree || '-';
         self.diskPercent = disk.diskPct || 0;
@@ -37,6 +43,36 @@ function esc(str) { return escapeHtml(str || '') }
       self.targetsLoading = false;
       setTimeout(function() { scanCleanupSizes(); }, 50);
     }).catch(function() { self.targetsLoading = false; });
+  },
+
+  refreshTargets(force) {
+    var self = this;
+    return fetch('/api/cleanup-targets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh: !!force }),
+    })
+      .then(function(r) { return r.json(); })
+      .then(function(targets) {
+        if (!targets || !targets.success) return;
+        var next = targets.targets || [];
+        var validIds = next.map(function(c) { return c.id; });
+        self.cleanCategories = next;
+        self.protectedCount = targets.protectedCount || 0;
+        self.protectedTargets = targets.protectedTargets || [];
+        self.selected = self.selected.filter(function(id) { return validIds.indexOf(id) !== -1; });
+        setTimeout(function() { scanCleanupSizes(true); }, 50);
+      })
+      .catch(function() { scanCleanupSizes(true); });
+  },
+
+  protectedNote() {
+    var n = this.protectedCount || 0;
+    if (n <= 0) return '';
+    var sample = (this.protectedTargets || []).slice(0, 3).map(function(t) { return t.name; }).join(', ');
+    var extra = n > 3 ? ', and ' + (n - 3) + ' more' : '';
+    var list = sample ? ' (' + sample + extra + ')' : '';
+    return 'macOS kept SystemCleaner out of ' + n + (n === 1 ? ' protected folder' : ' protected folders') + list + '. Grant Full Disk Access to include ' + (n === 1 ? 'it.' : 'them.');
   },
 
   refreshDiskInfo() {
@@ -61,6 +97,8 @@ function esc(str) { return escapeHtml(str || '') }
 
   markCleaning(id) { this.cleaning = Object.assign({}, this.cleaning, { [id]: true }); },
   clearCleaning(id) { var next = Object.assign({}, this.cleaning); delete next[id]; this.cleaning = next; },
+  markCleaningMany(ids) { var next = Object.assign({}, this.cleaning); (ids || []).forEach(function(id) { next[id] = true; }); this.cleaning = next; },
+  clearCleaningMany(ids) { var next = Object.assign({}, this.cleaning); (ids || []).forEach(function(id) { delete next[id]; }); this.cleaning = next; },
   categoriesPresent() { var seen = []; this.cleanCategories.forEach(function(c) { if (seen.indexOf(c.category) === -1) seen.push(c.category); }); return seen.sort(); },
   setFilter(c) { this.filter = c; applyCleanupFilter(c); },
   shortPath(p) {
@@ -151,7 +189,7 @@ async function doCleanDir(p, name, id, risk) {
     var removed = r.success || freed > 0 || r.measured === false;
     if (removed) {
       try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
-      scanCleanupSizes(true);
+      _exec('refreshTargets(true)');
       _exec('refreshDiskInfo()');
     }
   }).catch(function() {}).finally(function() {
@@ -176,10 +214,46 @@ async function doEmptyTrash() {
   }, () => _api('/api/empty-trash', {})).then(function(r) {
     if (r.success || (r.freedBytes || 0) > 0) {
       try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
-      scanCleanupSizes(true);
+      _exec('refreshTargets(true)');
       _exec('refreshDiskInfo()');
     }
   }).catch(function() {}).finally(function() { _exec('emptyingTrash = false'); });
+}
+
+function _normCleanPath(p) {
+  var s = String(p || '').replace(/\\/g, '/');
+  return s.length > 1 ? s.replace(/\/+$/, '') : s;
+}
+
+function _partitionNestedTargets(targets) {
+  var entries = targets.map(function(t, idx) {
+    return { t: t, idx: idx, norm: _normCleanPath(t.path) };
+  });
+  var byShortest = entries.slice().sort(function(a, b) {
+    return a.norm.length - b.norm.length || a.idx - b.idx;
+  });
+  var roots = [];
+  var coveredByRoot = {};
+  for (var i = 0; i < entries.length; i++) {
+    var cur = entries[i];
+    var ancestor = null;
+    for (var j = 0; j < byShortest.length; j++) {
+      var cand = byShortest[j];
+      if (cand.idx === cur.idx) continue;
+      if (cur.norm === cand.norm ? cand.idx < cur.idx : cur.norm.indexOf(cand.norm + '/') === 0) {
+        ancestor = cand.t;
+        break;
+      }
+    }
+    if (ancestor) {
+      if (!coveredByRoot[ancestor.id]) coveredByRoot[ancestor.id] = [];
+      coveredByRoot[ancestor.id].push(cur.t);
+    }
+    else {
+      roots.push(cur.t);
+    }
+  }
+  return { roots: roots, coveredByRoot: coveredByRoot };
 }
 
 async function doCleanSelected() {
@@ -236,6 +310,7 @@ async function doCleanSelected() {
   if (!confirmed || Object.keys(state.cleaning).length || state.cleaningBatch) return;
 
   _exec('cleaningBatch = true');
+  var partitioned = _partitionNestedTargets(targets);
   var done = 0;
   var freedByPath = {};
   var completed = [];
@@ -248,26 +323,38 @@ async function doCleanSelected() {
     verb: 'cleaned',
     total: targets.length,
   }, async function(advance) {
-    // Run a bounded pool of 4 concurrent clean requests instead of firing all
-    // categories at once so progress updates smoothly and Chrome sockets stay free.
-    var queue = targets.slice();
+    // Only dispatch non-overlapping root targets so cleaning `~/Library/Caches`
+    // does not race with 30+ child caches beneath it and trigger false ENOENT
+    // failures. Covered children are marked cleaning alongside their parent
+    // and counted as cleaned when the parent completes.
+    var queue = partitioned.roots.slice();
     var CONCURRENCY = Math.min(4, queue.length);
     await Promise.all(Array.from({ length: CONCURRENCY }, async function() {
       while (queue.length > 0) {
         var t = queue.shift();
         if (!t) break;
-        _exec('markCleaning(' + JSON.stringify(t.id) + ')');
+        var covered = partitioned.coveredByRoot[t.id] || [];
+        var groupIds = [t.id].concat(covered.map(function(c) { return c.id; }));
+        window.__cleanupBatchIds = groupIds;
+        _exec('markCleaningMany(window.__cleanupBatchIds)');
         advance(done, { current: t.name, freedBytes: _sumWithoutOverlap(Object.keys(freedByPath), freedByPath) });
         try {
           var result = await _api('/api/clean-dir', { path: t.path });
           freedByPath[t.path] = result.freedBytes || 0;
           heldOpen = heldOpen || result.heldOpen;
-          if (result.success || freedByPath[t.path] || result.measured === false) completed.push(t.id);
+          if (result.success || freedByPath[t.path] || result.measured === false) {
+            completed.push(t.id);
+            covered.forEach(function(c) { completed.push(c.id); });
+          }
           if (!result.success) failures.push({ path: t.path, error: (result.errors || []).join('; ') || result.error || 'Could not clean this category.' });
         }
         catch (error) { failures.push({ path: t.path, error: error.message }); }
-        finally { _exec('clearCleaning(' + JSON.stringify(t.id) + ')'); }
-        advance(++done, { current: t.name, freedBytes: _sumWithoutOverlap(Object.keys(freedByPath), freedByPath) });
+        finally {
+          window.__cleanupBatchIds = groupIds;
+          _exec('clearCleaningMany(window.__cleanupBatchIds)');
+        }
+        done += groupIds.length;
+        advance(done, { current: t.name, freedBytes: _sumWithoutOverlap(Object.keys(freedByPath), freedByPath) });
       }
     }));
     return {
@@ -281,7 +368,7 @@ async function doCleanSelected() {
     if (done < targets.length) return;
     try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
     _exec('selected = selected.filter(id => !' + JSON.stringify(completed) + '.includes(id))');
-    scanCleanupSizes(true);
+    _exec('refreshTargets(true)');
     _exec('refreshDiskInfo()');
   }).catch(function() {}).finally(function() { _exec('cleaningBatch = false'); });
 }
