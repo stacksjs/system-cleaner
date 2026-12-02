@@ -1,4 +1,4 @@
-import { lstatSync } from 'node:fs'
+import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { HOME, getDirSize, macPaths, safeReadDir, formatBytes } from '@system-cleaner/core'
 import type { AppInfo, AppRemnant, RemnantType } from './types'
@@ -162,20 +162,57 @@ function remnantCandidates(app: AppInfo): Map<string, RemnantType> {
   return candidates
 }
 
+async function remnantCandidatesAsync(app: AppInfo): Promise<Map<string, RemnantType>> {
+  const terms = buildSearchTerms(app)
+  const candidates = new Map<string, RemnantType>()
+
+  const READ_BATCH = 16
+  for (let i = 0; i < REMNANT_LOCATIONS.length; i += READ_BATCH) {
+    const slice = REMNANT_LOCATIONS.slice(i, i + READ_BATCH)
+    const results = await Promise.all(slice.map(async (location) => {
+      let entries: string[]
+      try {
+        entries = await fs.promises.readdir(location.basePath)
+      }
+      catch {
+        return { type: location.type, matches: [] as string[] }
+      }
+      return { type: location.type, matches: matchEntries(location, entries, terms) }
+    }))
+    for (const { type, matches } of results) {
+      for (const match of matches)
+        candidates.set(match, type)
+    }
+  }
+
+  for (const variant of terms.nameVariantsLower) {
+    if (variant.length < 3) continue
+    candidates.set(path.join(HOME, `.${variant}`), 'other')
+    candidates.set(path.join(HOME, `.${variant}rc`), 'other')
+  }
+
+  for (const remnant of additionalRemnants.get(terms.bundleIdLower) ?? [])
+    candidates.set(remnant.path, remnant.type)
+
+  candidates.delete(app.path)
+  return candidates
+}
+
 /** Resolve file ownership without running disk measurements again at removal time. */
 export function findRemnantPaths(app: AppInfo): string[] {
   return [...remnantCandidates(app).keys()]
 }
 
 export async function findRemnants(app: AppInfo): Promise<AppRemnant[]> {
-  const candidates = [...remnantCandidates(app)]
+  const candidates = [...(await remnantCandidatesAsync(app))]
   const remnants: AppRemnant[] = []
 
-  for (let offset = 0; offset < candidates.length; offset += 4) {
-    const batch = await Promise.all(candidates.slice(offset, offset + 4).map(async ([remnantPath, type]) => {
+  const SIZE_BATCH = 8
+  for (let offset = 0; offset < candidates.length; offset += SIZE_BATCH) {
+    const batch = await Promise.all(candidates.slice(offset, offset + SIZE_BATCH).map(async ([remnantPath, type]) => {
       try {
-        const stat = lstatSync(remnantPath)
-        const sizeBytes = stat.isDirectory() ? await getDirSize(remnantPath).catch(() => 0) : stat.size
+        const stat = await fs.promises.lstat(remnantPath)
+        const sizeBytes = stat.isDirectory() ? await getDirSize(remnantPath, 5_000).catch(() => 0) : stat.size
         return { path: remnantPath, type, sizeBytes, exists: true }
       }
       catch {
@@ -234,11 +271,11 @@ function buildSearchTerms(app: AppInfo): SearchTerms {
   }
 }
 
-function findMatches(location: RemnantSearchLocation, terms: SearchTerms): string[] {
+function matchEntries(location: RemnantSearchLocation, entries: string[], terms: SearchTerms): string[] {
   const matches: string[] = []
   const bundleId = terms.bundleIdLower
 
-  for (const entry of safeReadDir(location.basePath)) {
+  for (const entry of entries) {
     const name = entry.toLowerCase()
     const unhidden = name.replace(/^\./, '')
     // App groups and scripts can carry a signing-team prefix.
@@ -257,4 +294,8 @@ function findMatches(location: RemnantSearchLocation, terms: SearchTerms): strin
       matches.push(path.join(location.basePath, entry))
   }
   return matches
+}
+
+function findMatches(location: RemnantSearchLocation, terms: SearchTerms): string[] {
+  return matchEntries(location, safeReadDir(location.basePath), terms)
 }

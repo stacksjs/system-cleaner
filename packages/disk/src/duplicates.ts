@@ -100,19 +100,19 @@ function isBundle(name: string): boolean {
  * Returns null when the file cannot be read, which drops it from the run
  * rather than grouping it with whatever else failed the same way.
  */
-function signature(file: string, size: number): string | null {
+function signature(file: string, size: number, scratch: Buffer): string | null {
   let fd: number | null = null
   try {
     fd = fs.openSync(file, 'r')
     const hash = crypto.createHash('sha1')
-    const chunk = Buffer.allocUnsafe(Math.min(SIGNATURE_CHUNK, size))
+    const len = Math.min(SIGNATURE_CHUNK, size, scratch.length)
 
-    const head = fs.readSync(fd, chunk, 0, chunk.length, 0)
-    hash.update(chunk.subarray(0, head))
+    const head = fs.readSync(fd, scratch, 0, len, 0)
+    hash.update(scratch.subarray(0, head))
 
     if (size > SIGNATURE_CHUNK) {
-      const tail = fs.readSync(fd, chunk, 0, chunk.length, Math.max(0, size - SIGNATURE_CHUNK))
-      hash.update(chunk.subarray(0, tail))
+      const tail = fs.readSync(fd, scratch, 0, len, Math.max(0, size - SIGNATURE_CHUNK))
+      hash.update(scratch.subarray(0, tail))
     }
 
     return hash.digest('hex')
@@ -133,12 +133,11 @@ function signature(file: string, size: number): string | null {
 }
 
 /** Hash a whole file in 1 MB blocks, so a 4 GB video does not become a 4 GB buffer. */
-function fullHash(file: string): string | null {
+function fullHash(file: string, buffer: Buffer): string | null {
   let fd: number | null = null
   try {
     fd = fs.openSync(file, 'r')
     const hash = crypto.createHash('sha256')
-    const buffer = Buffer.allocUnsafe(1024 * 1024)
 
     for (;;) {
       const read = fs.readSync(fd, buffer, 0, buffer.length, null)
@@ -309,6 +308,10 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
   }
 
   // ── Pass 2: signature, then pass 3: full hash ──────────────
+  // Reuse one signature buffer and one lazily allocated 1 MB full-hash buffer
+  // across the entire scan instead of allocating per file.
+  const sigBuffer = Buffer.allocUnsafe(SIGNATURE_CHUNK)
+  let hashBuffer: Buffer | null = null
   const groups: DuplicateGroup[] = []
   let duplicateCount = 0
   let wastedBytes = 0
@@ -323,7 +326,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
 
     const bySignature = new Map<string, Array<{ path: string, mtimeMs: number }>>()
     for (const candidate of candidates) {
-      const sig = signature(candidate.path, size)
+      const sig = signature(candidate.path, size, sigBuffer)
       if (!sig)
         continue
       const bucket = bySignature.get(sig)
@@ -347,9 +350,10 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
       }
       hashBudget -= cost
 
+      hashBuffer ??= Buffer.allocUnsafe(1024 * 1024)
       const byHash = new Map<string, Array<{ path: string, mtimeMs: number }>>()
       for (const candidate of bucket) {
-        const hash = fullHash(candidate.path)
+        const hash = fullHash(candidate.path, hashBuffer)
         if (!hash)
           continue
         const matched = byHash.get(hash)
