@@ -593,8 +593,8 @@ export default async function (router: Router) {
     if (overlapsProtectedPath(resolved, await protectedPathSet())) return badRequest('This path contains or belongs to a protected item', 403);
     let size = 0;
     try {
-      const st = fs.lstatSync(resolved);
-      size = st.isDirectory() ? await getDirSize(resolved) : st.size;
+      const st = await fs.promises.lstat(resolved);
+      size = st.isDirectory() ? await getDirSize(resolved, 5_000) : st.size;
     }
     catch {
       return badRequest('Path does not exist', 404);
@@ -607,7 +607,7 @@ export default async function (router: Router) {
     // error path can have freed gigabytes. Leaving the size cached there keeps
     // the directory at its old figure for five minutes.
     try {
-      fs.rmSync(resolved, { recursive: true });
+      await fs.promises.rm(resolved, { recursive: true });
     }
     catch (err: any) {
       invalidateSizeCaches();

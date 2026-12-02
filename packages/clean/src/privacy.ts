@@ -456,8 +456,7 @@ export async function cleanPrivacyItems(
         outcome.keptCookies += kept
       }
       else {
-        for (const target of item.paths)
-          fs.rmSync(target, { recursive: true, force: true })
+        await Promise.all(item.paths.map(target => fs.promises.rm(target, { recursive: true, force: true })))
       }
 
       const after = sizeOfPaths(item.paths)

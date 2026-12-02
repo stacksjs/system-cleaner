@@ -4,7 +4,7 @@ import { formatBytes, getDirSize, isCleanable, isPathSafe, freeSpaceOf } from '@
 import type { CleanOptions, CleanResult, CleanTarget } from './types'
 import { CLEAN_TARGETS } from './categories'
 import type { PreserveRule } from './preserve'
-import { PRESERVE_RULES, preservedFor, removeContents } from './preserve'
+import { PRESERVE_RULES, preservedFor, removeContentsAsync } from './preserve'
 import { scanExistingTargets } from './scanner'
 
 /**
@@ -63,7 +63,7 @@ export async function cleanTarget(target: CleanTarget, options: CleanOptions = {
     try {
       // Pre-compile skip patterns once (not per-entry)
       const skipRegexes = target.skipPatterns?.map(p => new RegExp(p)) ?? []
-      removeContents(target.path, keep, { errors: result.errors, kept: result.skipped }, skipRegexes)
+      await removeContentsAsync(target.path, keep, { errors: result.errors, kept: result.skipped }, skipRegexes)
     }
     catch (err) {
       result.errors.push(err instanceof Error ? err.message : String(err))
@@ -73,7 +73,7 @@ export async function cleanTarget(target: CleanTarget, options: CleanOptions = {
   else {
     // Remove the entire path
     try {
-      fs.rmSync(target.path, { recursive: true, force: true })
+      await fs.promises.rm(target.path, { recursive: true, force: true })
     }
     catch (err) {
       result.errors.push(err instanceof Error ? err.message : String(err))
@@ -82,20 +82,18 @@ export async function cleanTarget(target: CleanTarget, options: CleanOptions = {
   }
 
   // Honest freed-bytes accounting:
-  //   - Full success: the path is gone (or its contents are), so we
-  //     measure the surviving size and subtract.
-  //   - Partial failure: silently using `getDirSize(...).catch(() => 0)`
-  //     means a permission-denied child made `du` fail, the size came
-  //     back as 0, and we reported the *entire* pre-clean size as freed
-  //     even though some of it is still on disk. Re-walk and report only
+  //   - Fast path: if the directory is gone or now empty (no errors/skips),
+  //     avoid spawning a redundant post-clean `du` subprocess.
+  //   - Partial failure or kept folders: re-walk surviving size and report only
   //     the real delta.
   let sizeAfter = 0
-  try {
-    sizeAfter = await getDirSize(target.path)
-  }
-  catch {
-    // The directory itself is gone — that's the success case.
-    sizeAfter = 0
+  if (result.errors.length > 0 || result.skipped.length > 0 || !(await isEmptyOrGone(target.path))) {
+    try {
+      sizeAfter = await getDirSize(target.path)
+    }
+    catch {
+      sizeAfter = 0
+    }
   }
   result.freedBytes = Math.max(0, sizeBefore - sizeAfter)
   result.freedFormatted = formatBytes(result.freedBytes)
@@ -242,15 +240,17 @@ export async function cleanDirectory(dirPath: string, rules: PreserveRule[] = PR
   // target, so the preserve rules have to be applied here as well.
   const kept: string[] = []
   try {
-    removeContents(resolvedPath, preservedFor(resolvedPath, rules), { errors, kept })
+    await removeContentsAsync(resolvedPath, preservedFor(resolvedPath, rules), { errors, kept })
   }
   catch (err) {
     errors.push(err instanceof Error ? err.message : String(err))
   }
 
-  // Same accounting fix as cleanTarget: re-walk the actual surviving
-  // size rather than treating "du failed" as "everything was freed".
-  const sizeAfter = await sizeWithin(resolvedPath) ?? 0
+  // Fast path: skip the second `du` walk when the clean succeeded cleanly and
+  // the directory is now empty or gone.
+  const sizeAfter = (errors.length === 0 && kept.length === 0 && await isEmptyOrGone(resolvedPath))
+    ? 0
+    : (await sizeWithin(resolvedPath) ?? 0)
   const removed = measured ? Math.max(0, (sizeBefore ?? 0) - sizeAfter) : 0
 
   const freeAfter = freeSpaceOf(resolvedPath)
@@ -310,6 +310,16 @@ function isHeldOpen(removed: number, reclaimed: number | null): boolean {
 
 /** How long a directory gets to report its size before the clean proceeds anyway. */
 const SIZE_TIMEOUT_MS = 10_000
+
+async function isEmptyOrGone(dirPath: string): Promise<boolean> {
+  try {
+    const entries = await fs.promises.readdir(dirPath)
+    return entries.length === 0
+  }
+  catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === 'ENOENT'
+  }
+}
 
 /** `getDirSize`, or null if it does not answer in time. */
 async function sizeWithin(dirPath: string): Promise<number | null> {

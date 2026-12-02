@@ -185,7 +185,7 @@ export async function removeExtensions(ids: string[]): Promise<ExtensionRemovalO
     const size = extensionSize(extension.path)
 
     try {
-      fs.rmSync(extension.path, { recursive: true, force: true })
+      await fs.promises.rm(extension.path, { recursive: true, force: true })
 
       // Firefox keeps its own registry beside the files, and an entry with no
       // xpi behind it shows up as a broken add-on until it is pruned. Chromium

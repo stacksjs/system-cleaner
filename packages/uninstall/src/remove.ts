@@ -43,7 +43,7 @@ export async function uninstallApp(app: AppInfo, options: UninstallOptions = {})
       options.onProgress?.(`Removing ${targetPath}`)
       const sizeBefore = await getSafeDirSize(targetPath)
 
-      fs.rmSync(targetPath, { recursive: true, force: true })
+      await fs.promises.rm(targetPath, { recursive: true, force: true })
       result.totalFreed += sizeBefore
       result.removedPaths.push(targetPath)
     }
@@ -103,7 +103,7 @@ export async function removeRemnants(
     }
 
     try {
-      fs.rmSync(remnant.path, { recursive: true, force: true })
+      await fs.promises.rm(remnant.path, { recursive: true, force: true })
       removed.push(remnant.path)
       totalFreed += remnant.sizeBytes
     }

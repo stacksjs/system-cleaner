@@ -124,3 +124,54 @@ export function removeContents(
     }
   }
 }
+
+const REMOVE_CONCURRENCY = 8
+
+/**
+ * Async version of {@link removeContents} so cleaning large directories
+ * (`Xcode DerivedData`, `node_modules`, Trash) never blocks the agent thread.
+ */
+export async function removeContentsAsync(
+  dir: string,
+  keep: string[],
+  out: { errors: string[], kept: string[] },
+  skip: RegExp[] = [],
+): Promise<void> {
+  const base = real(dir)
+  const entries = await fs.promises.readdir(dir)
+  const toRemove: Array<{ entry: string, entryPath: string }> = []
+
+  for (const entry of entries) {
+    if (skip.some(r => r.test(entry))) {
+      out.kept.push(entry)
+      continue
+    }
+    const entryPath = path.join(dir, entry)
+    const realEntry = path.join(base, entry)
+    if (keep.some(kept => isWithin(realEntry, kept))) {
+      out.kept.push(realEntry)
+      continue
+    }
+    if (keep.some(kept => isWithin(kept, realEntry))) {
+      try {
+        await removeContentsAsync(entryPath, keep, out)
+      }
+      catch (err) {
+        out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
+      }
+      continue
+    }
+    toRemove.push({ entry, entryPath })
+  }
+
+  for (let i = 0; i < toRemove.length; i += REMOVE_CONCURRENCY) {
+    await Promise.all(toRemove.slice(i, i + REMOVE_CONCURRENCY).map(async ({ entry, entryPath }) => {
+      try {
+        await fs.promises.rm(entryPath, { recursive: true, force: true })
+      }
+      catch (err) {
+        out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }))
+  }
+}
