@@ -368,6 +368,35 @@ const PERMISSION_GATED = [
 ]
 
 /**
+ * macOS Data Vault and SIP-protected caches under `~/Library/Caches`.
+ *
+ * macOS denies deletion of these folders with `EPERM` even when Full Disk
+ * Access is granted, so walking `~/Library/Caches` and attempting `rm` on them
+ * always produces noisy permission errors. Including `PERMISSION_GATED` here
+ * also ensures a broad clean of `~/Library/Caches` never enters the media
+ * library caches that hang on a consent prompt.
+ */
+const MACOS_PROTECTED_CACHES = [
+  ...PERMISSION_GATED,
+  'Library/Caches/CloudKit',
+  'Library/Caches/FamilyCircle',
+  'Library/Caches/familycircled',
+  'Library/Caches/com.apple.HomeKit',
+  'Library/Caches/com.apple.homed',
+  'Library/Caches/com.apple.containermanagerd',
+  'Library/Caches/com.apple.findmy.imagecache',
+  'Library/Caches/com.apple.findmy.fmfcore',
+  'Library/Caches/com.apple.findmy.fmipcore',
+  'Library/Caches/com.apple.textunderstandingd',
+  'Library/Caches/com.apple.ap.adprivacyd',
+  'Library/Caches/com.apple.TCC',
+  'Library/Caches/com.apple.bird',
+  'Library/Caches/com.apple.cloudd',
+  'Library/Caches/com.apple.akd',
+  'Library/Caches/com.apple.passd',
+]
+
+/**
  * Whether `isCleanable` will refuse this path for the consent-prompt reason.
  *
  * Callers that *list* cleanable things want this: a gated path has a real size
@@ -378,6 +407,19 @@ const PERMISSION_GATED = [
 export function isPermissionGated(targetPath: string): boolean {
   const resolved = path.resolve(targetPath)
   return PERMISSION_GATED.some(gated => isWithinCaseAware(resolved, path.join(HOME, gated)))
+}
+
+/**
+ * Whether `targetPath` is a macOS Data Vault or permission-gated cache entry
+ * that broad directory cleans (such as `~/Library/Caches`) must skip silently.
+ */
+export function isSystemProtectedCache(targetPath: string): boolean {
+  if (IS_WINDOWS) return false
+  const resolved = canonical(path.resolve(targetPath))
+  return MACOS_PROTECTED_CACHES.some(rel =>
+    isWithinCaseAware(resolved, path.join(HOME, rel))
+    || isWithinCaseAware(resolved, path.join(CANONICAL_HOME, rel)),
+  )
 }
 
 /**

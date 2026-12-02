@@ -37,6 +37,29 @@ export async function scanTarget(target: CleanTarget): Promise<CleanScanResult> 
     }
   }
 
+  // On macOS, stat() succeeds on TCC-protected directories (Safari, Mail,
+  // Trash, Chrome) even when reading or cleaning them fails with EPERM.
+  // Probe with opendir() up front so unreadable targets are not offered as
+  // cleanable.
+  if (stat.isDirectory()) {
+    try {
+      const dh = fs.opendirSync(target.path)
+      dh.closeSync()
+    }
+    catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code
+      if (code === 'EPERM' || code === 'EACCES') {
+        return {
+          target,
+          sizeBytes: 0,
+          sizeFormatted: '0 B',
+          exists: false,
+          itemCount: 0,
+        }
+      }
+    }
+  }
+
   const sizeBytes = await getDirSize(target.path)
   let itemCount = 0
 

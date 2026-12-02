@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { HOME, isWithin } from '@system-cleaner/core'
+import { HOME, isSystemProtectedCache, isWithin } from '@system-cleaner/core'
 
 /**
  * Folders that survive a clean even when a target or a raw path covers them.
@@ -81,6 +81,24 @@ export function preservedFor(dir: string, rules: PreserveRule[] = PRESERVE_RULES
     .filter(kept => isWithin(kept, target) || isWithin(target, kept))
 }
 
+export interface RemoveContentsReport {
+  errors: string[]
+  kept: string[]
+  /** Entries skipped because macOS protects them (Data Vaults, TCC, SIP). */
+  protectedSkipped?: string[]
+  /** Number of entries successfully removed. */
+  removedCount?: number
+}
+
+function errCode(err: unknown): string | undefined {
+  return (err as NodeJS.ErrnoException | undefined)?.code
+}
+
+function isPermErr(err: unknown): boolean {
+  const code = errCode(err)
+  return code === 'EPERM' || code === 'EACCES'
+}
+
 /**
  * Remove everything inside `dir` except the `keep` folders.
  *
@@ -92,7 +110,7 @@ export function preservedFor(dir: string, rules: PreserveRule[] = PRESERVE_RULES
 export function removeContents(
   dir: string,
   keep: string[],
-  out: { errors: string[], kept: string[] },
+  out: RemoveContentsReport,
   skip: RegExp[] = [],
 ): void {
   const base = real(dir)
@@ -103,6 +121,10 @@ export function removeContents(
     }
     const entryPath = path.join(dir, entry)
     const realEntry = path.join(base, entry)
+    if (isSystemProtectedCache(realEntry)) {
+      out.protectedSkipped?.push(entry)
+      continue
+    }
     if (keep.some(kept => isWithin(realEntry, kept))) {
       out.kept.push(realEntry)
       continue
@@ -112,15 +134,24 @@ export function removeContents(
         removeContents(entryPath, keep, out)
       }
       catch (err) {
-        out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
+        if (errCode(err) === 'ENOENT') continue
+        if (out.protectedSkipped && isPermErr(err))
+          out.protectedSkipped.push(entry)
+        else
+          out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
       }
       continue
     }
     try {
       fs.rmSync(entryPath, { recursive: true, force: true })
+      out.removedCount = (out.removedCount ?? 0) + 1
     }
     catch (err) {
-      out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
+      if (errCode(err) === 'ENOENT') continue
+      if (out.protectedSkipped && isPermErr(err))
+        out.protectedSkipped.push(entry)
+      else
+        out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
 }
@@ -134,7 +165,7 @@ const REMOVE_CONCURRENCY = 8
 export async function removeContentsAsync(
   dir: string,
   keep: string[],
-  out: { errors: string[], kept: string[] },
+  out: RemoveContentsReport,
   skip: RegExp[] = [],
 ): Promise<void> {
   const base = real(dir)
@@ -148,6 +179,10 @@ export async function removeContentsAsync(
     }
     const entryPath = path.join(dir, entry)
     const realEntry = path.join(base, entry)
+    if (isSystemProtectedCache(realEntry)) {
+      out.protectedSkipped?.push(entry)
+      continue
+    }
     if (keep.some(kept => isWithin(realEntry, kept))) {
       out.kept.push(realEntry)
       continue
@@ -157,7 +192,11 @@ export async function removeContentsAsync(
         await removeContentsAsync(entryPath, keep, out)
       }
       catch (err) {
-        out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
+        if (errCode(err) === 'ENOENT') continue
+        if (out.protectedSkipped && isPermErr(err))
+          out.protectedSkipped.push(entry)
+        else
+          out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
       }
       continue
     }
@@ -168,9 +207,14 @@ export async function removeContentsAsync(
     await Promise.all(toRemove.slice(i, i + REMOVE_CONCURRENCY).map(async ({ entry, entryPath }) => {
       try {
         await fs.promises.rm(entryPath, { recursive: true, force: true })
+        out.removedCount = (out.removedCount ?? 0) + 1
       }
       catch (err) {
-        out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
+        if (errCode(err) === 'ENOENT') return
+        if (out.protectedSkipped && isPermErr(err))
+          out.protectedSkipped.push(entry)
+        else
+          out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
       }
     }))
   }

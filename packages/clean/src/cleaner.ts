@@ -1,12 +1,56 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import process from 'node:process'
-import { formatBytes, getDirSize, isCleanable, isPathSafe, freeSpaceOf } from '@system-cleaner/core'
+import { formatBytes, freeSpaceOf, getDirSize, isCleanable, isPathSafe, isWithin } from '@system-cleaner/core'
 import type { CleanOptions, CleanResult, CleanTarget } from './types'
 import { CLEAN_TARGETS } from './categories'
 import type { PreserveRule } from './preserve'
 import { PRESERVE_RULES, preservedFor, removeContentsAsync } from './preserve'
 import { scanExistingTargets } from './scanner'
+
+const PERMISSION_DENIED_MESSAGE = 'Protected by macOS — grant Full Disk Access in System Settings › Privacy & Security to clean this folder'
+
+function errCode(err: unknown): string | undefined {
+  return (err as NodeJS.ErrnoException | undefined)?.code
+}
+
+function isPermError(err: unknown): boolean {
+  const code = errCode(err)
+  return code === 'EPERM' || code === 'EACCES'
+}
+
+/**
+ * Partition a set of targets into non-overlapping `roots` and `covered` entries
+ * whose path sits inside (or equals) one of those roots.
+ *
+ * Quick Clean lists both `~/Library/Caches` and 30+ child caches beneath it.
+ * Cleaning both concurrently causes the child targets to race with their parent
+ * and fail with `ENOENT` / `Path does not exist` for folders that were already
+ * cleaned. Deduplicating up front guarantees each tree is cleaned once.
+ */
+export function dedupeNestedPaths<T>(
+  items: T[],
+  getPath: (item: T) => string,
+): { roots: T[], covered: Array<{ item: T, coveredBy: T }> } {
+  const entries = items.map((item, idx) => ({ item, idx, resolved: path.resolve(getPath(item)) }))
+  const byShortest = entries.slice().sort((a, b) => a.resolved.length - b.resolved.length || a.idx - b.idx)
+  const roots: T[] = []
+  const covered: Array<{ item: T, coveredBy: T }> = []
+
+  for (const current of entries) {
+    const ancestor = byShortest.find(other =>
+      other.idx !== current.idx
+      && isWithin(current.resolved, other.resolved)
+      && (other.resolved !== current.resolved || other.idx < current.idx),
+    )
+    if (ancestor)
+      covered.push({ item: current.item, coveredBy: ancestor.item })
+    else
+      roots.push(current.item)
+  }
+
+  return { roots, covered }
+}
 
 /**
  * Clean a single target by removing its contents
@@ -58,27 +102,43 @@ export async function cleanTarget(target: CleanTarget, options: CleanOptions = {
   // inside its session history). A target that would remove them is cleaned
   // around them instead, whether it removes its contents or itself.
   const keep = preservedFor(target.path)
+  const protectedSkipped: string[] = []
+  let removedCount = 0
 
-  if (target.contentsOnly || keep.length > 0) {
+  let isRegularFile = false
+  try {
+    isRegularFile = (await fs.promises.lstat(target.path)).isFile()
+  }
+  catch { /* fall through */ }
+
+  if (!isRegularFile && (target.contentsOnly || keep.length > 0)) {
     // Clean contents only — keep the directory itself
     try {
       // Pre-compile skip patterns once (not per-entry)
       const skipRegexes = target.skipPatterns?.map(p => new RegExp(p)) ?? []
-      await removeContentsAsync(target.path, keep, { errors: result.errors, kept: result.skipped }, skipRegexes)
+      const out = { errors: result.errors, kept: result.skipped, protectedSkipped, removedCount: 0 }
+      await removeContentsAsync(target.path, keep, out, skipRegexes)
+      removedCount = out.removedCount
     }
     catch (err) {
-      result.errors.push(err instanceof Error ? err.message : String(err))
-      return result
+      if (errCode(err) !== 'ENOENT') {
+        result.errors.push(isPermError(err) ? PERMISSION_DENIED_MESSAGE : (err instanceof Error ? err.message : String(err)))
+        return result
+      }
     }
+    if (protectedSkipped.length > 0 && removedCount === 0 && result.skipped.length === 0 && result.errors.length === 0)
+      result.errors.push(PERMISSION_DENIED_MESSAGE)
   }
   else {
-    // Remove the entire path
+    // Remove the entire path (or single file)
     try {
       await fs.promises.rm(target.path, { recursive: true, force: true })
     }
     catch (err) {
-      result.errors.push(err instanceof Error ? err.message : String(err))
-      return result
+      if (errCode(err) !== 'ENOENT') {
+        result.errors.push(isPermError(err) ? PERMISSION_DENIED_MESSAGE : (err instanceof Error ? err.message : String(err)))
+        return result
+      }
     }
   }
 
@@ -86,9 +146,9 @@ export async function cleanTarget(target: CleanTarget, options: CleanOptions = {
   //   - Fast path: if the directory is gone or now empty (no errors/skips),
   //     avoid spawning a redundant post-clean `du` subprocess while matching
   //     the surviving empty directory's allocated blocks on ext4/APFS.
-  //   - Partial failure or kept folders: re-walk surviving size and report only
-  //     the real delta.
-  const fastAfter = (result.errors.length === 0 && result.skipped.length === 0)
+  //   - Partial failure or kept/protected folders: re-walk surviving size and
+  //     report only the real delta.
+  const fastAfter = (result.errors.length === 0 && result.skipped.length === 0 && protectedSkipped.length === 0)
     ? await emptyOrGoneSize(target.path)
     : null
   let sizeAfter = fastAfter ?? 0
@@ -129,10 +189,44 @@ export async function cleanTargets(
   const results: CleanResult[] = []
   let totalFreed = 0
 
-  for (const target of targets) {
+  if (options.dryRun) {
+    for (const target of targets) {
+      const result = await cleanTarget(target, options)
+      results.push(result)
+      totalFreed += result.freedBytes
+    }
+    return {
+      results,
+      totalFreed,
+      totalFreedFormatted: formatBytes(totalFreed),
+    }
+  }
+
+  // Avoid cleaning nested child targets that are already covered by a parent
+  // target in the same sweep (e.g. `~/Library/Caches/bun` under `~/Library/Caches`).
+  const { roots, covered } = dedupeNestedPaths(targets, t => t.path)
+
+  const rootResults = new Map<string, CleanResult>()
+  for (const target of roots) {
     const result = await cleanTarget(target, options)
+    rootResults.set(target.id, result)
     results.push(result)
     totalFreed += result.freedBytes
+  }
+
+  for (const entry of covered) {
+    const parentResult = rootResults.get(entry.coveredBy.id)
+    results.push({
+      targetId: entry.item.id,
+      targetName: entry.item.name,
+      freedBytes: 0,
+      freedFormatted: '0 B',
+      reclaimedBytes: null,
+      heldOpen: false,
+      errors: [],
+      skipped: [`Covered by ${entry.coveredBy.name}`],
+      success: parentResult ? parentResult.success : true,
+    })
   }
 
   return {
@@ -210,7 +304,7 @@ export async function emptyTrash(): Promise<CleanResult> {
 }
 
 /**
- * Clean directory contents (used by API routes)
+ * Clean a directory's contents or remove a single cleanable file (used by API routes)
  */
 export async function cleanDirectory(dirPath: string, rules: PreserveRule[] = PRESERVE_RULES): Promise<{
   freedBytes: number
@@ -220,11 +314,64 @@ export async function cleanDirectory(dirPath: string, rules: PreserveRule[] = PR
   errors: string[]
   /** Folders left in place because a preserve rule covers them. */
   kept: string[]
+  /** Entries skipped because macOS protects them (Data Vaults, TCC, SIP). */
+  protectedSkipped: number
+  /** True when the target itself could not be accessed due to macOS permissions. */
+  permissionDenied: boolean
 }> {
   const resolvedPath = path.resolve(dirPath)
   const check = isCleanable(resolvedPath)
   if (!check.safe) {
-    return { freedBytes: 0, measured: true, reclaimedBytes: null, heldOpen: false, errors: [check.reason || 'Path is not safe'], kept: [] }
+    return { freedBytes: 0, measured: true, reclaimedBytes: null, heldOpen: false, errors: [check.reason || 'Path is not safe'], kept: [], protectedSkipped: 0, permissionDenied: false }
+  }
+
+  let stat: fs.Stats
+  try {
+    stat = await fs.promises.lstat(resolvedPath)
+  }
+  catch (err) {
+    const permissionDenied = isPermError(err)
+    return {
+      freedBytes: 0,
+      measured: true,
+      reclaimedBytes: null,
+      heldOpen: false,
+      errors: [permissionDenied ? PERMISSION_DENIED_MESSAGE : 'Path does not exist'],
+      kept: [],
+      protectedSkipped: 0,
+      permissionDenied,
+    }
+  }
+
+  // Single-file targets (e.g. ~/.zcompdump, ~/.lesshst, ~/.wget-hsts): unlink
+  // the file directly rather than passing it to `readdir` (which threw ENOTDIR).
+  if (stat.isFile()) {
+    const sizeBefore = stat.size
+    const freeBefore = freeSpaceOf(path.dirname(resolvedPath))
+    const errors: string[] = []
+    let permissionDenied = false
+    try {
+      await fs.promises.rm(resolvedPath, { force: true })
+    }
+    catch (err) {
+      if (errCode(err) !== 'ENOENT') {
+        permissionDenied = isPermError(err)
+        errors.push(permissionDenied ? PERMISSION_DENIED_MESSAGE : (err instanceof Error ? err.message : String(err)))
+      }
+    }
+    const removed = errors.length === 0 ? sizeBefore : 0
+    const freeAfter = freeSpaceOf(path.dirname(resolvedPath))
+    const reclaimed = freeBefore !== null && freeAfter !== null ? freeAfter - freeBefore : null
+    return {
+      freedBytes: removed,
+      measured: true,
+      reclaimedBytes: reclaimed,
+      heldOpen: isHeldOpen(removed, reclaimed),
+      errors,
+      kept: [],
+      protectedSkipped: 0,
+      permissionDenied,
+    }
   }
 
   // Bounded: `getDirSize` shells out to `du`, whose own timeout cannot kill a
@@ -244,16 +391,34 @@ export async function cleanDirectory(dirPath: string, rules: PreserveRule[] = PR
   // This is the path the Quick Clean screen takes, with a raw path and no
   // target, so the preserve rules have to be applied here as well.
   const kept: string[] = []
+  const protectedSkipped: string[] = []
+  let removedCount = 0
+  let permissionDenied = false
   try {
-    await removeContentsAsync(resolvedPath, preservedFor(resolvedPath, rules), { errors, kept })
+    const out = { errors, kept, protectedSkipped, removedCount: 0 }
+    await removeContentsAsync(resolvedPath, preservedFor(resolvedPath, rules), out)
+    removedCount = out.removedCount
   }
   catch (err) {
-    errors.push(err instanceof Error ? err.message : String(err))
+    if (errCode(err) !== 'ENOENT') {
+      permissionDenied = isPermError(err)
+      errors.push(permissionDenied ? PERMISSION_DENIED_MESSAGE : (err instanceof Error ? err.message : String(err)))
+    }
+  }
+
+  // If every single entry inside the directory was blocked by macOS permissions
+  // and nothing could be cleaned, report the permission block clearly rather
+  // than pretending the clean succeeded. When a broad folder like
+  // `~/Library/Caches` cleans 80+ app caches and skips 10 macOS Data Vaults,
+  // those protected items are reported via `protectedSkipped`, not as failures.
+  if (protectedSkipped.length > 0 && removedCount === 0 && kept.length === 0 && errors.length === 0) {
+    permissionDenied = true
+    errors.push(PERMISSION_DENIED_MESSAGE)
   }
 
   // Fast path: skip the second `du` walk when the clean succeeded cleanly and
   // the directory is now empty or gone, matching ext4/APFS empty-dir blocks.
-  const fastAfter = (errors.length === 0 && kept.length === 0)
+  const fastAfter = (errors.length === 0 && kept.length === 0 && protectedSkipped.length === 0)
     ? await emptyOrGoneSize(resolvedPath)
     : null
   const sizeAfter = fastAfter ?? (await sizeWithin(resolvedPath) ?? 0)
@@ -280,6 +445,8 @@ export async function cleanDirectory(dirPath: string, rules: PreserveRule[] = PR
     heldOpen: isHeldOpen(removed, reclaimed),
     errors,
     kept,
+    protectedSkipped: protectedSkipped.length,
+    permissionDenied,
   }
 }
 
