@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { parsePlist, parsePlistToObject, readAppInfoPlist } from '../src/plist'
+import { parsePlist, parsePlistToObject, parsePlistToObjectAsync, readAppInfoPlist, readAppInfoPlistAsync } from '../src/plist'
 import { makeTmpDir } from './_tmp'
 
 let TMP: string
@@ -167,5 +167,33 @@ describe('readAppInfoPlist', () => {
   it('returns an empty object for a non-existent bundle', () => {
     const o = readAppInfoPlist(path.join(TMP, 'NotARealApp.app'))
     expect(Object.keys(o)).toHaveLength(0)
+  })
+})
+
+describe('parsePlistToObjectAsync / readAppInfoPlistAsync', () => {
+  it('decodes XML plists asynchronously', async () => {
+    const o = await parsePlistToObjectAsync(path.join(TMP, 'xml.plist'))
+    expect(o.Label).toBe('com.example.thing')
+    expect(o.RunAtLoad).toBe(true)
+    expect(o.KeepAlive).toBe(false)
+    expect(o.ProgramArguments).toEqual(['/usr/local/bin/thing', '--flag'])
+  })
+
+  it('reads a binary plist asynchronously via plutil', async () => {
+    const binPath = path.join(TMP, 'binary.plist')
+    if (!fs.existsSync(binPath))
+      return
+    const o = await parsePlistToObjectAsync(binPath)
+    expect(o.Label).toBe('com.example.thing')
+    expect(o.RunAtLoad).toBe(true)
+  })
+
+  it('reads Info.plist asynchronously and returns {} for missing bundles', async () => {
+    const found = await readAppInfoPlistAsync(path.join(TMP, 'Example.app'))
+    expect(found.CFBundleIdentifier).toBe('com.example.app')
+    expect(found.CFBundleName).toBe('Example App')
+
+    const missing = await readAppInfoPlistAsync(path.join(TMP, 'NotARealApp.app'))
+    expect(Object.keys(missing)).toHaveLength(0)
   })
 })

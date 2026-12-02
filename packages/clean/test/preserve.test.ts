@@ -6,7 +6,7 @@ import { HOME } from '@system-cleaner/core'
 import { CLEAN_TARGETS } from '../src/categories'
 import { cleanAll, cleanDirectory } from '../src/cleaner'
 import type { PreserveRule } from '../src/preserve'
-import { PRESERVE_RULES, preservedFor, removeContents } from '../src/preserve'
+import { PRESERVE_RULES, preservedFor, removeContents, removeContentsAsync } from '../src/preserve'
 
 // A Quick Clean of "Claude Code Session History" on 2026-11-23 removed every
 // project's memory/ folder along with the transcripts. These tests rebuild that
@@ -113,6 +113,28 @@ describe('preservedFor', () => {
     removeContents(PROJECTS, preservedFor(PROJECTS, RULES), out, [/^-Users-b-/])
     expect(exists('-Users-b-lib/2222.jsonl')).toBe(true)
     expect(exists('-Users-a-app/1111.jsonl')).toBe(false)
+  })
+
+  it('removeContentsAsync preserves kept folders and applies skip patterns asynchronously', async () => {
+    const out = { errors: [] as string[], kept: [] as string[] }
+    await removeContentsAsync(PROJECTS, preservedFor(PROJECTS, RULES), out, [/^-Users-b-/])
+    expect(out.errors).toEqual([])
+    expect(exists('-Users-b-lib/2222.jsonl')).toBe(true)
+    expect(exists('-Users-a-app/1111.jsonl')).toBe(false)
+    expect(exists('-Users-a-app/memory/note.md')).toBe(true)
+    expect(exists('-Users-c-empty/memory/MEMORY.md')).toBe(true)
+    expect(out.kept.length).toBe(3)
+    expect(out.kept).toContain('-Users-b-lib')
+  })
+
+  it('cleanDirectory handles an already-empty directory without errors', async () => {
+    const first = await cleanDirectory(PROJECTS, [])
+    expect(first.errors).toEqual([])
+    expect(fs.readdirSync(PROJECTS)).toEqual([])
+
+    const second = await cleanDirectory(PROJECTS, [])
+    expect(second.errors).toEqual([])
+    expect(second.freedBytes).toBe(0)
   })
 })
 

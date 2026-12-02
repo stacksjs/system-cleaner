@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import process from 'node:process'
 import { capabilities, PLATFORM } from '@system-cleaner/core'
 import { BROWSER_PROBE_FAILED, blockedByRunningBrowser, detectBrowserProfiles, runningBrowsers } from '../packages/clean/src/browser'
-import { scanPrivacyItems, systemPrivacyDefinitions } from '../packages/clean/src/privacy'
+import { scanPrivacyItems, scanPrivacyItemsAsync, systemPrivacyDefinitions } from '../packages/clean/src/privacy'
 
 /**
  * Privacy on Windows.
@@ -183,6 +183,19 @@ describe('system privacy items follow the platform', () => {
       // UI keys its selections off.
       expect(item.id.startsWith(expected), `${item.id} should start with ${expected}`).toBe(true)
       expect(item.browser).toBe(PLATFORM === 'windows' ? 'Windows' : 'macOS')
+    }
+  })
+
+  it('scanPrivacyItemsAsync produces matching item IDs and platform prefixes', async () => {
+    const syncIds = scanPrivacyItems().map(i => i.id).sort()
+    const asyncItems = await scanPrivacyItemsAsync()
+    const asyncIds = asyncItems.map(i => i.id).sort()
+    expect(asyncIds).toEqual(syncIds)
+
+    const expected = PLATFORM === 'windows' ? 'windows::' : 'macos::'
+    for (const item of asyncItems.filter(i => i.kind === 'system')) {
+      expect(item.id.startsWith(expected), `${item.id} should start with ${expected}`).toBe(true)
+      expect(item.sizeBytes).toBeGreaterThanOrEqual(0)
     }
   })
 })
