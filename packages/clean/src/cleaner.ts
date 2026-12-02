@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import process from 'node:process'
 import { formatBytes, getDirSize, isCleanable, isPathSafe, freeSpaceOf } from '@system-cleaner/core'
 import type { CleanOptions, CleanResult, CleanTarget } from './types'
 import { CLEAN_TARGETS } from './categories'
@@ -83,11 +84,15 @@ export async function cleanTarget(target: CleanTarget, options: CleanOptions = {
 
   // Honest freed-bytes accounting:
   //   - Fast path: if the directory is gone or now empty (no errors/skips),
-  //     avoid spawning a redundant post-clean `du` subprocess.
+  //     avoid spawning a redundant post-clean `du` subprocess while matching
+  //     the surviving empty directory's allocated blocks on ext4/APFS.
   //   - Partial failure or kept folders: re-walk surviving size and report only
   //     the real delta.
-  let sizeAfter = 0
-  if (result.errors.length > 0 || result.skipped.length > 0 || !(await isEmptyOrGone(target.path))) {
+  const fastAfter = (result.errors.length === 0 && result.skipped.length === 0)
+    ? await emptyOrGoneSize(target.path)
+    : null
+  let sizeAfter = fastAfter ?? 0
+  if (fastAfter === null) {
     try {
       sizeAfter = await getDirSize(target.path)
     }
@@ -247,10 +252,11 @@ export async function cleanDirectory(dirPath: string, rules: PreserveRule[] = PR
   }
 
   // Fast path: skip the second `du` walk when the clean succeeded cleanly and
-  // the directory is now empty or gone.
-  const sizeAfter = (errors.length === 0 && kept.length === 0 && await isEmptyOrGone(resolvedPath))
-    ? 0
-    : (await sizeWithin(resolvedPath) ?? 0)
+  // the directory is now empty or gone, matching ext4/APFS empty-dir blocks.
+  const fastAfter = (errors.length === 0 && kept.length === 0)
+    ? await emptyOrGoneSize(resolvedPath)
+    : null
+  const sizeAfter = fastAfter ?? (await sizeWithin(resolvedPath) ?? 0)
   const removed = measured ? Math.max(0, (sizeBefore ?? 0) - sizeAfter) : 0
 
   const freeAfter = freeSpaceOf(resolvedPath)
@@ -311,13 +317,16 @@ function isHeldOpen(removed: number, reclaimed: number | null): boolean {
 /** How long a directory gets to report its size before the clean proceeds anyway. */
 const SIZE_TIMEOUT_MS = 10_000
 
-async function isEmptyOrGone(dirPath: string): Promise<boolean> {
+async function emptyOrGoneSize(dirPath: string): Promise<number | null> {
   try {
     const entries = await fs.promises.readdir(dirPath)
-    return entries.length === 0
+    if (entries.length > 0) return null
+    if (process.platform === 'win32') return 0
+    const st = await fs.promises.lstat(dirPath)
+    return typeof st.blocks === 'number' && st.blocks >= 0 ? st.blocks * 512 : 0
   }
   catch (err) {
-    return (err as NodeJS.ErrnoException)?.code === 'ENOENT'
+    return (err as NodeJS.ErrnoException)?.code === 'ENOENT' ? 0 : null
   }
 }
 
