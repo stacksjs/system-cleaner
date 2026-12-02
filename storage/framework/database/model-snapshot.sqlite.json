@@ -98,6 +98,15 @@
             "defaultValue": true
           },
           {
+            "name": "share_bug_reports",
+            "type": "boolean",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": true,
+            "defaultValue": false
+          },
+          {
             "name": "created_at",
             "type": "datetime",
             "isPrimaryKey": false,
@@ -440,7 +449,7 @@
       }
     ]
   },
-  "hash": "a4051b6d2be71eb2778dc01a1e187882dd03bfd303561a0454de4f5eaf701875",
+  "hash": "a19c81253e9ad9226bb4757e9576eada5eb66157eeb4d627e3c80cbe7d9712ea",
   "dialect": "sqlite",
-  "updatedAt": "2026-11-27T16:25:04.393Z"
+  "updatedAt": "2026-12-02T22:55:59.647Z"
 }

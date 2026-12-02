@@ -21,7 +21,32 @@ import * as path from 'node:path'
 import process from 'node:process'
 import { EDITION, PLATFORM } from '@system-cleaner/core'
 import pkg from '../../../package.json'
-import { bugReportsEnabled, setBugReportsEnabled } from '../Cleanup/history'
+
+type PreferenceHooks = {
+  isEnabled: () => Promise<boolean>
+  setEnabled: (on: boolean) => Promise<boolean>
+}
+
+let customHooks: PreferenceHooks | null = null
+
+/** Override DB-backed preference hooks in unit tests without initializing the DB singleton. */
+export function setBugHQPreferenceHooksForTests(hooks: PreferenceHooks | null): void {
+  customHooks = hooks
+}
+
+async function readBugReportsEnabled(): Promise<boolean> {
+  if (customHooks)
+    return customHooks.isEnabled()
+  const { bugReportsEnabled } = await import('../Cleanup/history')
+  return bugReportsEnabled()
+}
+
+async function writeBugReportsEnabled(on: boolean): Promise<boolean> {
+  if (customHooks)
+    return customHooks.setEnabled(on)
+  const { setBugReportsEnabled } = await import('../Cleanup/history')
+  return setBugReportsEnabled(on)
+}
 
 const DEFAULT_HOST = 'https://bughq.org'
 const MAX_OUTBOX = 25
@@ -220,7 +245,7 @@ async function postBugHQ(
 
 export async function bugHQStatus(): Promise<BugHQStatus> {
   const { host, configured } = bughqConfig()
-  const enabled = await bugReportsEnabled()
+  const enabled = await readBugReportsEnabled()
   return {
     configured,
     enabled,
@@ -233,7 +258,7 @@ export async function bugHQStatus(): Promise<BugHQStatus> {
 /** Flush offline queued events via BugHQ's batch endpoint. */
 export async function flushBugHQOutbox(fetchFn: typeof fetch = fetch): Promise<{ flushed: number, remaining: number }> {
   const { configured } = bughqConfig()
-  if (!configured || !await bugReportsEnabled())
+  if (!configured || !await readBugReportsEnabled())
     return { flushed: 0, remaining: readOutbox().length }
 
   const queue = readOutbox()
@@ -261,7 +286,7 @@ export async function startBugHQSession(fetchFn: typeof fetch = fetch): Promise<
   if (sessionStarted)
     return true
   const { configured } = bughqConfig()
-  if (!configured || !await bugReportsEnabled())
+  if (!configured || !await readBugReportsEnabled())
     return false
 
   sessionStarted = true
@@ -283,7 +308,7 @@ export async function captureBugHQError(
   fetchFn: typeof fetch = fetch,
 ): Promise<BugHQSendResult> {
   const { configured } = bughqConfig()
-  if (!await bugReportsEnabled())
+  if (!await readBugReportsEnabled())
     return { success: false, configured, skipped: true }
   if (!configured)
     return { success: false, configured: false, error: 'BugHQ is not configured in this build.' }
@@ -340,9 +365,9 @@ export async function submitBugHQReport(
   const { configured } = bughqConfig()
 
   if (consent === 'always')
-    await setBugReportsEnabled(true)
+    await writeBugReportsEnabled(true)
 
-  const allowed = consent === 'once' || consent === 'always' || await bugReportsEnabled()
+  const allowed = consent === 'once' || consent === 'always' || await readBugReportsEnabled()
   if (!allowed)
     return { success: false, configured, skipped: true }
 
