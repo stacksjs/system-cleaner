@@ -9,15 +9,25 @@ const extensionsCache = new TtlCache<ReturnType<typeof getAllExtensions>>(60_000
 const extensionSizesCache = new TtlCache<Record<string, number>>(5 * 60_000)
 const diskInfoCache = new TtlCache<Record<string, unknown>>(30_000)
 let diskInfoInFlight: Promise<Record<string, unknown>> | null = null
-const cleanupTargetsCache = new TtlCache<Array<{
-  id: string
-  name: string
-  path: string
-  icon: string
-  desc: string
-  category: string
-  risk: 'safe' | 'caution'
-}>>(5 * 60_000)
+interface CleanupTargetsEntry {
+  targets: Array<{
+    id: string
+    name: string
+    path: string
+    icon: string
+    desc: string
+    category: string
+    risk: 'safe' | 'caution'
+  }>
+  protectedTargets: Array<{
+    id: string
+    name: string
+    path: string
+    category: string
+  }>
+}
+
+const cleanupTargetsCache = new TtlCache<CleanupTargetsEntry>(5 * 60_000)
 
 async function safeExecAsync(cmd: string, fallback = ''): Promise<string> {
   const res = await exec(cmd, { timeout: 5000 })
@@ -169,25 +179,73 @@ export async function getSystemDiskInfoCached() {
   return await diskInfoInFlight
 }
 
-export function getCleanupTargetsCached() {
-  const hit = cleanupTargetsCache.get('targets')
-  if (hit) return { targets: hit, cached: true }
+export function invalidateCleanupTargetsCache(): void {
+  cleanupTargetsCache.clear()
+}
 
-  const targets = CLEAN_TARGETS
-    .filter(t => !t.requiresSudo)
-    // A gated cache has a size and looks cleanable, but `isCleanable` refuses
-    // it, so listing it means a Clean button that can only ever fail.
-    .filter(t => !isPermissionGated(t.path))
-    .filter((t) => {
+export function getCleanupTargetsCached(refresh = false) {
+  if (!refresh) {
+    const hit = cleanupTargetsCache.get('targets')
+    if (hit) {
+      return {
+        targets: hit.targets,
+        protectedTargets: hit.protectedTargets,
+        protectedCount: hit.protectedTargets.length,
+        cached: true,
+      }
+    }
+  }
+
+  const targets: CleanupTargetsEntry['targets'] = []
+  const protectedTargets: CleanupTargetsEntry['protectedTargets'] = []
+
+  for (const t of CLEAN_TARGETS) {
+    if (t.requiresSudo || isPermissionGated(t.path))
+      continue
+
+    let st: fs.Stats
+    try {
+      st = fs.statSync(t.path)
+    }
+    catch {
+      continue
+    }
+
+    if (!st.isDirectory() && t.contentsOnly)
+      continue
+
+    // On macOS, stat() succeeds on TCC-protected folders (Safari, Mail, Trash,
+    // Chrome, Discord, sharedfilelist) even when opendir()/readdir() fails with
+    // EPERM. Probe with opendir() up front so Quick Clean never lists targets
+    // that are guaranteed to fail — and surfaces a Full Disk Access notice
+    // instead.
+    if (st.isDirectory()) {
       try {
-        const st = fs.statSync(t.path)
-        return st.isDirectory() || !t.contentsOnly
+        const dh = fs.opendirSync(t.path)
+        dh.closeSync()
       }
-      catch {
-        return false
+      catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code
+        if (code === 'EPERM' || code === 'EACCES') {
+          protectedTargets.push({ id: t.id, name: t.name, path: t.path, category: t.category })
+        }
+        continue
       }
-    })
-    .map(t => ({
+    }
+    else {
+      try {
+        fs.accessSync(path.dirname(t.path), fs.constants.W_OK)
+      }
+      catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code
+        if (code === 'EPERM' || code === 'EACCES') {
+          protectedTargets.push({ id: t.id, name: t.name, path: t.path, category: t.category })
+        }
+        continue
+      }
+    }
+
+    targets.push({
       id: t.id,
       name: t.name,
       path: t.path,
@@ -195,10 +253,11 @@ export function getCleanupTargetsCached() {
       desc: t.description,
       category: t.category,
       risk: t.risk,
-    }))
+    })
+  }
 
-  cleanupTargetsCache.set('targets', targets)
-  return { targets, cached: false }
+  cleanupTargetsCache.set('targets', { targets, protectedTargets })
+  return { targets, protectedTargets, protectedCount: protectedTargets.length, cached: false }
 }
 
 /**

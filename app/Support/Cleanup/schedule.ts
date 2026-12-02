@@ -1,4 +1,5 @@
 import type { ScheduleRunner, ScheduleSpec } from '@system-cleaner/clean'
+import * as fs from 'node:fs'
 import * as path from 'node:path'
 import process from 'node:process'
 import { classifyByGit, formatBytes, isPermissionGated, refusesDeletion } from '@system-cleaner/core'
@@ -7,6 +8,7 @@ import {
   cleanDirectory,
   cleanDsStoreFiles,
   cleanPrivacyItems,
+  dedupeNestedPaths,
   describeSchedule,
   emptyTrash,
   installSchedule,
@@ -227,15 +229,18 @@ export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
   let freedBytes = 0
   let cleaned = 0
 
-  const selectedTargets = config.targetIds
+  const rawSelectedTargets = config.targetIds
     .map(id => CLEAN_TARGETS.find(entry => entry.id === id))
     .filter((target): target is NonNullable<typeof target> => Boolean(target && !target.requiresSudo && !isPermissionGated(target.path)))
+  const { roots: selectedTargets } = dedupeNestedPaths(rawSelectedTargets, target => target.path)
   const gitVerdicts = selectedTargets.length > 0
     ? await classifyByGit(selectedTargets.map(target => path.resolve(target.path)))
     : new Map<string, string>()
 
   for (const target of selectedTargets) {
     const resolved = path.resolve(target.path)
+    if (!fs.existsSync(resolved))
+      continue
     if (overlapsProtectedPath(resolved, protectedPaths))
       continue
     if (refusesDeletion((gitVerdicts.get(resolved) ?? 'unknown') as Parameters<typeof refusesDeletion>[0]))

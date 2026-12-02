@@ -37,6 +37,7 @@ import {
   getExtensionSizesCached,
   invalidateExtensionsCache,
   invalidateStartupCache,
+  invalidateCleanupTargetsCache,
   invalidateDiskInfoCache,
 } from './data-service';
 import type { ScanSession } from '../app/Workers/scan-jobs';
@@ -54,6 +55,7 @@ import {
   cleanDsStoreFiles,
   cleanIncompleteDownloads,
   cleanPrivacyItems,
+  dedupeNestedPaths,
   emptyTrash,
   findDsStoreFiles,
   findIncompleteDownloads,
@@ -275,6 +277,7 @@ function invalidateSizeCaches(): void {
   // every caller here has just deleted something. Leaving it cached is how
   // Quick Clean reported "freed 20 GB" over a Disk Free card still showing
   // the figure from before the clean.
+  invalidateCleanupTargetsCache();
   invalidateDiskInfoCache();
   invalidateSystemStatusDiskCache();
 }
@@ -700,6 +703,8 @@ export default async function (router: Router) {
       // the app lying unless it says so.
       reclaimedBytes: result.reclaimedBytes,
       heldOpen: result.heldOpen,
+      protectedSkipped: result.protectedSkipped || undefined,
+      permissionDenied: result.permissionDenied || undefined,
       errors: result.errors.length ? result.errors : undefined,
     });
   });
@@ -1642,9 +1647,18 @@ export default async function (router: Router) {
     return Response.json({ success: true, ...profile, cached: false });
   });
 
-  await router.post('/cleanup-targets', async () => {
-    const { targets, cached } = getCleanupTargetsCached();
-    return Response.json({ success: true, targets, cached });
+  await router.post('/cleanup-targets', async (req: Request) => {
+    let refresh = false;
+    try {
+      const text = await req.text();
+      if (text.trim()) {
+        const parsed = JSON.parse(text) as { refresh?: unknown };
+        refresh = parsed?.refresh === true;
+      }
+    }
+    catch { /* empty or non-JSON body defaults to cached lookup */ }
+    const { targets, protectedTargets, protectedCount, cached } = getCleanupTargetsCached(refresh);
+    return Response.json({ success: true, targets, protectedTargets, protectedCount, cached });
   });
 
   /**
@@ -1670,9 +1684,10 @@ export default async function (router: Router) {
     // as it was, so it is neither joined nor kept by anyone asking afterwards.
     const generation = sizeCacheGeneration;
     const total = await coalesce(`safe-to-clean:${generation}`, async () => {
-      const targets = safeCleanTargets()
+      const rawTargets = safeCleanTargets()
         .map(t => path.resolve(t.path))
         .filter(p => isWithinHome(p));
+      const { roots: targets } = dedupeNestedPaths(rawTargets, p => p);
 
       // `getDirSizes`, not a `Promise.all` over `getDirSize`. Each measure is a
       // `du` with a 15-second timeout that returns 0 (not an error) when it
@@ -1702,11 +1717,13 @@ export default async function (router: Router) {
    * the set is derived here, so the endpoint cannot be pointed somewhere else.
    */
   await router.post('/clean-safe', async () => {
-    const targets = safeCleanTargets();
+    const allTargets = safeCleanTargets();
+    const { roots: targets, covered } = dedupeNestedPaths(allTargets, t => t.path);
     const protectedPaths = await protectedPathSet();
 
     let freedBytes = 0;
     const cleaned: string[] = [];
+    const cleanedIds = new Set<string>();
     const skipped: string[] = [];
 
     for (const target of targets) {
@@ -1732,12 +1749,22 @@ export default async function (router: Router) {
         // every unrelated write the machine made in between, and it is null
         // whenever the volume could not be read. `freedBytes` is what was
         // deleted, which is the honest thing to report for a batch.
-        if (result.errors.length === 0) cleaned.push(target.name);
-        else skipped.push(target.name);
+        if (result.errors.length === 0) {
+          cleaned.push(target.name);
+          cleanedIds.add(target.id);
+        }
+        else {
+          skipped.push(target.name);
+        }
       }
       catch {
         skipped.push(target.name);
       }
+    }
+
+    for (const entry of covered) {
+      if (cleanedIds.has(entry.coveredBy.id))
+        cleaned.push(entry.item.name);
     }
 
     invalidateSizeCaches();
