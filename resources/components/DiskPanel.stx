@@ -75,6 +75,12 @@
     }
     this.visibleSuggestions = 40;
     this.selectedSuggestions = [];
+    if (window.__diskSearchTimer) { clearTimeout(window.__diskSearchTimer); window.__diskSearchTimer = null; }
+    if (key === 'suggestionSearch') {
+      const self = this;
+      window.__diskSearchTimer = setTimeout(function() { window.__diskSearchTimer = null; self.applySuggestionFilters(); }, 120);
+      return;
+    }
     this.applySuggestionFilters();
   },
   toggleSuggestion(path) {

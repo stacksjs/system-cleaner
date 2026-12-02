@@ -64,6 +64,8 @@
 
   markCleaning(p) { this.cleaning = Object.assign({}, this.cleaning, { [p]: true }); },
   clearCleaning(p) { var next = Object.assign({}, this.cleaning); delete next[p]; this.cleaning = next; },
+  markCleaningMany(paths) { var next = Object.assign({}, this.cleaning); (paths || []).forEach(function(p) { next[p] = true; }); this.cleaning = next; },
+  clearCleaningMany(paths) { var next = Object.assign({}, this.cleaning); (paths || []).forEach(function(p) { delete next[p]; }); this.cleaning = next; },
 
   typeLabel(t) {
     if (t === 'app-support') return 'Support data';
@@ -275,7 +277,8 @@ async function doCleanSelected() {
   }
   if (!ok) return;
 
-  paths.forEach(function(p) { _exec('markCleaning(' + JSON.stringify(p) + ')'); });
+  window.__orphansBatchPaths = paths;
+  _exec('markCleaningMany(window.__orphansBatchPaths)');
 
   trackRemoval({
     title: 'Moving app leftovers to the Trash…',
@@ -283,11 +286,13 @@ async function doCleanSelected() {
     target: 'App Leftovers',
     trash: true,
   }, () => _api('/api/clean-orphans', { paths: paths, mode: 'trash' })).then(function() {
-    paths.forEach(function(p) { _exec('clearCleaning(' + JSON.stringify(p) + ')'); });
+    window.__orphansBatchPaths = paths;
+    _exec('clearCleaningMany(window.__orphansBatchPaths)');
     _exec('selected = []');
     scanOrphans();
   }).catch(function() {
-    paths.forEach(function(p) { _exec('clearCleaning(' + JSON.stringify(p) + ')'); });
+    window.__orphansBatchPaths = paths;
+    _exec('clearCleaningMany(window.__orphansBatchPaths)');
   });
 }
 
