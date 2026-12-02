@@ -143,10 +143,10 @@
               <td x-text='a.project'></td>
               <td x-text='a.sizeFormatted'></td>
               <td>
-                <button class='btn btn-sm btn-icon' :aria-busy='!!cleaning[a.path]' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'"
+                <button class='btn btn-icon btn-sm' :aria-busy='!!cleaning[a.path]' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'"
                   :title="a.risk === 'blocked' ? 'Git tracks files in here, so this is not build output' : ''"
                   onclick="doCleanOne(this.closest('tr').getAttribute('data-path'), this.closest('tr').getAttribute('data-label'), this.closest('tr').getAttribute('data-risk'))">
-                  <span class='i-f7-arrow-2-circlepath busy-spin' x-cloak x-show='cleaning[a.path]' aria-hidden='true'></span>
+                  <span class='busy-spin i-f7-arrow-2-circlepath' x-cloak x-show='cleaning[a.path]' aria-hidden='true'></span>
                   <span x-text="cleaning[a.path] ? 'Cleaning…' : 'Clean'">Clean</span>
                 </button>
               </td>

@@ -40,7 +40,7 @@
       <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>)</span>
       <span x-cloak x-show='cleaningBatch'>Cleaning&hellip;</span>
     </button>
-    <button class='btn btn-warning btn-icon' data-sandbox-limit='trash' data-sandbox-note='none' onclick='doEmptyTrash()' :aria-busy='emptyingTrash' :disabled='emptyingTrash'>
+    <button class='btn btn-icon btn-warning' data-sandbox-limit='trash' data-sandbox-note='none' onclick='doEmptyTrash()' :aria-busy='emptyingTrash' :disabled='emptyingTrash'>
       <span :class="emptyingTrash ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
       <span x-text="emptyingTrash ? 'Emptying Trash…' : 'Empty Trash'">Empty Trash</span>
     </button>
@@ -89,11 +89,11 @@
               <!-- Neutral, deliberately. Thirty-nine red buttons in a column
                    stop reading as danger by about the twentieth; the colour is
                    spent on the toolbar actions that genuinely warrant it. -->
-              <button class='btn btn-sm btn-icon'
+              <button class='btn btn-icon btn-sm'
                 :aria-busy="!!cleaning[cat.id]"
                 :disabled="cleaningBatch || cleaning[cat.id]"
                 onclick="doCleanDir(this.closest('tr').getAttribute('data-clean-path'), this.closest('tr').querySelector('.item-name').textContent, this.closest('tr').getAttribute('data-clean-id'), this.closest('tr').getAttribute('data-clean-risk'))">
-                <span class='i-f7-arrow-2-circlepath busy-spin' x-cloak x-show="cleaning[cat.id]" aria-hidden='true'></span>
+                <span class='busy-spin i-f7-arrow-2-circlepath' x-cloak x-show="cleaning[cat.id]" aria-hidden='true'></span>
                 <span x-text="cleaning[cat.id] ? 'Cleaning…' : 'Clean'">Clean</span>
               </button>
             </td>
