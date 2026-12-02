@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { HOME, appleScriptEscape, pathExists, safeReadDir, safeStat, parsePlist, execFile, isWindows, shellEscape } from '@system-cleaner/core'
-import { readBundleInfo } from './bundle'
+import { HOME, appleScriptEscape, pathExists, safeReadDir, parsePlist, execFile, isWindows, shellEscape } from '@system-cleaner/core'
+import { readBundleInfoAsync } from './bundle'
 import { discoverWindowsPrograms, toAppInfo } from './apps-windows'
 import { discoverWindowsStartup, toggleWindowsStartupItem } from './startup-windows'
 import type { AppInfo, StartupItem } from './types'
@@ -30,7 +30,7 @@ export async function discoverApps(includeSystemApps = false): Promise<AppInfo[]
     return programs.map(toAppInfo)
   }
 
-  const apps: AppInfo[] = []
+  const candidatePaths: string[] = []
   const seen = new Set<string>()
 
   for (const searchDir of APP_SEARCH_DIRS) {
@@ -45,14 +45,20 @@ export async function discoverApps(includeSystemApps = false): Promise<AppInfo[]
       if (seen.has(appPath))
         continue
       seen.add(appPath)
+      candidatePaths.push(appPath)
+    }
+  }
 
-      const info = await getAppInfo(appPath)
+  const apps: AppInfo[] = []
+  const BATCH = 16
+  for (let i = 0; i < candidatePaths.length; i += BATCH) {
+    const batch = candidatePaths.slice(i, i + BATCH)
+    const infos = await Promise.all(batch.map(appPath => getAppInfo(appPath)))
+    for (const info of infos) {
       if (!info)
         continue
-
       if (!includeSystemApps && info.isSystemApp)
         continue
-
       apps.push(info)
     }
   }
@@ -64,11 +70,19 @@ export async function discoverApps(includeSystemApps = false): Promise<AppInfo[]
  * Get detailed info about a specific app
  */
 export async function getAppInfo(appPath: string): Promise<AppInfo | null> {
-  const stat = safeStat(appPath)
-  if (!appPath.toLowerCase().endsWith('.app') || !stat?.isDirectory())
+  if (!appPath.toLowerCase().endsWith('.app'))
+    return null
+  let stat: fs.Stats
+  try {
+    stat = await fs.promises.stat(appPath)
+  }
+  catch {
+    return null
+  }
+  if (!stat.isDirectory())
     return null
 
-  const bundle = readBundleInfo(appPath)
+  const bundle = await readBundleInfoAsync(appPath)
   const name = bundle.name || path.basename(appPath, '.app')
   const bundleId = bundle.bundleId || ''
   const isSystem = SYSTEM_APP_PATTERNS.some(p => p.test(bundleId))

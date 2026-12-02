@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { exec, HOME, isMacOS, readAppInfoPlist, shellEscape } from '@system-cleaner/core'
+import { exec, HOME, isMacOS, readAppInfoPlistAsync, shellEscape } from '@system-cleaner/core'
 
 /**
  * What every app on this Mac has been allowed to reach.
@@ -265,9 +265,9 @@ interface AppIndex {
   trustworthy: boolean
 }
 
-function indexApp(index: Map<string, { name: string, appPath: string }>, appPath: string): void {
+async function indexApp(index: Map<string, { name: string, appPath: string }>, appPath: string): Promise<void> {
   try {
-    const info = readAppInfoPlist(appPath)
+    const info = await readAppInfoPlistAsync(appPath)
     const bundleId = info.CFBundleIdentifier
     if (typeof bundleId === 'string' && bundleId && !index.has(bundleId.toLowerCase())) {
       index.set(bundleId.toLowerCase(), {
@@ -289,28 +289,37 @@ function indexApp(index: Map<string, { name: string, appPath: string }>, appPath
  */
 async function buildAppIndex(): Promise<AppIndex> {
   const byBundleId = new Map<string, { name: string, appPath: string }>()
+  const uniquePaths = new Set<string>()
 
   const spotlight = await exec(
     'mdfind "kMDItemContentType == \'com.apple.application-bundle\'" 2>/dev/null',
     { timeout: 20_000 },
   )
   if (spotlight.ok) {
-    for (const appPath of spotlight.stdout.split('\n').filter(Boolean))
-      indexApp(byBundleId, appPath)
+    for (const appPath of spotlight.stdout.split('\n')) {
+      if (appPath)
+        uniquePaths.add(appPath)
+    }
   }
 
   for (const dir of APP_SEARCH_DIRS) {
     let entries: string[]
     try {
-      entries = fs.readdirSync(dir)
+      entries = await fs.promises.readdir(dir)
     }
     catch {
       continue
     }
     for (const entry of entries) {
       if (entry.endsWith('.app'))
-        indexApp(byBundleId, path.join(dir, entry))
+        uniquePaths.add(path.join(dir, entry))
     }
+  }
+
+  const allPaths = Array.from(uniquePaths)
+  const PLIST_BATCH = 16
+  for (let i = 0; i < allPaths.length; i += PLIST_BATCH) {
+    await Promise.all(allPaths.slice(i, i + PLIST_BATCH).map(appPath => indexApp(byBundleId, appPath)))
   }
 
   // A handful of apps means something went wrong — no Spotlight and an

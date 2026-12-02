@@ -5,6 +5,37 @@ import { bootMountPoint, listDisks } from './disks'
 import { NEEDS_PORTABLE_SIZER, sizeOfTree, sizeOfTreeAsync } from './dirsize'
 import { exec, execSync, shellEscape } from './exec'
 
+let cachedMacOSVersion: string | undefined
+let cachedPhysicalCores: number | undefined
+
+function getCachedMacOSVersionSync(): string {
+  if (cachedMacOSVersion === undefined)
+    cachedMacOSVersion = execSync('sw_vers -productVersion') || 'Unknown'
+  return cachedMacOSVersion
+}
+
+async function getCachedMacOSVersion(): Promise<string> {
+  if (cachedMacOSVersion === undefined) {
+    const res = await exec('sw_vers -productVersion')
+    cachedMacOSVersion = res.ok && res.stdout ? res.stdout : 'Unknown'
+  }
+  return cachedMacOSVersion
+}
+
+function getCachedPhysicalCoresSync(fallback: number): number {
+  if (cachedPhysicalCores === undefined)
+    cachedPhysicalCores = Number.parseInt(execSync('sysctl -n hw.physicalcpu') || '0') || fallback
+  return cachedPhysicalCores
+}
+
+async function getCachedPhysicalCores(fallback: number): Promise<number> {
+  if (cachedPhysicalCores === undefined) {
+    const res = await exec('sysctl -n hw.physicalcpu')
+    cachedPhysicalCores = res.ok ? Number.parseInt(res.stdout) || fallback : fallback
+  }
+  return cachedPhysicalCores
+}
+
 /**
  * Get comprehensive system information
  */
@@ -13,9 +44,9 @@ export async function getSystemInfo(): Promise<SystemInfo> {
 
   // Single system_profiler call for both serial and model (was two separate calls)
   const [macosVersion, hwInfo, physicalCores] = await Promise.all([
-    exec('sw_vers -productVersion').then(r => r.ok ? r.stdout : 'Unknown'),
+    getCachedMacOSVersion(),
     exec('system_profiler SPHardwareDataType 2>/dev/null').then(r => r.ok ? r.stdout : ''),
-    exec('sysctl -n hw.physicalcpu').then(r => r.ok ? Number.parseInt(r.stdout) || cpus.length : cpus.length),
+    getCachedPhysicalCores(cpus.length),
   ])
 
   const serialNumber = hwInfo.match(/Serial Number.*?:\s*(.+)/)?.[1]?.trim() || ''
@@ -44,10 +75,10 @@ export function getSystemInfoSync(): SystemInfo {
   return {
     hostname: os.hostname(),
     username: os.userInfo().username,
-    macosVersion: execSync('sw_vers -productVersion') || 'Unknown',
+    macosVersion: getCachedMacOSVersionSync(),
     cpuModel: cpus[0]?.model || 'Unknown',
     cpuCores: cpus.length,
-    cpuPhysicalCores: Number.parseInt(execSync('sysctl -n hw.physicalcpu') || '0') || cpus.length,
+    cpuPhysicalCores: getCachedPhysicalCoresSync(cpus.length),
     totalMemoryBytes: os.totalmem(),
     totalMemoryGB: Math.round(os.totalmem() / 1e9),
     uptimeSeconds: os.uptime(),
@@ -140,7 +171,7 @@ export function isAppleSilicon(): boolean {
  * Get the macOS major version number
  */
 export function getMacOSMajorVersion(): number {
-  const version = execSync('sw_vers -productVersion')
+  const version = getCachedMacOSVersionSync()
   return Number.parseInt(version.split('.')[0]) || 0
 }
 

@@ -31,6 +31,7 @@ import type { BulkDeleteOutcome, DeleteMode } from './bulk-delete'
 
 const appListCache = new TtlCache<InstalledApp[]>(5 * 60_000)
 const appSizeCache = new TtlCache<Record<string, number>>(15 * 60_000)
+let appListInFlight: Promise<InstalledApp[]> | null = null
 
 export interface InstalledApp {
   name: string
@@ -53,24 +54,34 @@ export async function listInstalledApps(): Promise<{ apps: InstalledApp[], cache
   if (hit)
     return { apps: hit, cached: true }
 
-  const discovered = await discoverApps(false)
-  const sizes = appSizeCache.get('sizes') ?? {}
+  if (!appListInFlight) {
+    appListInFlight = (async () => {
+      const discovered = await discoverApps(false)
+      const sizes = appSizeCache.get('sizes') ?? {}
+      const apps: InstalledApp[] = discovered.map(app => ({
+        name: app.name,
+        bundleId: app.bundleId,
+        version: app.version,
+        path: app.path,
+        installedAt: app.installDate ? app.installDate.toISOString() : null,
+        sizeBytes: sizes[app.path] ?? null,
+      }))
+      appListCache.set('apps', apps)
+      return apps
+    })().finally(() => {
+      appListInFlight = null
+    })
+  }
 
-  const apps: InstalledApp[] = discovered.map(app => ({
-    name: app.name,
-    bundleId: app.bundleId,
-    version: app.version,
-    path: app.path,
-    installedAt: app.installDate ? app.installDate.toISOString() : null,
-    sizeBytes: sizes[app.path] ?? null,
-  }))
-
-  appListCache.set('apps', apps)
+  const apps = await appListInFlight
   return { apps, cached: false }
 }
 
 /** Bundle sizes, keyed by path. Ten at a time, so the disk is busy but not thrashed. */
-export async function appSizes(onUpdate?: (sizes: Record<string, number>) => void): Promise<Record<string, number>> {
+export async function appSizes(
+  onUpdate?: (sizes: Record<string, number>) => void,
+  signal?: AbortSignal,
+): Promise<Record<string, number>> {
   const hit = appSizeCache.get('sizes')
   if (hit)
     return hit
@@ -80,8 +91,10 @@ export async function appSizes(onUpdate?: (sizes: Record<string, number>) => voi
   const BATCH = 10
 
   for (let i = 0; i < apps.length; i += BATCH) {
+    if (signal?.aborted) break
     const batch = apps.slice(i, i + BATCH)
     const measured = await Promise.all(batch.map(async (app) => {
+      if (signal?.aborted) return [app.path, 0] as const
       try {
         const size = await getDirSize(app.path)
         return [app.path, size] as const
@@ -90,15 +103,21 @@ export async function appSizes(onUpdate?: (sizes: Record<string, number>) => voi
         return [app.path, 0] as const
       }
     }))
+    if (signal?.aborted) break
     for (const [appPath, size] of measured)
       sizes[appPath] = size
     onUpdate?.(Object.fromEntries(measured))
   }
 
-  appSizeCache.set('sizes', sizes)
-  // The list is cached with its sizes still null; refresh it so the next
-  // request does not hand back nulls next to a populated size map.
-  appListCache.clear()
+  if (!signal?.aborted) {
+    appSizeCache.set('sizes', sizes)
+    // Patch the cached app list in place so the next request gets populated sizes
+    // immediately without triggering another bundle discovery pass.
+    const cachedApps = appListCache.get('apps')
+    if (cachedApps) {
+      appListCache.set('apps', cachedApps.map(app => ({ ...app, sizeBytes: sizes[app.path] ?? app.sizeBytes })))
+    }
+  }
   return sizes
 }
 

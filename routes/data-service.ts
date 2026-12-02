@@ -1,4 +1,4 @@
-import { execSync, getDirSizes, HOME, isPermissionGated, SANDBOXED, TtlCache, usageOf } from '@system-cleaner/core'
+import { exec, getDirSizes, HOME, isPermissionGated, SANDBOXED, TtlCache, usageOf } from '@system-cleaner/core'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { CLEAN_TARGETS, getAllExtensions } from '@system-cleaner/clean'
@@ -8,6 +8,7 @@ const startupCache = new TtlCache<Awaited<ReturnType<typeof discoverStartupItems
 const extensionsCache = new TtlCache<ReturnType<typeof getAllExtensions>>(60_000)
 const extensionSizesCache = new TtlCache<Record<string, number>>(5 * 60_000)
 const diskInfoCache = new TtlCache<Record<string, unknown>>(30_000)
+let diskInfoInFlight: Promise<Record<string, unknown>> | null = null
 const cleanupTargetsCache = new TtlCache<Array<{
   id: string
   name: string
@@ -18,13 +19,9 @@ const cleanupTargetsCache = new TtlCache<Array<{
   risk: 'safe' | 'caution'
 }>>(5 * 60_000)
 
-function safeExec(cmd: string, fallback = ''): string {
-  try {
-    return execSync(cmd, { timeout: 5000 })
-  }
-  catch {
-    return fallback
-  }
+async function safeExecAsync(cmd: string, fallback = ''): Promise<string> {
+  const res = await exec(cmd, { timeout: 5000 })
+  return res.ok ? res.stdout : fallback
 }
 
 export async function getStartupItemsCached() {
@@ -103,63 +100,73 @@ export async function getSystemDiskInfoCached() {
   const hit = diskInfoCache.get('disk')
   if (hit) return { ...hit, cached: true }
 
-  let diskTotal = 0
-  let diskFree = 0
-  let diskPurgeable = 0
+  if (!diskInfoInFlight) {
+    diskInfoInFlight = (async () => {
+      let diskTotal = 0
+      let diskFree = 0
+      let diskPurgeable = 0
 
-  if (SANDBOXED || process.platform !== 'darwin') {
-    const usage = await usageOf(HOME)
-    diskTotal = usage?.totalBytes ?? 0
-    diskFree = usage?.freeBytes ?? 0
-  }
-  else {
-    const dfOut = safeExec('df -k / 2>/dev/null')
-    const parts = dfOut.split('\n')[1]?.split(/\s+/)
-    if (parts) {
-      diskTotal = Number.parseInt(parts[1], 10) * 1024
-      diskFree = Number.parseInt(parts[3], 10) * 1024
-    }
-    const diskInfo = safeExec('diskutil info / 2>/dev/null')
-    const purgeMatch = diskInfo.match(/Purgeable.*?(\d[\d.]*)\s*(GB|MB|TB)/i)
-    if (purgeMatch) {
-      const val = Number.parseFloat(purgeMatch[1])
-      const unit = purgeMatch[2].toUpperCase()
-      diskPurgeable = val * (unit === 'TB' ? 1e12 : unit === 'GB' ? 1e9 : 1e6)
-    }
+      if (SANDBOXED || process.platform !== 'darwin') {
+        const usage = await usageOf(HOME)
+        diskTotal = usage?.totalBytes ?? 0
+        diskFree = usage?.freeBytes ?? 0
+      }
+      else {
+        const [dfOut, diskInfo] = await Promise.all([
+          safeExecAsync('df -k / 2>/dev/null'),
+          safeExecAsync('diskutil info / 2>/dev/null'),
+        ])
+        const parts = dfOut.split('\n')[1]?.split(/\s+/)
+        if (parts) {
+          diskTotal = Number.parseInt(parts[1], 10) * 1024
+          diskFree = Number.parseInt(parts[3], 10) * 1024
+        }
+        const purgeMatch = diskInfo.match(/Purgeable.*?(\d[\d.]*)\s*(GB|MB|TB)/i)
+        if (purgeMatch) {
+          const val = Number.parseFloat(purgeMatch[1])
+          const unit = purgeMatch[2].toUpperCase()
+          diskPurgeable = val * (unit === 'TB' ? 1e12 : unit === 'GB' ? 1e9 : 1e6)
+        }
+      }
+
+      const diskUsed = diskTotal - diskFree
+      const diskPct = diskTotal > 0 ? Math.round((diskUsed / diskTotal) * 100) : 0
+
+      const fmt = (bytes: number) => {
+        if (bytes >= 1e12) return `${(bytes / 1e12).toFixed(2)} TB`
+        if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`
+        if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`
+        if (bytes >= 1e3) return `${(bytes / 1e3).toFixed(0)} KB`
+        return `${bytes} B`
+      }
+
+      const payload = {
+        // The disk view labels the scan root with this. It cannot come from a
+        // `<script server>` block: the packaged app serves prerendered HTML, so
+        // whatever a server script computed would be the build machine's home
+        // directory, frozen.
+        homeName: path.basename(HOME) || HOME,
+        diskTotal,
+        diskFree,
+        diskUsed,
+        diskPct,
+        diskPurgeable,
+        fDiskUsed: fmt(diskUsed),
+        fDiskFree: fmt(diskFree),
+        fDiskTotal: fmt(diskTotal),
+        fDiskPurgeable: fmt(diskPurgeable),
+        fDiskPct: String(diskPct),
+        fDiskBarStyle: `width: ${diskPct}%;${diskPct > 90 ? ' background: linear-gradient(90deg, #ff453a, #ff453a);' : diskPct > 75 ? ' background: linear-gradient(90deg, #ff9f0a, #ff9f0a);' : ''}`,
+        cached: false,
+      }
+      diskInfoCache.set('disk', payload)
+      return payload
+    })().finally(() => {
+      diskInfoInFlight = null
+    })
   }
 
-  const diskUsed = diskTotal - diskFree
-  const diskPct = diskTotal > 0 ? Math.round((diskUsed / diskTotal) * 100) : 0
-
-  const fmt = (bytes: number) => {
-    if (bytes >= 1e12) return `${(bytes / 1e12).toFixed(2)} TB`
-    if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`
-    if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`
-    if (bytes >= 1e3) return `${(bytes / 1e3).toFixed(0)} KB`
-    return `${bytes} B`
-  }
-
-  const payload = {
-    // The disk view labels the scan root with this. It cannot come from a
-    // `<script server>` block: the packaged app serves prerendered HTML, so
-    // whatever a server script computed would be the build machine's home
-    // directory, frozen.
-    homeName: path.basename(HOME) || HOME,
-    diskTotal,
-    diskFree,
-    diskUsed,
-    diskPct,
-    diskPurgeable,
-    fDiskUsed: fmt(diskUsed),
-    fDiskFree: fmt(diskFree),
-    fDiskTotal: fmt(diskTotal),
-    fDiskPurgeable: fmt(diskPurgeable),
-    fDiskPct: String(diskPct),
-    fDiskBarStyle: `width: ${diskPct}%;${diskPct > 90 ? ' background: linear-gradient(90deg, #ff453a, #ff453a);' : diskPct > 75 ? ' background: linear-gradient(90deg, #ff9f0a, #ff9f0a);' : ''}`,
-    cached: false,
-  }
-  diskInfoCache.set('disk', payload)
-  return payload
+  return await diskInfoInFlight
 }
 
 export function getCleanupTargetsCached() {

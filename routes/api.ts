@@ -353,11 +353,11 @@ export default async function (router: Router) {
   // ── System info (lightweight, for shell sidebar) ─────────────
 
   await router.get('/system-info', async () => {
-    const os = await import('node:os');
-    const { execSync } = await import('@system-cleaner/core');
+    const { getSystemInfoSync } = await import('@system-cleaner/core');
+    const info = getSystemInfoSync();
     return Response.json({
-      username: os.default.userInfo().username,
-      macosVersion: execSync('sw_vers -productVersion') || 'Unknown',
+      username: info.username,
+      macosVersion: info.macosVersion,
     });
   });
 
@@ -2268,7 +2268,7 @@ export default async function (router: Router) {
     const body = await readJsonBody<{ sizes?: unknown, stream?: boolean }>(req);
     if (body === null) return badJson();
 
-    if (body.stream === true) return measurementStream(async publish => ({ success: true, sizes: await appSizes(publish) }));
+    if (body.stream === true) return measurementStream(async (publish, signal) => ({ success: true, sizes: await appSizes(publish, signal) }));
 
     if (body.sizes === true) {
       const sizes = await appSizes();
