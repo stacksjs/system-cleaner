@@ -45,7 +45,7 @@ function esc(str) { return escapeHtml(str || '') }
     }).catch(function() { self.targetsLoading = false; });
   },
 
-  refreshTargets(force) {
+  refreshTargets(force, skipScan) {
     var self = this;
     return fetch('/api/cleanup-targets', {
       method: 'POST',
@@ -61,9 +61,9 @@ function esc(str) { return escapeHtml(str || '') }
         self.protectedCount = targets.protectedCount || 0;
         self.protectedTargets = targets.protectedTargets || [];
         self.selected = self.selected.filter(function(id) { return validIds.indexOf(id) !== -1; });
-        setTimeout(function() { scanCleanupSizes(true); }, 50);
+        if (!skipScan) setTimeout(function() { scanCleanupSizes(true); }, 50);
       })
-      .catch(function() { scanCleanupSizes(true); });
+      .catch(function() { if (!skipScan) scanCleanupSizes(true); });
   },
 
   protectedNote() {
@@ -189,7 +189,8 @@ async function doCleanDir(p, name, id, risk) {
     var removed = r.success || freed > 0 || r.measured === false;
     if (removed) {
       try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
-      _exec('refreshTargets(true)');
+      _exec('refreshTargets(true, true)');
+      scanCleanupSizes(true);
       _exec('refreshDiskInfo()');
     }
   }).catch(function() {}).finally(function() {
@@ -214,7 +215,8 @@ async function doEmptyTrash() {
   }, () => _api('/api/empty-trash', {})).then(function(r) {
     if (r.success || (r.freedBytes || 0) > 0) {
       try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
-      _exec('refreshTargets(true)');
+      _exec('refreshTargets(true, true)');
+      scanCleanupSizes(true);
       _exec('refreshDiskInfo()');
     }
   }).catch(function() {}).finally(function() { _exec('emptyingTrash = false'); });
@@ -368,7 +370,8 @@ async function doCleanSelected() {
     if (done < targets.length) return;
     try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
     _exec('selected = selected.filter(id => !' + JSON.stringify(completed) + '.includes(id))');
-    _exec('refreshTargets(true)');
+    _exec('refreshTargets(true, true)');
+    scanCleanupSizes(true);
     _exec('refreshDiskInfo()');
   }).catch(function() {}).finally(function() { _exec('cleaningBatch = false'); });
 }
