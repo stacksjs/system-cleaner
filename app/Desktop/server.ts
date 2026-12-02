@@ -23,6 +23,7 @@ import process from 'node:process'
 import registerApiRoutes from '../../routes/api'
 import { cancelAllScans } from '../Workers/scan-pool'
 import { closeDesktopActivity, finishActivity, recoverInterruptedActivity, startDesktopActivity, startScheduledActivity, trackActivity } from '../Support/Activity/history'
+import { captureBugHQError, startBugHQSession } from '../Support/BugHQ/client'
 
 type RouteHandler = (req: Request) => Response | Promise<Response>
 
@@ -142,6 +143,15 @@ export function ensureSchema(databasePath: string, migrationsDir: string): void 
     db.run('PRAGMA busy_timeout = 5000')
     for (const file of files)
       db.run(fs.readFileSync(path.join(migrationsDir, file), 'utf8'))
+
+    // Idempotent column upgrades for existing user databases created before a
+    // new preference column was added (SQLite has no ADD COLUMN IF NOT EXISTS).
+    try {
+      const cols = db.query('PRAGMA table_info("app_preferences")').all() as Array<{ name: string }>
+      if (cols.length > 0 && !cols.some(c => c.name === 'share_bug_reports'))
+        db.run('ALTER TABLE "app_preferences" ADD COLUMN "share_bug_reports" INTEGER default 0')
+    }
+    catch { /* Best-effort upgrade for existing databases */ }
   }
   finally {
     db.close()
@@ -207,6 +217,13 @@ export async function startAgentServer(options: AgentServerOptions) {
           return await handler(req)
         }
         catch (err) {
+          void captureBugHQError({
+            type: err instanceof Error ? err.name : 'Error',
+            message: err instanceof Error ? err.message : String(err),
+            stack: err instanceof Error ? err.stack : undefined,
+            source: 'agent',
+            route: url.pathname,
+          }).catch(() => {})
           return Response.json(
             { success: false, error: err instanceof Error ? err.message : 'Internal error' },
             { status: 500 },
@@ -328,6 +345,7 @@ export async function runAgent(): Promise<void> {
   // Flush before warming the first screen so heavy scans never delay startup.
   await Bun.write(Bun.stdout, `system-cleaner-agent listening on ${server.url.origin}\n`)
 
+  void startBugHQSession().catch(() => {})
   warmFirstScreen()
 }
 

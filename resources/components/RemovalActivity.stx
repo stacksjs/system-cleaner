@@ -19,14 +19,26 @@
           <progress :aria-label='entry.title' x-show='!entry.total'></progress>
           <span x-text='progressText(entry)'></span>
         </div>
-        <details x-show='entry.issues.length'>
-          <summary>View details</summary>
-          <ul>
-            <template x-for='issue in entry.issues' :key='issue'>
-              <li x-text='issue'></li>
-            </template>
-          </ul>
-        </details>
+        <div class='removal-issues-bar' x-show='entry.issues.length'>
+          <details>
+            <summary>View details</summary>
+            <ul>
+              <template x-for='issue in entry.issues' :key='issue'>
+                <li x-text='issue'></li>
+              </template>
+            </ul>
+          </details>
+          <div class='removal-report-row'>
+            <button type='button' class='removal-report-btn'
+                    x-show="entry.reportState !== 'sent'"
+                    :disabled="entry.reportState === 'sending'"
+                    @click='shareReport(entry.id)'>
+              <span :class="entry.reportState === 'sending' ? 'i-f7-arrow-2-circlepath removal-spin' : 'i-f7-ant'" aria-hidden='true'></span>
+              <span x-text="entry.reportState === 'sending' ? 'Sharing…' : 'Share report with BugHQ'">Share report with BugHQ</span>
+            </button>
+            <span class='removal-report-status' x-show='entry.reportMessage' :data-state='entry.reportState' x-text='entry.reportMessage'></span>
+          </div>
+        </div>
       </div>
       <button class='shrink-0 removal-dismiss toolbar-button' x-show="entry.state !== 'running'"
               type='button' @click='dismiss(entry.id)' aria-label='Dismiss removal result' title='Dismiss'>

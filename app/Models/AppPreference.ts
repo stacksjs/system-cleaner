@@ -34,5 +34,15 @@ export default defineModel({
       },
       factory: () => true,
     },
+    /** Opt-in sharing of anonymized crash and failure reports with BugHQ. */
+    shareBugReports: {
+      order: 2,
+      fillable: true,
+      default: false,
+      validation: {
+        rule: schema.boolean(),
+      },
+      factory: () => false,
+    },
   },
 } as const)

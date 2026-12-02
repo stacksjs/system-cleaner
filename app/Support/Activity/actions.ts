@@ -54,6 +54,7 @@ export const activityActions: Record<string, ActivityAction> = {
   'vpn-connect': { label: 'Connect to VPN', category: 'Protection' },
   'vpn-disconnect': { label: 'Disconnect VPN', category: 'Protection' },
   'app-preferences-save': { label: 'Change app settings', category: 'Settings' },
+  'bughq-report': { label: 'Share diagnostic report with BugHQ', category: 'Settings' },
   'reveal-in-finder': { label: 'Reveal an item in the file manager', category: 'System' },
   'reveal-app-data': { label: 'Reveal application data', category: 'System' },
   'open-extensions-page': { label: 'Open browser extensions settings', category: 'System' },

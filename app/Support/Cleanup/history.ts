@@ -20,7 +20,11 @@ export interface CleanupRunRecord {
   freedBytes: number
 }
 
-type PreferenceRow = { id: number, record_history: number | boolean | null }
+type PreferenceRow = {
+  id: number
+  record_history: number | boolean | null
+  share_bug_reports?: number | boolean | null
+}
 
 async function preferenceRow(): Promise<PreferenceRow | undefined> {
   return await AppPreference.first() as PreferenceRow | undefined
@@ -50,8 +54,32 @@ export async function setHistoryEnabled(on: boolean): Promise<boolean> {
   if (row)
     await AppPreference.update(row.id, { recordHistory: on })
   else
-    await AppPreference.create({ recordHistory: on })
+    await AppPreference.create({ recordHistory: on, shareBugReports: false })
   return historyEnabled()
+}
+
+/**
+ * Strictly opt-in: off unless the user explicitly enabled BugHQ reporting.
+ */
+export async function bugReportsEnabled(): Promise<boolean> {
+  try {
+    const row = await preferenceRow()
+    if (!row || row.share_bug_reports === null || row.share_bug_reports === undefined)
+      return false
+    return Boolean(row.share_bug_reports)
+  }
+  catch {
+    return false
+  }
+}
+
+export async function setBugReportsEnabled(on: boolean): Promise<boolean> {
+  const row = await preferenceRow()
+  if (row)
+    await AppPreference.update(row.id, { shareBugReports: on })
+  else
+    await AppPreference.create({ recordHistory: true, shareBugReports: on })
+  return bugReportsEnabled()
 }
 
 /** Write one clean to the history, unless the history is switched off. */

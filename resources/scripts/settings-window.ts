@@ -443,18 +443,23 @@ function saveSchedule(patch: Partial<SchedulePayload>): void {
 interface AppPreferencesPayload {
   success?: boolean
   recordHistory?: boolean
+  shareBugReports?: boolean
 }
 
 function paintAppPreferences(d: AppPreferencesPayload | null): void {
-  if (d?.success)
-    syncSwitch('recordHistory', d.recordHistory !== false)
+  if (!d?.success)
+    return
+  if (typeof d.recordHistory === 'boolean')
+    syncSwitch('recordHistory', d.recordHistory)
+  if (typeof d.shareBugReports === 'boolean')
+    syncSwitch('shareBugReports', d.shareBugReports)
 }
 
 function loadAppPreferences(): void {
   void post<AppPreferencesPayload>('/app-preferences').then(paintAppPreferences)
 }
 
-function saveAppPreferences(patch: { recordHistory: boolean }): void {
+function saveAppPreferences(patch: { recordHistory?: boolean, shareBugReports?: boolean }): void {
   void post<AppPreferencesPayload>('/app-preferences-save', patch).then((d) => {
     if (d?.success)
       paintAppPreferences(d)
@@ -560,6 +565,7 @@ function loadPane(id: string): void {
     loadAppPreferences()
     loadCleaningCounts()
   }
+  if (id === 'privacy') loadAppPreferences()
   if (id === 'schedule') loadSchedule()
   if (id === 'storage' || id === 'about') loadMachine()
   if (id === 'about') loadVersion()
@@ -570,7 +576,7 @@ function handleAction(action: string): void {
   if (action === 'resetPrefs') {
     writeJson(PREFS_KEY, {})
     paintAll()
-    saveAppPreferences({ recordHistory: true })
+    saveAppPreferences({ recordHistory: true, shareBugReports: false })
     return
   }
   if (action === 'openSoftwareUpdate') {
@@ -691,6 +697,9 @@ function wire(): void {
       }
       else if (id === 'recordHistory') {
         saveAppPreferences({ recordHistory: next })
+      }
+      else if (id === 'shareBugReports') {
+        saveAppPreferences({ shareBugReports: next })
       }
       else if (id in PREF_DEFAULTS) {
         writePref(id, next)

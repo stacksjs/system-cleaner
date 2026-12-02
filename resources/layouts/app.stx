@@ -21,6 +21,7 @@ const localAgent = isLocalAgent()
   })
   <link rel="stylesheet" href="/app-theme.css">
   <link rel="stylesheet" href="/removal-activity.css">
+  <script src="/bughq.js" data-stx-persist></script>
   <script src="/removal-activity.js" data-stx-persist></script>
   <link rel="stylesheet" href="/self-update.css">
   <script src="/self-update-xdata.js"></script>

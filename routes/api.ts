@@ -118,7 +118,8 @@ import {
   installUpdate,
   updateStatus,
 } from '../app/Support/Update/self-update';
-import { cleanupStats, historyEnabled, recordRemoval, setHistoryEnabled } from '../app/Support/Cleanup/history';
+import { bugReportsEnabled, cleanupStats, historyEnabled, recordRemoval, setBugReportsEnabled, setHistoryEnabled } from '../app/Support/Cleanup/history';
+import { bugHQStatus, captureBugHQError, startBugHQSession, submitBugHQReport } from '../app/Support/BugHQ/client';
 import KeptCookie from '../app/Models/KeptCookie';
 
 /**
@@ -1094,15 +1095,102 @@ export default async function (router: Router) {
    * send back a value it did not mean to change.
    */
   await router.post('/app-preferences', async () => {
-    return Response.json({ success: true, recordHistory: await historyEnabled() });
+    const [recordHistory, shareBugReports] = await Promise.all([
+      historyEnabled(),
+      bugReportsEnabled(),
+    ]);
+    return Response.json({ success: true, recordHistory, shareBugReports });
   });
 
   await router.post('/app-preferences-save', async (req: Request) => {
-    const body = await readJsonBody<{ recordHistory?: unknown }>(req);
+    const body = await readJsonBody<{ recordHistory?: unknown, shareBugReports?: unknown }>(req);
     if (body === null) return badJson();
-    if (typeof body.recordHistory !== 'boolean') return badRequest('recordHistory must be true or false');
+    const hasHistory = body.recordHistory !== undefined;
+    const hasBugReports = body.shareBugReports !== undefined;
+    if (!hasHistory && !hasBugReports)
+      return badRequest('Provide recordHistory or shareBugReports');
+    if (hasHistory && typeof body.recordHistory !== 'boolean')
+      return badRequest('recordHistory must be true or false');
+    if (hasBugReports && typeof body.shareBugReports !== 'boolean')
+      return badRequest('shareBugReports must be true or false');
 
-    return Response.json({ success: true, recordHistory: await setHistoryEnabled(body.recordHistory) });
+    const recordHistory = hasHistory
+      ? await setHistoryEnabled(body.recordHistory as boolean)
+      : await historyEnabled();
+    const shareBugReports = hasBugReports
+      ? await setBugReportsEnabled(body.shareBugReports as boolean)
+      : await bugReportsEnabled();
+
+    if (hasBugReports && shareBugReports)
+      void startBugHQSession().catch(() => {});
+
+    return Response.json({ success: true, recordHistory, shareBugReports });
+  });
+
+  // ── BugHQ opt-in diagnostic & error reporting ────────────────
+
+  await router.post('/bughq-status', async () => {
+    return Response.json({ success: true, ...await bugHQStatus() });
+  });
+
+  await router.post('/bughq-report', async (req: Request) => {
+    const body = await readJsonBody<{
+      title?: unknown
+      category?: unknown
+      summary?: unknown
+      issues?: unknown
+      note?: unknown
+      extra?: unknown
+      consent?: unknown
+    }>(req);
+    if (body === null) return badJson();
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    if (!title) return badRequest('Report title is required');
+    const consent = body.consent === 'once' || body.consent === 'always' ? body.consent : 'auto';
+    const issues = Array.isArray(body.issues)
+      ? body.issues.filter((x): x is string => typeof x === 'string').slice(0, 50)
+      : [];
+
+    const result = await submitBugHQReport({
+      title,
+      category: typeof body.category === 'string' ? body.category : undefined,
+      summary: typeof body.summary === 'string' ? body.summary : undefined,
+      issues,
+      note: typeof body.note === 'string' ? body.note : undefined,
+      extra: body.extra && typeof body.extra === 'object' && !Array.isArray(body.extra)
+        ? body.extra as Record<string, unknown>
+        : undefined,
+      consent,
+    });
+    return Response.json(result);
+  });
+
+  await router.post('/bughq-error', async (req: Request) => {
+    const body = await readJsonBody<{
+      type?: unknown
+      message?: unknown
+      stack?: unknown
+      level?: unknown
+      route?: unknown
+      extra?: unknown
+    }>(req);
+    if (body === null) return badJson();
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!message) return badRequest('Error message is required');
+    const level = body.level === 'warning' || body.level === 'fatal' ? body.level : 'error';
+
+    const result = await captureBugHQError({
+      type: typeof body.type === 'string' ? body.type : 'Error',
+      message,
+      stack: typeof body.stack === 'string' ? body.stack : undefined,
+      level,
+      source: 'webview',
+      route: typeof body.route === 'string' ? body.route : undefined,
+      extra: body.extra && typeof body.extra === 'object' && !Array.isArray(body.extra)
+        ? body.extra as Record<string, unknown>
+        : undefined,
+    });
+    return Response.json(result);
   });
 
   // ── Live process data ───────────────────────────────────────

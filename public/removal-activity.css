@@ -71,6 +71,27 @@
 .removal-body details { margin-top: 4px; }
 .removal-body summary { width: fit-content; color: var(--accent); cursor: pointer; }
 .removal-body ul { padding-left: 16px; margin-top: 4px; max-height: 106px; overflow-y: auto; }
+.removal-report-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.removal-report-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.removal-report-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.removal-report-btn:disabled { opacity: .6; cursor: default; }
+.removal-report-btn span:first-child { width: 12px; height: 12px; }
+.removal-report-status { font-size: 11px; color: var(--secondary); }
+.removal-report-status[data-state='sent'] { color: var(--green); }
+.removal-report-status[data-state='error'] { color: var(--orange); }
 .removal-dismiss { margin-left: auto; }
 .removal-dismiss span { width: 12px; height: 12px; }
 

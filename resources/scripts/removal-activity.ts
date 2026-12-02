@@ -1,4 +1,5 @@
 type RemovalState = 'running' | 'complete' | 'partial' | 'failed'
+type ReportState = 'idle' | 'sending' | 'sent' | 'error'
 
 interface RemovalOptions {
   title: string
@@ -44,6 +45,8 @@ interface RemovalEntry extends RemovalOptions {
   freedSoFar: number
   startedAt: number
   elapsedText: string
+  reportState: ReportState
+  reportMessage: string
 }
 
 const activityChanged = new EventTarget()
@@ -142,6 +145,8 @@ async function trackRemoval<T extends RemovalResult>(
     freedSoFar: 0,
     startedAt,
     elapsedText: '0s',
+    reportState: 'idle',
+    reportMessage: '',
   }
   publish(entry)
   try {
@@ -168,6 +173,8 @@ async function trackRemoval<T extends RemovalResult>(
       const detail = summary.state === 'complete' ? summary.detail : `${entry.target} · ${summary.detail}`
       void window.notifyCleanup(title, detail, subtitle)
     }
+    if ((summary.state === 'partial' || summary.state === 'failed') && entry.issues.length > 0)
+      void sendBugHQReportForEntry(entry.id, 'auto')
     return result
   }
   catch (error) {
@@ -182,7 +189,71 @@ async function trackRemoval<T extends RemovalResult>(
     }
     publish(entry)
     void window.notifyCleanup('Removal couldn’t finish', message ? `${entry.target} · ${message}` : entry.target, entry.target)
+    if (entry.issues.length > 0)
+      void sendBugHQReportForEntry(entry.id, 'auto')
     throw error
+  }
+}
+
+async function sendBugHQReportForEntry(
+  id: number,
+  consent: 'auto' | 'once' | 'always',
+  prompt = false,
+): Promise<void> {
+  const share = (window as unknown as {
+    shareBugHQReport?: (
+      payload: {
+        title: string
+        category?: string
+        summary?: string
+        issues?: string[]
+        consent?: 'auto' | 'once' | 'always'
+      },
+      options?: { prompt?: boolean },
+    ) => Promise<{ success: boolean, configured?: boolean, skipped?: boolean, queued?: boolean, error?: string }>
+  }).shareBugHQReport
+  if (typeof share !== 'function')
+    return
+
+  const current = entries.find(e => e.id === id)
+  if (!current || current.issues.length === 0 || current.reportState === 'sending' || current.reportState === 'sent')
+    return
+
+  if (consent !== 'auto' && !prompt) {
+    publish({ ...current, reportState: 'sending', reportMessage: '' })
+  }
+
+  const res = await share({
+    title: `${current.target} issues`,
+    category: current.target.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cleanup',
+    summary: current.detail,
+    issues: current.issues,
+    consent,
+  }, { prompt })
+
+  const latest = entries.find(e => e.id === id)
+  if (!latest)
+    return
+
+  if (res.skipped) {
+    if (latest.reportState === 'sending')
+      publish({ ...latest, reportState: 'idle', reportMessage: '' })
+    return
+  }
+
+  if (res.success) {
+    publish({
+      ...latest,
+      reportState: 'sent',
+      reportMessage: res.queued ? 'Queued for BugHQ (will send when online)' : 'Shared with BugHQ',
+    })
+  }
+  else if (consent !== 'auto' || prompt) {
+    publish({
+      ...latest,
+      reportState: 'error',
+      reportMessage: res.error || 'Could not send report.',
+    })
   }
 }
 
@@ -210,6 +281,9 @@ function removalActivityPanel() {
       entries = entries.filter(entry => entry.id !== id || entry.state === 'running')
       syncElapsedTimer()
       activityChanged.dispatchEvent(new Event('change'))
+    },
+    async shareReport(id: number) {
+      await sendBugHQReportForEntry(id, 'once', true)
     },
     headline(entry: RemovalEntry) {
       if (entry.state === 'running') return entry.title

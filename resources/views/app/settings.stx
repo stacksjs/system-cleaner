@@ -247,11 +247,21 @@
     <div class='set-card-row'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Everything stays on this Mac</span>
-        <span class='set-card-hint'>Scans, results and cleanup history are written to this machine and never sent anywhere.</span>
+        <span class='set-card-hint'>Scans, results and cleanup history stay on this machine. Nothing is sent anywhere unless you opt in to bug reports below.</span>
       </span>
       <span class='set-card-value'>
         <span class='i-f7-lock-shield-fill' style='width: 16px; height: 16px; color: var(--green);' aria-hidden='true'></span>
       </span>
+    </div>
+    <div class='set-card-row'>
+      <span class='set-card-row-text'>
+        <span class='set-card-label'>Share bug &amp; crash reports</span>
+        <span class='set-card-hint'>Optional. Sends anonymized errors and failed cleanup diagnostics to BugHQ (home paths are shortened to ~/ before leaving this Mac).</span>
+      </span>
+      <button class='set-switch' type='button' role='switch' aria-checked='false'
+              aria-label='Share bug and crash reports with BugHQ' data-switch='shareBugReports'>
+        <span class='set-knob' aria-hidden='true'></span>
+      </button>
     </div>
     <div class='set-card-row'>
       <span class='set-card-row-text'>
