@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  buildAuthorizationScript,
   buildConnectCommand,
   buildDisconnectCommand,
-  buildAuthorizationScript,
   formatOsaError,
   validateConnectRequest,
 } from '../app/Support/Vpn/control'
+import { isOlderVersion, VPN_CORE_RELEASE } from '../app/Support/Vpn/install'
 
 /**
  * Bringing the VPN up runs a command as root through macOS's authorization
@@ -84,6 +85,35 @@ describe('vpn/control', () => {
       for (const input of [null, undefined, 'string', 42, []])
         expect(validateConnectRequest(input).ok).toBe(false)
     })
+
+    it('validates DNS presets, kill switch, and allow LAN strictly', () => {
+      const ok = validateConnectRequest({
+        coordinatorUrl: OK,
+        useExit: 'auto',
+        dns: 'quad9',
+        killSwitch: true,
+        allowLan: true,
+      })
+      expect(ok.ok).toBe(true)
+      if (ok.ok) {
+        expect(ok.request.dns).toBe('quad9')
+        expect(ok.request.killSwitch).toBe(true)
+        expect(ok.request.allowLan).toBe(true)
+      }
+
+      // Rejects arbitrary/injected DNS values outside the allowlist.
+      expect(validateConnectRequest({ coordinatorUrl: OK, useExit: 'auto', dns: '1.1.1.1;id' }).ok).toBe(false)
+      expect(validateConnectRequest({ coordinatorUrl: OK, useExit: 'auto', killSwitch: 'yes' }).ok).toBe(false)
+
+      // In mesh mode (no exit), exit-only flags are dropped cleanly.
+      const mesh = validateConnectRequest({ coordinatorUrl: OK, dns: 'cloudflare', killSwitch: true, allowLan: true })
+      expect(mesh.ok).toBe(true)
+      if (mesh.ok) {
+        expect(mesh.request.dns).toBeUndefined()
+        expect(mesh.request.killSwitch).toBeUndefined()
+        expect(mesh.request.allowLan).toBeUndefined()
+      }
+    })
   })
 
   describe('VPN commands', () => {
@@ -103,6 +133,28 @@ describe('vpn/control', () => {
       expect(command).toContain("'LOCALTUNNELS_AUTH_KEY=k-1'")
       expect(command).toContain("'--use-exit' 'auto' '--full-tunnel'")
       expect(command).toContain('full tunnel: default route and DNS via ')
+    })
+
+    it('passes DNS resolver, kill switch, and allow-lan flags safely in exit mode', () => {
+      const command = buildConnectCommand(CLI, {
+        coordinatorUrl: OK,
+        useExit: 'auto',
+        dns: 'quad9',
+        killSwitch: true,
+        allowLan: true,
+      })
+      expect(command).toContain("'--dns' '9.9.9.9,149.112.112.112'")
+      expect(command).toContain("'--kill-switch'")
+      expect(command).toContain("'--allow-lan'")
+      if (process.platform !== 'win32')
+        expect(Bun.spawnSync(['/bin/sh', '-n'], { stdin: Buffer.from(command) }).exitCode).toBe(0)
+    })
+
+    it('compares Localtunnels core release versions accurately', () => {
+      expect(VPN_CORE_RELEASE).toBe('v0.3.11')
+      expect(isOlderVersion('localtunnels/0.3.2', 'v0.3.11')).toBe(true)
+      expect(isOlderVersion('localtunnels/0.3.11', 'v0.3.11')).toBe(false)
+      expect(isOlderVersion('localtunnels/0.4.0', 'v0.3.11')).toBe(false)
     })
 
     it('round-trips the shell command through an AppleScript string', () => {
