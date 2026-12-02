@@ -248,16 +248,27 @@ async function doCleanSelected() {
     verb: 'cleaned',
     total: targets.length,
   }, async function(advance) {
-    await Promise.all(targets.map(async function(t) {
-      try {
-        var result = await _api('/api/clean-dir', { path: t.path });
-        freedByPath[t.path] = result.freedBytes || 0;
-        heldOpen = heldOpen || result.heldOpen;
-        if (result.success || freedByPath[t.path] || result.measured === false) completed.push(t.id);
-        if (!result.success) failures.push({ path: t.path, error: (result.errors || []).join('; ') || result.error || 'Could not clean this category.' });
+    // Run a bounded pool of 4 concurrent clean requests instead of firing all
+    // categories at once so progress updates smoothly and Chrome sockets stay free.
+    var queue = targets.slice();
+    var CONCURRENCY = Math.min(4, queue.length);
+    await Promise.all(Array.from({ length: CONCURRENCY }, async function() {
+      while (queue.length > 0) {
+        var t = queue.shift();
+        if (!t) break;
+        _exec('markCleaning(' + JSON.stringify(t.id) + ')');
+        advance(done, { current: t.name, freedBytes: _sumWithoutOverlap(Object.keys(freedByPath), freedByPath) });
+        try {
+          var result = await _api('/api/clean-dir', { path: t.path });
+          freedByPath[t.path] = result.freedBytes || 0;
+          heldOpen = heldOpen || result.heldOpen;
+          if (result.success || freedByPath[t.path] || result.measured === false) completed.push(t.id);
+          if (!result.success) failures.push({ path: t.path, error: (result.errors || []).join('; ') || result.error || 'Could not clean this category.' });
+        }
+        catch (error) { failures.push({ path: t.path, error: error.message }); }
+        finally { _exec('clearCleaning(' + JSON.stringify(t.id) + ')'); }
+        advance(++done, { current: t.name, freedBytes: _sumWithoutOverlap(Object.keys(freedByPath), freedByPath) });
       }
-      catch (error) { failures.push({ path: t.path, error: error.message }); }
-      advance(++done);
     }));
     return {
       succeeded: completed,

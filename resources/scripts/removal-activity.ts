@@ -29,21 +29,59 @@ interface RemovalResult {
   historyError?: string
 }
 
+interface RemovalProgressMeta {
+  current?: string
+  freedBytes?: number
+}
+
 interface RemovalEntry extends RemovalOptions {
   id: number
   state: RemovalState
   detail: string
   issues: string[]
   done: number
+  current: string
+  freedSoFar: number
+  startedAt: number
+  elapsedText: string
 }
 
 const activityChanged = new EventTarget()
 let entries: RemovalEntry[] = []
 let nextId = 0
+let elapsedTimer: ReturnType<typeof setInterval> | null = null
+
+function formatElapsed(startedAt: number): string {
+  const seconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  return `${minutes}m ${seconds % 60}s`
+}
+
+function syncElapsedTimer(): void {
+  const hasRunning = entries.some(entry => entry.state === 'running')
+  if (hasRunning && !elapsedTimer) {
+    elapsedTimer = setInterval(() => {
+      if (!entries.some(entry => entry.state === 'running')) {
+        syncElapsedTimer()
+        return
+      }
+      entries = entries.map(entry =>
+        entry.state === 'running' ? { ...entry, elapsedText: formatElapsed(entry.startedAt) } : entry,
+      )
+      activityChanged.dispatchEvent(new Event('change'))
+    }, 1000)
+  }
+  else if (!hasRunning && elapsedTimer) {
+    clearInterval(elapsedTimer)
+    elapsedTimer = null
+  }
+}
 
 function publish(entry: RemovalEntry) {
   entries = [entry, ...entries.filter(previous => previous.id !== entry.id
     && (entry.state !== 'complete' || previous.state !== 'complete'))]
+  syncElapsedTimer()
   activityChanged.dispatchEvent(new Event('change'))
 }
 
@@ -88,27 +126,62 @@ function summarize(result: RemovalResult, entry: RemovalEntry) {
   } satisfies Pick<RemovalEntry, 'state' | 'detail' | 'issues'> & { madeChanges: boolean }
 }
 
-async function trackRemoval<T extends RemovalResult>(options: RemovalOptions, run: (advance: (done: number) => void) => Promise<T>): Promise<T> {
-  const entry: RemovalEntry = { ...options, id: ++nextId, state: 'running', detail: options.target, issues: [], done: 0 }
+async function trackRemoval<T extends RemovalResult>(
+  options: RemovalOptions,
+  run: (advance: (done: number, meta?: RemovalProgressMeta) => void) => Promise<T>,
+): Promise<T> {
+  const startedAt = Date.now()
+  let entry: RemovalEntry = {
+    ...options,
+    id: ++nextId,
+    state: 'running',
+    detail: options.target,
+    issues: [],
+    done: 0,
+    current: '',
+    freedSoFar: 0,
+    startedAt,
+    elapsedText: '0s',
+  }
   publish(entry)
   try {
-    const result = await run(done => publish({ ...entry, done }))
+    const result = await run((done, meta) => {
+      entry = {
+        ...entry,
+        done,
+        current: meta?.current ?? entry.current,
+        freedSoFar: typeof meta?.freedBytes === 'number' ? meta.freedBytes : entry.freedSoFar,
+        elapsedText: formatElapsed(startedAt),
+      }
+      publish(entry)
+    })
     const { madeChanges, ...summary } = summarize(result, entry)
-    publish({ ...entry, ...summary })
-    if (madeChanges) {
-      const title = summary.state === 'complete' ? entry.finished : 'Cleanup finished with issues'
+    entry = { ...entry, ...summary, current: '', elapsedText: formatElapsed(startedAt) }
+    publish(entry)
+    if (madeChanges || summary.state === 'failed') {
+      const title = summary.state === 'complete'
+        ? entry.finished
+        : summary.state === 'partial'
+          ? 'Cleanup finished with issues'
+          : 'Removal couldn’t finish'
+      const subtitle = entry.target && entry.target !== title ? entry.target : undefined
       const detail = summary.state === 'complete' ? summary.detail : `${entry.target} · ${summary.detail}`
-      void window.notifyCleanup(title, detail)
+      void window.notifyCleanup(title, detail, subtitle)
     }
     return result
   }
   catch (error) {
-    publish({
+    const message = error instanceof Error && error.message ? error.message : ''
+    entry = {
       ...entry,
       state: 'failed',
+      current: '',
+      elapsedText: formatElapsed(startedAt),
       detail: 'Couldn’t confirm the result. Refresh the list before trying again.',
-      issues: error instanceof Error && error.message ? [error.message] : [],
-    })
+      issues: message ? [message] : [],
+    }
+    publish(entry)
+    void window.notifyCleanup('Removal couldn’t finish', message ? `${entry.target} · ${message}` : entry.target, entry.target)
     throw error
   }
 }
@@ -135,6 +208,7 @@ function removalActivityPanel() {
     stop() { activityChanged.removeEventListener('change', refresh) },
     dismiss(id: number) {
       entries = entries.filter(entry => entry.id !== id || entry.state === 'running')
+      syncElapsedTimer()
       activityChanged.dispatchEvent(new Event('change'))
     },
     headline(entry: RemovalEntry) {
@@ -143,8 +217,23 @@ function removalActivityPanel() {
       return entry.state === 'partial' ? 'Some items need attention' : 'Removal couldn’t finish'
     },
     description(entry: RemovalEntry) {
+      if (entry.state === 'running') {
+        const parts: string[] = []
+        if (entry.current) parts.push(entry.current)
+        else if (entry.target) parts.push(entry.target)
+        if (entry.freedSoFar > 0) parts.push(`${formatSize(entry.freedSoFar)} freed so far`)
+        return parts.join(' · ')
+      }
       const needsAttention = entry.state === 'partial' || entry.state === 'failed'
       return needsAttention && entry.detail !== entry.target ? `${entry.target} · ${entry.detail}` : entry.detail
+    },
+    progressText(entry: RemovalEntry) {
+      const verb = entry.verb || (entry.trash ? 'moved' : 'removed')
+      if (entry.total) {
+        const pct = Math.min(100, Math.round((entry.done / entry.total) * 100))
+        return `${entry.done} of ${entry.total} ${verb} (${pct}%) · ${entry.elapsedText}`
+      }
+      return `Working · ${entry.elapsedText}`
     },
   }
 }

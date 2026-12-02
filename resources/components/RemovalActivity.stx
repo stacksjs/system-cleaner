@@ -4,7 +4,7 @@
   <template x-for='entry in entries' :key='entry.id'>
     <article class='flex gap-3 items-start removal-entry' :data-state='entry.state'>
       <div class='grid place-items-center shrink-0 removal-icon' aria-hidden='true'>
-        <span :class="entry.state === 'running' ? 'i-f7-trash' : entry.state === 'complete' ? 'i-f7-checkmark-alt' : 'i-f7-exclamationmark-triangle'"></span>
+        <span :class="entry.state === 'running' ? 'i-f7-arrow-2-circlepath removal-spin' : entry.state === 'complete' ? 'i-f7-checkmark-alt' : 'i-f7-exclamationmark-triangle'"></span>
       </div>
       <div class='flex-1 min-w-0 removal-body'>
         <div>
@@ -17,7 +17,7 @@
         <div class='removal-progress' x-show="entry.state === 'running'">
           <progress :aria-label='entry.title' x-show='entry.total' :max='entry.total || 1' :value='entry.done'></progress>
           <progress :aria-label='entry.title' x-show='!entry.total'></progress>
-          <span x-show='entry.total' x-text="entry.done + ' of ' + entry.total + ' checked'"></span>
+          <span x-text='progressText(entry)'></span>
         </div>
         <details x-show='entry.issues.length'>
           <summary>View details</summary>

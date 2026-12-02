@@ -97,8 +97,10 @@
       <button class='btn' @click='toggleAllSafe()'>
         <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Safe'">Select All Safe</span>
       </button>
-      <button class='btn btn-danger' x-cloak x-show='selected.length > 0' :disabled='cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
-        Clean Selected (<span x-text='selected.length'>0</span>) &middot; <span x-text='selectedFormatted()'>0 B</span>
+      <button class='btn btn-danger btn-icon' x-cloak x-show='selected.length > 0' :aria-busy='cleaningBatch' :disabled='cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
+        <span :class="cleaningBatch ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-xmark-circle-fill'" aria-hidden='true'></span>
+        <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>) &middot; <span x-text='selectedFormatted()'>0 B</span></span>
+        <span x-cloak x-show='cleaningBatch'>Cleaning&hellip;</span>
       </button>
       <button class='btn btn-icon btn-sm' data-rescan style='margin-left: auto;' onclick='scanArtifacts(true)'
         :disabled='cleaningBatch || Object.keys(cleaning).length > 0'>
@@ -130,8 +132,8 @@
         </thead>
         <tbody>
           <template x-for='a in artifacts' :key='a.path'>
-            <tr :data-path='a.path' :data-label='a.label' :data-risk='a.risk'>
-              <td><input type='checkbox' class='check' :checked='isOn(a.path)' :disabled="a.risk === 'blocked'" @change='toggle(a.path)' /></td>
+            <tr :class="cleaning[a.path] ? 'is-cleaning-row' : ''" :data-path='a.path' :data-label='a.label' :data-risk='a.risk'>
+              <td><input type='checkbox' class='check' :checked='isOn(a.path)' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'" @change='toggle(a.path)' /></td>
               <td>
                 <span x-text='a.name'></span>
                 <span class='badge' x-text='a.type'></span>
@@ -141,10 +143,11 @@
               <td x-text='a.project'></td>
               <td x-text='a.sizeFormatted'></td>
               <td>
-                <button class='btn btn-sm' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'"
+                <button class='btn btn-sm btn-icon' :aria-busy='!!cleaning[a.path]' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'"
                   :title="a.risk === 'blocked' ? 'Git tracks files in here, so this is not build output' : ''"
                   onclick="doCleanOne(this.closest('tr').getAttribute('data-path'), this.closest('tr').getAttribute('data-label'), this.closest('tr').getAttribute('data-risk'))">
-                  Clean
+                  <span class='i-f7-arrow-2-circlepath busy-spin' x-cloak x-show='cleaning[a.path]' aria-hidden='true'></span>
+                  <span x-text="cleaning[a.path] ? 'Cleaning…' : 'Clean'">Clean</span>
                 </button>
               </td>
             </tr>
@@ -299,16 +302,27 @@ async function doCleanSelected() {
     let freedBytes = 0;
     let heldOpen = false;
     const failed = [];
-    await Promise.all(paths.map(async function(p) {
-      try {
-        const result = await _api('/api/clean-dir', { path: p });
-        freedBytes += result.freedBytes || 0;
-        heldOpen = heldOpen || result.heldOpen;
-        if (result.success || result.freedBytes || result.measured === false) completed.push(p);
-        if (!result.success) failed.push({ path: p, error: (result.errors || []).join('; ') || result.error || 'Could not clean this directory.' });
+    const queue = chosen.slice();
+    const CONCURRENCY = Math.min(4, queue.length);
+    await Promise.all(Array.from({ length: CONCURRENCY }, async function() {
+      while (queue.length > 0) {
+        const item = queue.shift();
+        if (!item) break;
+        const p = item.path;
+        const itemLabel = item.project ? item.project + '/' + item.name : item.name;
+        _exec('markCleaning(' + JSON.stringify(p) + ')');
+        advance(done, { current: itemLabel, freedBytes });
+        try {
+          const result = await _api('/api/clean-dir', { path: p });
+          freedBytes += result.freedBytes || 0;
+          heldOpen = heldOpen || result.heldOpen;
+          if (result.success || result.freedBytes || result.measured === false) completed.push(p);
+          if (!result.success) failed.push({ path: p, error: (result.errors || []).join('; ') || result.error || 'Could not clean this directory.' });
+        }
+        catch (error) { failed.push({ path: p, error: error.message }); }
+        finally { _exec('clearCleaning(' + JSON.stringify(p) + ')'); }
+        advance(++done, { current: itemLabel, freedBytes });
       }
-      catch (error) { failed.push({ path: p, error: error.message }); }
-      advance(++done);
     }));
     return { succeeded: completed, failed, freedBytes, heldOpen };
   }).then(function() {

@@ -87,12 +87,13 @@
     <strong x-text='fmtBytes(selectedBytes())'>0 B</strong>
   </div>
   <button class='btn btn-sm' @click='selected = []'>Clear</button>
-  <button class='btn btn-danger btn-icon btn-sm' @click="remove('trash')" :disabled='deleting || scanning'>
-    <span class='i-f7-trash-fill' aria-hidden='true'></span>
-    <span>Move to Trash</span>
+  <button class='btn btn-warning btn-icon btn-sm' @click="remove('trash')" :aria-busy='deleting' :disabled='deleting || scanning'>
+    <span :class="deleting ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
+    <span x-text="deleting ? 'Moving…' : 'Move to Trash'">Move to Trash</span>
   </button>
-  <button class='btn btn-danger btn-sm' @click="remove('permanent')" :disabled='deleting || scanning'>
-    Delete Permanently
+  <button class='btn btn-danger btn-icon btn-sm' @click="remove('permanent')" :aria-busy='deleting' :disabled='deleting || scanning'>
+    <span :class="deleting ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-xmark-circle-fill'" aria-hidden='true'></span>
+    <span x-text="deleting ? 'Deleting…' : 'Delete Permanently'">Delete Permanently</span>
   </button>
 </div>
 

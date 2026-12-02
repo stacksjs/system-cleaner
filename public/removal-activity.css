@@ -20,7 +20,11 @@
 .removal-entry[data-state='complete'] { --removal-color: var(--green); }
 .removal-entry[data-state='partial'] { --removal-color: var(--orange); }
 .removal-entry[data-state='failed'] { --removal-color: var(--red); }
-.removal-entry[data-state='running'] { order: -1; }
+.removal-entry[data-state='running'] {
+  order: -1;
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
+}
 .removal-icon {
   width: 30px;
   height: 30px;
@@ -29,6 +33,8 @@
   background: color-mix(in srgb, var(--removal-color) 10%, var(--surface));
 }
 .removal-icon span { display: block; width: 16px; height: 16px; }
+.removal-spin { animation: removal-spin 1.1s linear infinite; }
+@keyframes removal-spin { to { transform: rotate(360deg); } }
 .removal-body { padding-block: 1px; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .removal-heading { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; }
 .removal-pulse {
@@ -69,5 +75,5 @@
 .removal-dismiss span { width: 12px; height: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .removal-pulse, .removal-progress progress:indeterminate { animation: none; }
+  .removal-pulse, .removal-spin, .removal-progress progress:indeterminate { animation: none; }
 }

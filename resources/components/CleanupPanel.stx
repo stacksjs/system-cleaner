@@ -35,12 +35,14 @@
     <button class='btn' @click='toggleAllSafe()'>
       <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Safe'">Select All Safe</span>
     </button>
-    <button class='btn btn-danger' x-cloak x-show='selected.length > 0' :disabled='cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
-      Clean Selected (<span x-text='selected.length'>0</span>)
+    <button class='btn btn-danger btn-icon' x-cloak x-show='selected.length > 0' :aria-busy='cleaningBatch' :disabled='cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
+      <span :class="cleaningBatch ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-xmark-circle-fill'" aria-hidden='true'></span>
+      <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>)</span>
+      <span x-cloak x-show='cleaningBatch'>Cleaning&hellip;</span>
     </button>
-    <button class='btn btn-danger btn-icon' data-sandbox-limit='trash' data-sandbox-note='none' onclick='doEmptyTrash()' :disabled='emptyingTrash'>
-      <span class='i-f7-trash-fill' aria-hidden='true'></span>
-      Empty Trash
+    <button class='btn btn-warning btn-icon' data-sandbox-limit='trash' data-sandbox-note='none' onclick='doEmptyTrash()' :aria-busy='emptyingTrash' :disabled='emptyingTrash'>
+      <span :class="emptyingTrash ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
+      <span x-text="emptyingTrash ? 'Emptying Trash…' : 'Empty Trash'">Empty Trash</span>
     </button>
     <button class='btn btn-icon btn-sm' data-rescan style='margin-left: auto;' onclick='scanCleanupSizes(true)'
       :aria-busy='scanPending' :disabled='scanPending || cleaningBatch || emptyingTrash || Object.keys(cleaning).length > 0'>
@@ -68,8 +70,8 @@
       </thead>
       <tbody id='cleanup-tbody'>
         <template x-for="cat in cleanCategories" :key="cat.id">
-          <tr :data-clean-id="cat.id" :data-clean-path="cat.path" :data-clean-category="cat.category" :data-clean-risk="cat.risk">
-            <td><input type='checkbox' class='check' :checked="isOn(cat.id)" @click="toggle(cat.id)" /></td>
+          <tr :class="cleaning[cat.id] ? 'is-cleaning-row' : ''" :data-clean-id="cat.id" :data-clean-path="cat.path" :data-clean-category="cat.category" :data-clean-risk="cat.risk">
+            <td><input type='checkbox' class='check' :checked="isOn(cat.id)" :disabled="cleaningBatch || cleaning[cat.id]" @click="toggle(cat.id)" /></td>
             <td>
               <div class='item-row'>
                 <span class='item-glyph' :class="cat.icon" aria-hidden='true'></span>
@@ -86,11 +88,13 @@
             <td>
               <!-- Neutral, deliberately. Thirty-nine red buttons in a column
                    stop reading as danger by about the twentieth; the colour is
-                   spent on the two actions below that genuinely warrant it. -->
-              <button class='btn btn-sm'
+                   spent on the toolbar actions that genuinely warrant it. -->
+              <button class='btn btn-sm btn-icon'
+                :aria-busy="!!cleaning[cat.id]"
                 :disabled="cleaningBatch || cleaning[cat.id]"
                 onclick="doCleanDir(this.closest('tr').getAttribute('data-clean-path'), this.closest('tr').querySelector('.item-name').textContent, this.closest('tr').getAttribute('data-clean-id'), this.closest('tr').getAttribute('data-clean-risk'))">
-                Clean
+                <span class='i-f7-arrow-2-circlepath busy-spin' x-cloak x-show="cleaning[cat.id]" aria-hidden='true'></span>
+                <span x-text="cleaning[cat.id] ? 'Cleaning…' : 'Clean'">Clean</span>
               </button>
             </td>
           </tr>

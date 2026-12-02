@@ -966,17 +966,24 @@ const localAgent = isLocalAgent()
     .badge-blue { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
     .action-cell { min-width: 88px; white-space: nowrap; }
 
-    .btn { padding: 5px var(--space-3); border: .5px solid var(--line); border-radius: 7px; background: var(--surface-soft); color: var(--ink); cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; box-shadow: 0 .5px 1px rgb(0 0 0 / .05); transition: background .1s, border-color .1s; }
+    .btn { padding: 5px var(--space-3); border: .5px solid var(--line); border-radius: 7px; background: var(--surface-soft); color: var(--ink); cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; box-shadow: 0 .5px 1px rgb(0 0 0 / .05); transition: background .1s, border-color .1s, opacity .12s; }
     .btn:hover { background: var(--pressed); }
-    .btn-danger { border-color: color-mix(in srgb, var(--red) 25%, transparent); background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); }
-    .btn-danger:hover { background: color-mix(in srgb, var(--red) 18%, transparent); }
+    .btn:disabled { opacity: .55; cursor: default; }
+    .btn-danger { border-color: color-mix(in srgb, var(--red) 30%, transparent); background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--red); }
+    .btn-danger:hover { background: color-mix(in srgb, var(--red) 20%, transparent); }
+    .btn-warning { border-color: color-mix(in srgb, var(--orange) 34%, transparent); background: color-mix(in srgb, var(--orange) 12%, transparent); color: var(--orange); }
+    .btn-warning:hover { background: color-mix(in srgb, var(--orange) 20%, transparent); }
     .btn-sm { padding: 3px 9px; font-size: 11px; }
     .btn-icon { display: inline-flex; align-items: center; gap: var(--space-1); }
     .btn-icon > span[class*='i-f7-'] { width: 12px; height: 12px; }
     .btn-icon > span.rescan-icon { display: block; flex: none; width: 14px; height: 14px; }
-    [aria-busy='true'] > .rescan-icon { animation: disk-live-spin 1.2s linear infinite; }
+    [aria-busy='true'] > .rescan-icon,
+    [aria-busy='true'] > .busy-spin { animation: disk-live-spin 1.1s linear infinite; }
+    tr.is-cleaning-row { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+    tr.is-cleaning-row td { color: var(--secondary); }
     @media (prefers-reduced-motion: reduce) {
-      [aria-busy='true'] > .rescan-icon { animation: none; }
+      [aria-busy='true'] > .rescan-icon,
+      [aria-busy='true'] > .busy-spin { animation: none; }
     }
     .toast-glyph { width: 14px; height: 14px; flex-shrink: 0; }
     .view-link { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent); font-size: 13px; }
