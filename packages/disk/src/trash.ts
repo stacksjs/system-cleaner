@@ -74,7 +74,8 @@ export async function moveToTrash(
 
 async function viaSystemTrash(paths: string[]): Promise<{ ok: boolean, error?: string }> {
   try {
-    await runFile(SYSTEM_TRASH, paths.map(target => path.resolve(target)), { timeout: 30_000 })
+    const timeout = paths.length > 1 ? 60_000 : 30_000
+    await runFile(SYSTEM_TRASH, paths.map(target => path.resolve(target)), { timeout })
     return { ok: true }
   }
   catch (error) {
@@ -190,7 +191,7 @@ export async function moveManyToTrash(
       continue
     }
     try {
-      fs.lstatSync(p)
+      await fs.promises.lstat(p)
       valid.push(p)
     }
     catch (error) {
@@ -223,7 +224,7 @@ export async function moveManyToTrash(
     const remaining: string[] = []
     for (const p of batch) {
       try {
-        fs.lstatSync(p)
+        await fs.promises.lstat(p)
         remaining.push(p)
       }
       catch (error) {

@@ -111,8 +111,8 @@ export async function cleanupHistory(limit = 20): Promise<CleanupHistory> {
  */
 async function sizeOf(target: string): Promise<number> {
   try {
-    const stat = fs.lstatSync(target)
-    return stat.isDirectory() ? await getDirSize(target) : stat.size
+    const stat = await fs.promises.lstat(target)
+    return stat.isDirectory() ? await getDirSize(target, 5_000) : stat.size
   }
   catch {
     return 0
@@ -176,22 +176,46 @@ export async function bulkDelete(
       continue
     }
 
-    sizes.set(target, await sizeOf(target))
     deletable.push(target)
+  }
+
+  // Size deletable targets in parallel batches instead of serially so large
+  // selections start deleting promptly without blocking the event loop.
+  const SIZE_CONCURRENCY = 16
+  for (let i = 0; i < deletable.length; i += SIZE_CONCURRENCY) {
+    const batch = deletable.slice(i, i + SIZE_CONCURRENCY)
+    await Promise.all(batch.map(async (target) => {
+      sizes.set(target, await sizeOf(target))
+    }))
   }
 
   const succeeded: string[] = []
 
   if (mode === 'permanent') {
-    // Deepest first, so a child is removed before the parent that contains it.
-    const ordered = [...deletable].sort((a, b) => b.split(/[\\/]+/).length - a.split(/[\\/]+/).length)
-    for (const target of ordered) {
-      try {
-        fs.rmSync(target, { recursive: true, force: true })
-        succeeded.push(target)
-      }
-      catch (err) {
-        failed.push({ path: target, error: err instanceof Error ? err.message : 'Delete failed' })
+    // Deepest first, grouped by path depth so children finish before parents
+    // while sibling paths at the same depth delete concurrently via async rm.
+    const byDepth = new Map<number, string[]>()
+    for (const target of deletable) {
+      const depth = target.split(/[\\/]+/).length
+      const bucket = byDepth.get(depth)
+      if (bucket) bucket.push(target)
+      else byDepth.set(depth, [target])
+    }
+    const depths = [...byDepth.keys()].sort((a, b) => b - a)
+    const RM_CONCURRENCY = 8
+    for (const depth of depths) {
+      const level = byDepth.get(depth)!
+      for (let i = 0; i < level.length; i += RM_CONCURRENCY) {
+        const batch = level.slice(i, i + RM_CONCURRENCY)
+        await Promise.all(batch.map(async (target) => {
+          try {
+            await fs.promises.rm(target, { recursive: true, force: true })
+            succeeded.push(target)
+          }
+          catch (err) {
+            failed.push({ path: target, error: err instanceof Error ? err.message : 'Delete failed' })
+          }
+        }))
       }
     }
   }
