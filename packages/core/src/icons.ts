@@ -5,7 +5,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { listApplicationEntries } from './apps'
-import { parsePlistToObject } from './plist'
+import { parsePlistToObject, parsePlistToObjectAsync } from './plist'
 
 /**
  * Rendered app icons, cached between launches.
@@ -16,6 +16,27 @@ import { parsePlistToObject } from './plist'
  */
 const runFile = promisify(execFile)
 const pendingIcons = new Map<string, Promise<string | null>>()
+
+// Bound concurrent `sips` + `plutil` conversions so loading a table of 80+
+// uncached apps does not spawn 80 subprocesses on the same tick.
+const MAX_CONCURRENT_SIPS = 4
+let activeSips = 0
+const sipsQueue: Array<() => void> = []
+
+function withSipsSlot<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      activeSips++
+      task().then(resolve, reject).finally(() => {
+        activeSips--
+        const next = sipsQueue.shift()
+        if (next) next()
+      })
+    }
+    if (activeSips < MAX_CONCURRENT_SIPS) start()
+    else sipsQueue.push(start)
+  })
+}
 
 const CACHE_DIR = path.join(os.homedir(), 'Library/Caches/SystemCleaner/icons')
 
@@ -64,12 +85,51 @@ export function resolveAppIconFile(appPath: string): string | null {
   }
 }
 
-function cachePathFor(appPath: string, size: IconSize): string {
+/**
+ * Async version of {@link resolveAppIconFile} so icon lookups never block the
+ * agent event loop with synchronous `plutil` or `readdirSync` calls.
+ */
+export async function resolveAppIconFileAsync(appPath: string): Promise<string | null> {
+  const resources = path.join(appPath, 'Contents/Resources')
+
+  let declared: string | null = null
+  try {
+    const info = await parsePlistToObjectAsync(path.join(appPath, 'Contents/Info.plist'))
+    const value = info.CFBundleIconFile
+    if (typeof value === 'string' && value) declared = value
+  }
+  catch {
+    // An unreadable Info.plist is not fatal; the directory scan below still works.
+  }
+
+  if (declared) {
+    const named = declared.endsWith('.icns') ? declared : `${declared}.icns`
+    const candidate = path.join(resources, path.basename(named))
+    try {
+      await fs.promises.access(candidate)
+      return candidate
+    }
+    catch { /* fall back to scanning Resources/ */ }
+  }
+
+  try {
+    const entries = await fs.promises.readdir(resources)
+    const icns = entries.filter(name => name.toLowerCase().endsWith('.icns'))
+    if (icns.length === 0) return null
+    const preferred = icns.find(name => /appicon|^icon\b/i.test(name)) ?? icns[0]
+    return path.join(resources, preferred)
+  }
+  catch {
+    return null
+  }
+}
+
+async function cachePathForAsync(appPath: string, size: IconSize): Promise<string> {
   // Keyed on the bundle's path and mtime, so an app that updates its icon gets
   // a new file rather than serving the old one until someone clears the cache.
   let stamp = ''
   try {
-    stamp = String(fs.statSync(appPath).mtimeMs)
+    stamp = String((await fs.promises.stat(appPath)).mtimeMs)
   }
   catch {
     // A vanished bundle just gets a stable key; the render below will fail and
@@ -87,22 +147,26 @@ function cachePathFor(appPath: string, size: IconSize): string {
  * library to bundle. It is invoked argv-style — no shell — because the path
  * comes from a directory listing and may contain anything a filename may.
  */
-export function renderAppIcon(appPath: string, size: IconSize = 64): Promise<string | null> {
-  const cached = cachePathFor(appPath, size)
-  if (fs.existsSync(cached)) return Promise.resolve(cached)
+export async function renderAppIcon(appPath: string, size: IconSize = 64): Promise<string | null> {
+  const cached = await cachePathForAsync(appPath, size)
+  try {
+    await fs.promises.access(cached)
+    return cached
+  }
+  catch { /* cache miss */ }
 
   const pending = pendingIcons.get(cached)
   if (pending) return pending
 
-  const render = writeAppIcon(appPath, size, cached).finally(() => pendingIcons.delete(cached))
+  const render = withSipsSlot(() => writeAppIcon(appPath, size, cached)).finally(() => pendingIcons.delete(cached))
   pendingIcons.set(cached, render)
   return render
 }
 
 async function writeAppIcon(appPath: string, size: IconSize, cached: string): Promise<string | null> {
-  const staging = `${cached}.${process.pid}.tmp`
+  const staging = `${cached}.${process.pid}.${crypto.randomUUID()}.tmp`
   try {
-    const icns = resolveAppIconFile(appPath)
+    const icns = await resolveAppIconFileAsync(appPath)
     if (!icns) return null
 
     await fs.promises.mkdir(CACHE_DIR, { recursive: true })
