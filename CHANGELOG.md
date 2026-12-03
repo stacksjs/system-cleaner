@@ -1,5 +1,55 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.1.0...v1.2.0)
+
+## ✨ Features
+
+- **vpn**: upgrade to Localtunnels v0.3.11 and add kill switch, DNS, keygen, and diagnostics ([0ddf968](https://github.com/stacksjs/system-cleaner/commit/0ddf968)) _(by Chris)_
+- **bughq**: add opt-in bug & diagnostic reporting with PII scrubbing ([24077c2](https://github.com/stacksjs/system-cleaner/commit/24077c2)) _(by Chris)_
+- **ui**: upgrade deletion progress indicators, button loading states, and distinct Trash vs Delete colors ([aa2d985](https://github.com/stacksjs/system-cleaner/commit/aa2d985)) _(by Chris)_
+- **notifications**: add reliable native macOS notification delivery with agent fallback and Settings test ([b98b689](https://github.com/stacksjs/system-cleaner/commit/b98b689)) _(by Chris)_
+
+## 🐛 Bug Fixes
+
+- **bughq**: lazy-load DB preference hooks to preserve test DB isolation ([2c8431d](https://github.com/stacksjs/system-cleaner/commit/2c8431d)) _(by Chris)_
+- **ui**: preserve direct scanCleanupSizes(true) call in Quick Clean handlers ([14e0ab6](https://github.com/stacksjs/system-cleaner/commit/14e0ab6)) _(by Chris)_
+- **ui**: dedupe nested Quick Clean selections and show Full Disk Access notice ([c6a3ac3](https://github.com/stacksjs/system-cleaner/commit/c6a3ac3)) _(by Chris)_
+- **api,schedule**: filter unreadable TCC targets and dedupe nested sweeps ([b975542](https://github.com/stacksjs/system-cleaner/commit/b975542)) _(by Chris)_
+- **clean,core**: handle file targets, Data Vault skips, EPERM resilience, and nested dedupe ([664abe1](https://github.com/stacksjs/system-cleaner/commit/664abe1)) _(by Chris)_
+- **clean**: count empty directory blocks in post-clean fast path ([b73b691](https://github.com/stacksjs/system-cleaner/commit/b73b691)) _(by Chris)_
+
+## ⚡ Performance Improvements
+
+- **ui**: batch orphan cleaning state updates and debounce disk suggestion search ([0f5c1d1](https://github.com/stacksjs/system-cleaner/commit/0f5c1d1)) _(by Chris)_
+- **disk,uninstall**: reuse duplicate hash buffers and parallelize async remnant discovery ([baf5270](https://github.com/stacksjs/system-cleaner/commit/baf5270)) _(by Chris)_
+- **clean**: replace unbounded sync privacy sizing with async deadline-bounded walker ([cc44eb9](https://github.com/stacksjs/system-cleaner/commit/cc44eb9)) _(by Chris)_
+- **core**: use async plist lookup and cap concurrent sips icon renders ([d9de88f](https://github.com/stacksjs/system-cleaner/commit/d9de88f)) _(by Chris)_
+- **clean,uninstall,api**: use async non-blocking deletion and skip redundant post-clean du ([9e37a39](https://github.com/stacksjs/system-cleaner/commit/9e37a39)) _(by Chris)_
+- **cleanup,disk**: parallelize bulk pre-sizing and use async non-blocking deletion ([9e17f0e](https://github.com/stacksjs/system-cleaner/commit/9e17f0e)) _(by Chris)_
+- **ui**: pause hidden timers, tear down off-screen process sockets, and avoid JSON codegen ([18477b0](https://github.com/stacksjs/system-cleaner/commit/18477b0)) _(by Chris)_
+- **workers,monitor**: drop duplicate scan snapshots, mtime-guard progress reads, and fix macOS memory reporting ([d16d604](https://github.com/stacksjs/system-cleaner/commit/d16d604)) _(by Chris)_
+- **api,disk**: parallelize user-profile with timeouts and speed up project artifact scans ([e6d0e8f](https://github.com/stacksjs/system-cleaner/commit/e6d0e8f)) _(by Chris)_
+- **core,clean,uninstall**: eliminate sync plist, cask, and disk-info stalls on agent thread ([64b7386](https://github.com/stacksjs/system-cleaner/commit/64b7386)) _(by Chris)_
+
+## 💄 Styles
+
+- **ui**: sort button utility classes for pickier lint ([fe8adc6](https://github.com/stacksjs/system-cleaner/commit/fe8adc6)) _(by Chris)_
+
+## ✅ Tests
+
+- **bughq,vpn**: cover opt-in BugHQ reporting, PII scrubbing, and VPN kill switch/DNS ([9c7aa23](https://github.com/stacksjs/system-cleaner/commit/9c7aa23)) _(by Chris)_
+- **clean**: cover Quick Clean file targets, nested dedupe, Data Vaults, and EPERM ([fb85b28](https://github.com/stacksjs/system-cleaner/commit/fb85b28)) _(by Chris)_
+- **perf**: cover async plist, icon lookup, preserve removal, and privacy scan ([29ad01f](https://github.com/stacksjs/system-cleaner/commit/29ad01f)) _(by Chris)_
+- **ui**: cover removal progress, completion notifications, and distinct Trash vs Delete buttons ([8636c7e](https://github.com/stacksjs/system-cleaner/commit/8636c7e)) _(by Chris)_
+
+## 💚 Continuous Integration
+
+- **store**: handle queued App Store version state during Pantry listing sync ([ea4c897](https://github.com/stacksjs/system-cleaner/commit/ea4c897)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.0.2...v1.1.0)
 
 ## ✨ Features
