@@ -48,6 +48,20 @@ test('SystemCleaner blog builds via native Stacks BunPress pipeline with clean n
     const feedXml = readFileSync(join(outDir, 'feed.xml'), 'utf8')
     expect(feedXml).toContain('<title>SystemCleaner Blog</title>')
     expect(feedXml).toContain('https://system-cleaner.app/blog/introducing-system-cleaner')
+    expect(feedXml).toContain('<category>macOS</category>')
+    expect(feedXml).toContain('<content:encoded><![CDATA[')
+    expect(feedXml).toContain('https://system-cleaner.app/images/showcase/overview.jpg')
+
+    const feedJson = JSON.parse(readFileSync(join(outDir, 'feed.json'), 'utf8'))
+    expect(feedJson.version).toBe('https://jsonfeed.org/version/1.1')
+    expect(feedJson.feed_url).toBe('https://system-cleaner.app/blog/feed.json')
+    expect(feedJson.items[0].tags).toContain('macOS')
+    expect(feedJson.items[0].image).toBe('https://system-cleaner.app/images/showcase/overview.jpg')
+    expect(feedJson.items[0].content_html).toContain('CleanMyMac')
+
+    expect(indexHtml).toContain('application/rss+xml')
+    expect(indexHtml).toContain('application/feed+json')
+    expect(postHtml).toContain('application/rss+xml')
 
     const sitemapXml = readFileSync(join(outDir, 'sitemap.xml'), 'utf8')
     expect(sitemapXml).toContain('https://system-cleaner.app/blog')

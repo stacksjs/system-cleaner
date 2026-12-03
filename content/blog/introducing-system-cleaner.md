@@ -4,6 +4,12 @@ description: "We built SystemCleaner because our own Macs kept filling up with h
 date: 2026-12-03
 author: Chris Breuer
 authorBio: Creator of Stacks and SystemCleaner. Building native Mac tools and TypeScript software in the open.
+image: /images/showcase/overview.jpg
+tags:
+  - macOS
+  - Developer Tools
+  - Open Source
+  - SystemCleaner
 featured: true
 ---
 
