@@ -41,6 +41,7 @@ useEventListener('keydown', (event) => {
 
     <div class="desktop-nav">
       <MegaMenu />
+      <a class="nav-link" href="/blog">Blog</a>
       <a class="nav-link" href="/privacy" data-stx-link>Privacy</a>
     </div>
 
@@ -89,6 +90,7 @@ useEventListener('keydown', (event) => {
       <div class="mobile-links mobile-links-wide">
         <a class="nav-link" href="/features" data-stx-link @click="closeSheet()">All features</a>
         <a class="nav-link" href="/use-cases" data-stx-link @click="closeSheet()">All use cases</a>
+        <a class="nav-link" href="/blog" @click="closeSheet()">Blog</a>
         <a class="nav-link" href="/privacy" data-stx-link @click="closeSheet()">Privacy</a>
       </div>
       <div class="mobile-actions">

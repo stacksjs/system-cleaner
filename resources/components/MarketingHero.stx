@@ -40,6 +40,7 @@ export const sourceUrl = SOURCE_URL
         <li><span class="i-f7-lock-shield-fill" aria-hidden="true"></span>No account</li>
         <li><span class="i-f7-chevron-left-slash-chevron-right" aria-hidden="true"></span>Free and open source</li>
       </ul>
+      <a class="band-link" href="/blog/introducing-system-cleaner">Read the 1.0 launch post <span class="i-f7-arrow-right" aria-hidden="true"></span></a>
     </div>
 
     <div class="hero-visual">

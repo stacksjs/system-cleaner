@@ -77,6 +77,15 @@ export const tsCloud: TsCloudConfig = {
       domain: 'www.system-cleaner.app',
       redirect: { to: 'https://system-cleaner.app', status: 301 },
     },
+
+    blog: {
+      deploy: 'server',
+      root: 'dist/blog',
+      path: '/blog',
+      domain: 'system-cleaner.app',
+      build: 'bun run build:blog',
+      pathRewriteStyle: 'directory',
+    },
   },
 
   infrastructure: {

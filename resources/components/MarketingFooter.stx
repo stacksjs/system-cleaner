@@ -32,6 +32,7 @@ export const year = new Date().getFullYear()
       <div>
         <h2>Company</h2>
         <ul>
+          <li><a href="/blog">Blog</a></li>
           <li><a href="/privacy" data-stx-link>Privacy</a></li>
           <li><a href="https://stacksjs.com" rel="noreferrer">Built with Stacks</a></li>
         </ul>

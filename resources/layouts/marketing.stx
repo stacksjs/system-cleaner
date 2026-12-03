@@ -9,6 +9,7 @@
     <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)">
     <title>@yield('title')</title>
     <link rel="canonical" href="@yield('canonical')">
+    <link rel="alternate" type="application/rss+xml" title="SystemCleaner Blog" href="/blog/feed.xml">
     <link rel="icon" href="/images/systemcleaner-mark.svg" type="image/svg+xml">
     @appearanceBootstrap({
       storageKey: 'systemcleaner-appearance',
