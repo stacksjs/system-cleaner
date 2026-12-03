@@ -112,7 +112,7 @@ function writeRichFeeds(outDir: string, baseUrl: string): void {
   const contentDir = join(process.cwd(), 'content/blog')
   const posts = loadPosts({ dir: contentDir }).slice(0, 50).map((post) => {
     const file = join(contentDir, `${post.slug}.md`)
-    const parsed = existsSync(file) ? splitFrontmatter(readFileSync(file, 'utf8')) : { frontmatter: {}, body: post.body }
+    const parsed = existsSync(file) ? splitFrontmatter(readFileSync(file, 'utf8')) : { frontmatter: {}, body: '' }
     const fm = { ...post.frontmatter, ...parsed.frontmatter }
     const url = `${origin}/blog/${post.slug}`
     const contentHtml = absolutizeRelativeUrls(Bun.markdown.html(parsed.body), origin)
