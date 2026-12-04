@@ -45,9 +45,17 @@ export const size = Number($props.size) || 30
     fill="currentColor"
     d="M53.67 28.18 A22 22 0 1 1 35.82 10.33 L33.91 21.17 A11 11 0 1 0 42.83 30.09 Z"
   />
-  <!-- The arc is the brand colour in both modes, so it is not themed. -->
+  <!-- The arc is the brand purple in both modes, so it is not themed. Each
+       instance names its own gradient: two marks on a page (nav and footer)
+       must not resolve the other's id. -->
+  <defs>
+    <linearGradient id="brand-slice-{{ size }}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b061ff" />
+      <stop offset="1" stop-color="#7a2fe0" />
+    </linearGradient>
+  </defs>
   <path
-    fill="#087cf0"
+    fill="url(#brand-slice-{{ size }})"
     d="M40.73 6.81 A24 24 0 0 1 57.19 23.27 L46.62 26.30 A13 13 0 0 0 37.70 17.38 Z"
   />
 </svg>

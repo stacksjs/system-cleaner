@@ -12,6 +12,9 @@
     <link rel="alternate" type="application/rss+xml" title="SystemCleaner Blog" href="/blog/feed.xml">
     <link rel="alternate" type="application/feed+json" title="SystemCleaner Blog" href="/blog/feed.json">
     <link rel="icon" href="/images/systemcleaner-mark.svg" type="image/svg+xml">
+    <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
     @appearanceBootstrap({
       storageKey: 'systemcleaner-appearance',
       appearance: { key: 'sidebarStyle', attribute: 'appearance', allowed: ['macos'], default: 'macos' },

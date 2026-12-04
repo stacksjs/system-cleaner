@@ -1,8 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
   <title id="title">SystemCleaner</title>
+  <defs>
+    <linearGradient id="systemcleaner-slice" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b061ff"/>
+      <stop offset="1" stop-color="#7a2fe0"/>
+    </linearGradient>
+  </defs>
   <style>@media (prefers-color-scheme: dark) { .systemcleaner-ink { fill: #f4f5f7; } }</style>
   <path class="systemcleaner-ink" fill="#20242b"
         d="M53.67 28.18 A22 22 0 1 1 35.82 10.33 L33.91 21.17 A11 11 0 1 0 42.83 30.09 Z"/>
-  <path fill="#087cf0"
+  <path fill="url(#systemcleaner-slice)"
         d="M40.73 6.81 A24 24 0 0 1 57.19 23.27 L46.62 26.30 A13 13 0 0 0 37.70 17.38 Z"/>
 </svg>

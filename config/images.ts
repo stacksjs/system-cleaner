@@ -22,8 +22,8 @@ export default {
     manifest: {
       name: 'SystemCleaner',
       shortName: 'SystemCleaner',
-      themeColor: '#0a84ff',
-      backgroundColor: '#1a1a1c',
+      themeColor: '#7a2fe0',
+      backgroundColor: '#1a0837',
     },
   },
 } satisfies ImagesConfig
