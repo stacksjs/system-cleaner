@@ -35,7 +35,7 @@ const config: BlogConfig = {
   enableSearch: false,
   siteTitle: 'SystemCleaner',
   author: 'Chris Breuer',
-  url: 'https://system-cleaner.app',
+  url: 'https://systemcleaner.app',
   nav: [
     { text: 'Home', link: '/' },
     { text: 'Features', link: '/features' },
