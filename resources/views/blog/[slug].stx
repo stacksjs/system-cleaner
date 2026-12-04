@@ -1,0 +1,148 @@
+@extends('layouts/marketing')
+
+<script server>
+  import { loadPost as loadHeadPost } from '@stacksjs/cms/blog'
+
+  const headPost = loadHeadPost(useRoute().params?.slug)
+  export const headTitle = headPost ? `${headPost.title} - SystemCleaner` : 'Post not found - SystemCleaner'
+  export const headDescription = headPost?.description ?? ''
+  export const headCanonical = headPost ? `https://systemcleaner.app/blog/${headPost.slug}` : 'https://systemcleaner.app/blog'
+</script>
+
+@section('title'){{ headTitle }}@endsection
+@section('description'){{ headDescription }}@endsection
+@section('canonical'){{ headCanonical }}@endsection
+
+@section('content')
+<script server>
+  /**
+   * One post: /blog/{slug}, from content/blog/{slug}.md (`@stacksjs/cms/blog`).
+   *
+   * Server-rendered with its head decided here, so a link preview gets the
+   * post's own title, description and picture, and an unknown or draft post
+   * is a real 404.
+   */
+  import { articleHead } from '@stacksjs/cms/article'
+  import { formatPostDate, loadPost, loadPosts, renderPostBody } from '@stacksjs/cms/blog'
+  import blogConfig from '~/config/blog'
+
+  const route = useRoute()
+  const found = loadPost(route.params?.slug)
+  if (!found)
+    notFound()
+
+  const site = (blogConfig.url || 'https://systemcleaner.app').replace(/\/+$/, '')
+
+  export const post = found
+  export const html = found ? renderPostBody(found.body) : ''
+  export const dateLabel = found ? formatPostDate(found.date) : ''
+  export const readLabel = found ? `${found.minutes || 1} min read` : ''
+  export const author = found?.frontmatter?.author || blogConfig.author || ''
+  export const authorBio = found?.frontmatter?.authorBio || ''
+  export const tags = found?.tags ?? []
+  // Figures, image grids, zoom and embeds from the CMS article renderer.
+  export const articleStyles = found ? articleHead() : ''
+  export const others = loadPosts()
+    .filter(other => other.slug !== found?.slug)
+    .slice(0, 2)
+    .map(other => ({ ...other, dateLabel: formatPostDate(other.date) }))
+
+  const url = found ? `${site}/blog/${found.slug}` : `${site}/blog`
+  const image = found?.image ? `${site}${found.image}` : `${site}/images/showcase/overview.jpg`
+
+  useHead(found
+    ? {
+        meta: [
+          { name: 'author', content: author },
+          { property: 'og:type', content: 'article' },
+          { property: 'og:title', content: found.title },
+          { property: 'og:description', content: found.description },
+          { property: 'og:url', content: url },
+          { property: 'og:image', content: image },
+          { property: 'article:published_time', content: found.date },
+          { name: 'twitter:card', content: 'summary_large_image' },
+        ],
+        script: [{
+          type: 'application/ld+json',
+          children: JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'BlogPosting',
+            'headline': found.title,
+            'description': found.description,
+            'datePublished': found.date,
+            'image': image,
+            'url': url,
+            'author': { '@type': 'Person', 'name': author },
+            'publisher': { '@type': 'Organization', 'name': 'SystemCleaner', 'url': site },
+          }),
+        }],
+      }
+    : { meta: [{ name: 'robots', content: 'noindex' }] })
+</script>
+
+  {!! articleStyles !!}
+
+  @if(post)
+    <header class="post-hero site-container">
+      <div class="tone-panel" data-tone="overview">
+        <a class="crumb" href="/blog" data-stx-link>
+          <span class="tone-tile"><span class="i-f7-chevron-left" aria-hidden="true"></span></span>
+          All posts
+        </a>
+        <h1>{{ post.title }}</h1>
+        <p class="hero-lede">{{ post.description }}</p>
+        <p class="post-hero-meta">
+          <span>{{ author }}</span>
+          <span aria-hidden="true">&middot;</span>
+          <time datetime="{{ post.date }}">{{ dateLabel }}</time>
+          <span aria-hidden="true">&middot;</span>
+          <span>{{ readLabel }}</span>
+        </p>
+      </div>
+    </header>
+
+    <article class="site-container post-layout">
+      <div class="post-body">
+        {!! html !!}
+      </div>
+
+      <footer class="post-foot">
+        @if(tags.length)
+          <ul class="post-tags" aria-label="Topics">
+            @foreach (tags as tag)
+              <li>{{ tag }}</li>
+            @endforeach
+          </ul>
+        @endif
+        @if(authorBio)
+          <div class="post-author">
+            <strong>{{ author }}</strong>
+            <p>{{ authorBio }}</p>
+          </div>
+        @endif
+      </footer>
+    </article>
+
+    @if(others.length)
+      <section class="site-container post-more" aria-labelledby="more-posts">
+        <h2 id="more-posts" class="sub-title">More from the blog</h2>
+        <ul class="card-list">
+          @foreach (others as other)
+            <li>
+              <a href="/blog/{{ other.slug }}" data-stx-link>
+                <span class="tone-tile"><span class="i-f7-doc-richtext" aria-hidden="true"></span></span>
+                <span>
+                  <strong>{{ other.title }}</strong>
+                  <small>{{ other.dateLabel }}</small>
+                </span>
+                <span class="arrow i-f7-arrow-right" aria-hidden="true"></span>
+              </a>
+            </li>
+          @endforeach
+        </ul>
+      </section>
+    @endif
+  @endif
+
+  <MarketingDownload />
+@endsection

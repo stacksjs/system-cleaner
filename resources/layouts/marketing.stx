@@ -10,6 +10,7 @@
     <title>@yield('title')</title>
     <link rel="canonical" href="@yield('canonical')">
     <link rel="alternate" type="application/rss+xml" title="SystemCleaner Blog" href="/blog/feed.xml">
+    <link rel="alternate" type="application/feed+json" title="SystemCleaner Blog" href="/blog/feed.json">
     <link rel="icon" href="/images/systemcleaner-mark.svg" type="image/svg+xml">
     @appearanceBootstrap({
       storageKey: 'systemcleaner-appearance',
@@ -482,6 +483,75 @@
       .source-link { display: inline-flex; align-items: center; gap: 7px; color: var(--accent); font-size: 14px; font-weight: 650; }
       .source-link span { width: 14px; height: 14px; }
 
+      /* ---------- Blog ---------- */
+      .blog-index { display: grid; gap: 28px; padding-top: 40px; }
+      .post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 13.5px; font-weight: 550; font-variant-numeric: tabular-nums; }
+      .post-excerpt { margin: 12px 0 0; color: var(--body); font-size: 16px; line-height: 1.62; }
+      .post-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 0; padding: 0; list-style: none; }
+      .post-tags li { padding: 5px 11px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent); font-size: 12.5px; font-weight: 620; }
+      .post-lead {
+        display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: clamp(24px, 4vw, 48px); align-items: center;
+        padding: 14px; border: 1px solid var(--line); border-radius: var(--r-stage); background: var(--surface);
+        transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+      }
+      .post-lead:hover { border-color: var(--line-strong); box-shadow: var(--shadow-sm); transform: translateY(-2px); }
+      .post-lead-media, .post-card-media { overflow: hidden; margin: 0; border-radius: calc(var(--r-stage) - 8px); background: var(--surface-soft); }
+      .post-lead-media img, .post-card-media img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; transition: transform .5s cubic-bezier(.2, .8, .2, 1); }
+      .post-lead:hover .post-lead-media img, .post-card:hover .post-card-media img { transform: scale(1.02); }
+      .post-lead-copy { padding: clamp(8px, 2vw, 24px) clamp(8px, 2vw, 24px) clamp(8px, 2vw, 24px) 0; }
+      .post-lead h2 { margin: 12px 0 0; font-size: clamp(26px, 2.8vw, 36px); font-weight: 670; line-height: 1.1; letter-spacing: -.035em; }
+      .post-read { display: inline-flex; align-items: center; gap: 7px; margin-top: 24px; color: var(--accent); font-size: 14px; font-weight: 650; }
+      .post-read span { width: 14px; height: 14px; transition: transform .18s ease; }
+      .post-lead:hover .post-read span { transform: translateX(3px); }
+      .post-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+      .post-card { display: grid; gap: 12px; align-content: start; padding: 12px 12px 24px; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--surface); transition: border-color .2s ease, transform .2s ease; }
+      .post-card:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+      .post-card .post-meta, .post-card h3, .post-card .post-excerpt { padding-inline: 10px; }
+      .post-card h3 { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.2; letter-spacing: -.025em; }
+      .post-card .post-excerpt { margin: 0; font-size: 15px; }
+      .post-empty { color: var(--muted); }
+      .feed-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 18px 22px; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--surface); }
+      .feed-strip p { margin: 0; color: var(--body); font-size: 15px; line-height: 1.5; }
+      .feed-links { display: flex; gap: 8px; }
+
+      .post-hero { padding-top: 14px; }
+      .post-hero .tone-panel { padding: clamp(34px, 5vw, 64px); }
+      .post-hero h1 { max-width: 22ch; margin: 0; font-size: clamp(34px, 4.4vw, 58px); font-weight: 690; line-height: 1.03; letter-spacing: -.045em; }
+      .post-hero .hero-lede { max-width: 62ch; }
+      .post-hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 26px 0 0; color: rgb(255 255 255 / .82); font-size: 14px; font-weight: 600; }
+      .post-layout { max-width: 72ch; padding-block: 56px 24px; }
+      .post-body { --me-radius: var(--r-panel); --me-caption-color: var(--muted); color: var(--body); font-size: 17.5px; line-height: 1.75; }
+      .post-body > * + * { margin-top: 1.15em; }
+      .post-body > :first-child { margin-top: 0; }
+      .post-body h2 { margin-top: 2.2em; color: var(--ink); font-size: clamp(23px, 2.4vw, 29px); font-weight: 670; line-height: 1.2; letter-spacing: -.03em; }
+      .post-body h3 { margin-top: 1.8em; color: var(--ink); font-size: 20px; font-weight: 650; letter-spacing: -.022em; }
+      .post-body h2 + *, .post-body h3 + * { margin-top: .65em; }
+      .post-body p { margin-bottom: 0; }
+      .post-body a { color: var(--accent); font-weight: 560; text-decoration: underline; text-decoration-color: var(--accent-glow); text-underline-offset: 3px; }
+      .post-body a:hover { text-decoration-color: currentColor; }
+      .post-body strong { color: var(--ink); font-weight: 640; }
+      .post-body ul, .post-body ol { padding-left: 1.3em; }
+      .post-body li + li { margin-top: .45em; }
+      .post-body li::marker { color: var(--accent); }
+      .post-body blockquote { margin-inline: 0; padding-left: 1.1em; border-left: 3px solid var(--accent); color: var(--ink); }
+      .post-body code { padding: .15em .4em; border-radius: 6px; background: var(--surface-soft); color: var(--ink); font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .86em; overflow-wrap: anywhere; }
+      .post-body pre { overflow-x: auto; padding: 1em 1.2em; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--surface); font-size: .88em; line-height: 1.6; }
+      .post-body pre code { padding: 0; background: none; overflow-wrap: normal; }
+      .post-body img { max-width: 100%; height: auto; border-radius: var(--r-panel); box-shadow: var(--shadow-sm); }
+      .post-body hr { margin-block: 2.4em; border: 0; border-top: 1px solid var(--line); }
+      .post-foot { display: grid; gap: 22px; margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--line); }
+      .post-foot .post-tags { margin: 0; }
+      .post-author strong { color: var(--ink); font-size: 15px; }
+      .post-author p { margin: 4px 0 0; color: var(--body); font-size: 14.5px; line-height: 1.55; }
+      .post-more { padding-block: 32px 40px; }
+
+      /* ---------- Latest from the blog (home) ---------- */
+      .latest { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: clamp(28px, 5vw, 64px); align-items: center; }
+      .latest-head .section-intro { margin-bottom: 22px; }
+      .latest .post-lead { grid-template-columns: minmax(0, 1fr); }
+      .latest .post-lead-copy { padding: 6px 12px 14px; }
+      .latest-title { margin: 10px 0 0; font-size: clamp(21px, 2.2vw, 26px); font-weight: 660; line-height: 1.15; letter-spacing: -.03em; }
+
       /* ---------- Motion ---------- */
       @media (prefers-reduced-motion: no-preference) {
         .orb-body { animation: orb-float 6s ease-in-out infinite; }
@@ -539,6 +609,8 @@
         .page-hero .tone-panel { grid-template-columns: minmax(0, 1fr); }
         .page-hero .orb { display: none; }
         .footer-inner { grid-template-columns: minmax(0, 1fr); }
+        .post-lead, .latest { grid-template-columns: minmax(0, 1fr); }
+        .post-lead-copy { padding: 4px 10px 14px; }
       }
       @media (max-width: 640px) {
         .site-container { width: min(100% - 32px, 1180px); }
@@ -549,6 +621,9 @@
         .subscribe-form .button { width: 100%; }
         .footer-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
         .footer-base { flex-direction: column; align-items: flex-start; }
+        .post-grid { grid-template-columns: minmax(0, 1fr); }
+        .feed-strip { grid-template-columns: auto minmax(0, 1fr); }
+        .feed-links { grid-column: 1 / -1; }
         :root { --r-stage: 22px; }
       }
       @media (prefers-reduced-motion: reduce) {

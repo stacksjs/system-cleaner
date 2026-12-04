@@ -1,0 +1,43 @@
+<script server>
+// The newest post (featured first) from content/blog, read through the same
+// `@stacksjs/cms/blog` loader as the blog pages and the feeds, so the home
+// page never links a post the blog has dropped or hides one it has added.
+import { formatPostDate, loadPosts } from '@stacksjs/cms/blog'
+
+const newest = loadPosts()[0]
+
+export const post = newest
+  ? { ...newest, dateLabel: formatPostDate(newest.date), readLabel: `${newest.minutes || 1} min read` }
+  : null
+</script>
+
+@if(post)
+  <section class="section site-container" aria-labelledby="latest-title">
+    <div class="latest">
+      <div class="latest-head">
+        <h2 id="latest-title">From the blog</h2>
+        <p class="section-intro">Why we built it, what it deletes and what it leaves alone, and what changes in each release.</p>
+        <a class="button button-secondary" href="/blog" data-stx-link>
+          All posts
+          <span class="h-4 w-4 i-f7-arrow-right" aria-hidden="true"></span>
+        </a>
+      </div>
+      <a class="post-lead" href="/blog/{{ post.slug }}" data-stx-link>
+        @if(post.image)
+          <figure class="post-lead-media">
+            <img src="{{ post.image }}" width="1600" height="900" loading="lazy" decoding="async" alt="{{ post.imageAlt || '' }}" />
+          </figure>
+        @endif
+        <div class="post-lead-copy">
+          <p class="post-meta">
+            <time datetime="{{ post.date }}">{{ post.dateLabel }}</time>
+            <span aria-hidden="true">&middot;</span>
+            <span>{{ post.readLabel }}</span>
+          </p>
+          <h3 class="latest-title">{{ post.title }}</h3>
+          <span class="post-read">Read the post <span class="i-f7-arrow-right" aria-hidden="true"></span></span>
+        </div>
+      </a>
+    </div>
+  </section>
+@endif

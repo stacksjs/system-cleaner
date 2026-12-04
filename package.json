@@ -11,7 +11,6 @@
     "dev": "bun ./scripts/build-client-scripts.ts && ./buddy dev",
     "build": "bun ./scripts/build-client-scripts.ts && ./buddy build views",
     "build:scripts": "bun ./scripts/build-client-scripts.ts",
-    "build:blog": "bun ./scripts/build-blog.ts",
     "build:binaries": "bun ./scripts/build-binaries.ts",
     "build:app": "./buddy build",
     "build:app-store": "bun scripts/build-app-store.ts",

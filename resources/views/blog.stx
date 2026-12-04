@@ -1,0 +1,102 @@
+@extends('layouts/marketing')
+
+@section('title', 'Blog - SystemCleaner')
+@section('description', 'Release notes and dispatches from building SystemCleaner, a free, open-source Mac cleaner that runs every scan on your Mac.')
+@section('canonical', 'https://systemcleaner.app/blog')
+
+@section('content')
+<script server>
+  /**
+   * The blog's front page: every published post in content/blog, featured
+   * first and then newest, read through `@stacksjs/cms/blog`.
+   *
+   * This file's name matters as much as its content: because
+   * resources/views/blog.stx exists, the views server answers /blog/feed.xml,
+   * /blog/feed.json and /blog/sitemap.xml itself, lists the posts in
+   * /sitemap.xml, and leaves /blog and /blog/{slug} to these pages.
+   */
+  import { formatPostDate, loadPosts } from '@stacksjs/cms/blog'
+
+  const all = loadPosts().map(post => ({
+    ...post,
+    dateLabel: formatPostDate(post.date),
+    tagList: (post.tags ?? []).slice(0, 3),
+    readLabel: `${post.minutes || 1} min read`,
+  }))
+
+  export const lead = all[0] ?? null
+  export const rest = all.slice(1)
+</script>
+
+  <MarketingPageHero
+    tone="overview"
+    icon="i-f7-doc-richtext"
+    crumb="Blog"
+    crumbIcon="i-f7-doc-richtext"
+    title="Notes from building SystemCleaner"
+    lede="Release notes, the reasoning behind what the app deletes and what it leaves alone, and what we learn running it on our own Macs."
+    secondaryHref="/blog/feed.xml"
+    secondaryLabel="Subscribe via RSS"
+  />
+
+  <section class="section blog-index site-container" aria-label="Posts">
+    @if(lead)
+      <a class="post-lead" href="/blog/{{ lead.slug }}" data-stx-link>
+        @if(lead.image)
+          <figure class="post-lead-media">
+            <img src="{{ lead.image }}" width="1600" height="900" alt="{{ lead.imageAlt || '' }}" fetchpriority="high" />
+          </figure>
+        @endif
+        <div class="post-lead-copy">
+          <p class="post-meta">
+            <time datetime="{{ lead.date }}">{{ lead.dateLabel }}</time>
+            <span aria-hidden="true">&middot;</span>
+            <span>{{ lead.readLabel }}</span>
+          </p>
+          <h2>{{ lead.title }}</h2>
+          <p class="post-excerpt">{{ lead.description }}</p>
+          <ul class="post-tags" aria-label="Topics">
+            @foreach (lead.tagList as tag)
+              <li>{{ tag }}</li>
+            @endforeach
+          </ul>
+          <span class="post-read">Read the post <span class="i-f7-arrow-right" aria-hidden="true"></span></span>
+        </div>
+      </a>
+    @else
+      <p class="post-empty">The first post is on its way.</p>
+    @endif
+
+    @if(rest.length)
+      <div class="post-grid">
+        @foreach (rest as post)
+          <a class="post-card" href="/blog/{{ post.slug }}" data-stx-link>
+            @if(post.image)
+              <figure class="post-card-media">
+                <img src="{{ post.image }}" width="1600" height="900" loading="lazy" decoding="async" alt="{{ post.imageAlt || '' }}" />
+              </figure>
+            @endif
+            <p class="post-meta">
+              <time datetime="{{ post.date }}">{{ post.dateLabel }}</time>
+              <span aria-hidden="true">&middot;</span>
+              <span>{{ post.readLabel }}</span>
+            </p>
+            <h3>{{ post.title }}</h3>
+            <p class="post-excerpt">{{ post.description }}</p>
+          </a>
+        @endforeach
+      </div>
+    @endif
+
+    <div class="feed-strip">
+      <span class="tone-tile"><span class="i-f7-antenna-radiowaves-left-right" aria-hidden="true"></span></span>
+      <p>Follow along in any feed reader. Each post comes through in full, images included.</p>
+      <div class="feed-links">
+        <a class="button button-secondary" href="/blog/feed.xml">RSS</a>
+        <a class="button button-secondary" href="/blog/feed.json">JSON Feed</a>
+      </div>
+    </div>
+  </section>
+
+  <MarketingDownload />
+@endsection
