@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-/* eslint-disable no-console */
+/* eslint-disable no-console, ts/no-top-level-await */
 /**
  * Render the app icon and everything derived from it.
  *

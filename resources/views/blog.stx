@@ -39,7 +39,7 @@
     secondaryLabel="Subscribe via RSS"
   />
 
-  <section class="section blog-index site-container" aria-label="Posts">
+  <section class="blog-index section site-container" aria-label="Posts">
     @if(lead)
       <a class="post-lead" href="/blog/{{ lead.slug }}" data-stx-link>
         @if(lead.image)

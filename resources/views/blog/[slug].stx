@@ -101,7 +101,7 @@
       </div>
     </header>
 
-    <article class="site-container post-layout">
+    <article class="post-layout site-container">
       <div class="post-body">
         {!! html !!}
       </div>
@@ -124,7 +124,7 @@
     </article>
 
     @if(others.length)
-      <section class="site-container post-more" aria-labelledby="more-posts">
+      <section class="post-more site-container" aria-labelledby="more-posts">
         <h2 id="more-posts" class="sub-title">More from the blog</h2>
         <ul class="card-list">
           @foreach (others as other)
