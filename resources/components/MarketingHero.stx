@@ -35,7 +35,7 @@ export const sourceUrl = SOURCE_URL
         @endif
       </div>
       <ul class="chips" aria-label="Requirements">
-        <li><span class="i-f7-desktopcomputer" aria-hidden="true"></span>macOS 14 or later</li>
+        <li><span class="i-f7-desktopcomputer" aria-hidden="true"></span>macOS 15 or later</li>
         <li><span class="i-f7-bolt-fill" aria-hidden="true"></span>Apple silicon</li>
         <li><span class="i-f7-lock-shield-fill" aria-hidden="true"></span>No account</li>
         <li><span class="i-f7-chevron-left-slash-chevron-right" aria-hidden="true"></span>Free and open source</li>

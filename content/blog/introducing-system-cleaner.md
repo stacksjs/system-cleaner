@@ -55,7 +55,7 @@ Once the core engine was in place, we added the rest of the Mac maintenance tool
 
 ## How to try it
 
-SystemCleaner requires macOS 14 Sonoma or later on an Apple silicon Mac.
+SystemCleaner requires macOS 15 Sequoia or later on an Apple silicon Mac.
 
 Download the signed and notarized disk image from the [latest GitHub release](https://github.com/stacksjs/system-cleaner/releases/latest), open the `.dmg`, and drag SystemCleaner into Applications. Software Update inside Settings checks for new versions so you can update in place when we ship improvements.
 

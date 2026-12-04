@@ -32,7 +32,7 @@ and every destructive action is reviewable before it happens.
 Download the latest signed build from
 [Releases](https://github.com/stacksjs/system-cleaner/releases/latest).
 
-Requires **macOS 14 Sonoma or later** on **Apple silicon**.
+Requires **macOS 15 Sequoia or later** on **Apple silicon**.
 
 ## Privacy
 

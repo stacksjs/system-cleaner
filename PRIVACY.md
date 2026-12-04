@@ -33,13 +33,23 @@ you choose to give it.
 ## What never leaves your Mac
 
 None of the above is transmitted, logged remotely or written to any service.
-There is no telemetry, no crash reporter, no analytics and no advertising
-identifier. The app needs no account, so there is nothing to attach a profile
-to. SystemCleaner collects no personal data.
+There is no telemetry, no analytics and no advertising identifier. The app
+needs no account, so there is nothing to attach a profile to. SystemCleaner
+collects no personal data.
+
+## Bug reports, only if you ask
+
+Bug reports are off until you turn them on. With "Share bug & crash reports"
+enabled in Settings, under Privacy, the app sends errors and the diagnostics of
+a cleanup that failed to BugHQ. Without it, a failed cleanup offers a one-time
+"Share report with BugHQ" button and sends nothing unless you press it. Before
+anything leaves your Mac, home folder paths are shortened to `~/`, so your user
+name is not in them, and tokens and keys are removed. A report never contains
+file contents, scan results or your browsing data.
 
 ## When the app uses the network
 
-SystemCleaner reaches the network in three situations, and only one of them
+SystemCleaner reaches the network in these situations, and only the first
 happens on its own:
 
 1. **A daily check for a new version of SystemCleaner** (the downloaded edition
@@ -55,9 +65,16 @@ happens on its own:
    newer than what you have installed.
 3. **Downloading a new version of SystemCleaner**, when you press Download in
    Software Update (the downloaded edition only).
+4. **The VPN**, when you set it up and connect (the downloaded edition only).
+   Installing the Localtunnels core downloads it from its release on GitHub, and
+   connecting sends your traffic through the tunnel you chose. The app does not
+   route anything through it on its own.
+5. **Bug reports**, only if you turned them on or pressed "Share report with
+   BugHQ", as described above.
 
-Opening the app, scanning and cleaning send nothing anywhere, and none of these
-requests carries information about your Mac or its contents.
+Opening the app, scanning and cleaning send nothing anywhere. Apart from a bug
+report you chose to send, none of these requests carries information about your
+Mac or its contents.
 
 ## The website
 

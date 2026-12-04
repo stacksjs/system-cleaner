@@ -32,7 +32,7 @@ that fix stuck menus and wrong fonts.
 
 ## Requirements
 
-macOS 14 Sonoma or later, on Apple silicon.
+macOS 15 Sequoia or later, on Apple silicon.
 
 ## Privacy
 

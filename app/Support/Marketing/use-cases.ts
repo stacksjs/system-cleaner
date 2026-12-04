@@ -290,7 +290,7 @@ export const USE_CASES: MarketingUseCase[] = [
     description: 'SystemCleaner needs no account and no subscription, and sends nothing about your Mac anywhere. It runs locally, reads only what it shows you, and gives you an inventory of the things that quietly run on your Mac: browser extensions, launch agents, and daemons.',
     icon: 'lock-shield-fill',
     metric: 'Zero telemetry',
-    detail: 'No account, no analytics script, no crash reporter, no advertising identifier.',
+    detail: 'No account, no analytics script, no advertising identifier. Bug reports stay off unless you turn them on.',
     reclaims: [
       {
         title: 'What you can audit',
