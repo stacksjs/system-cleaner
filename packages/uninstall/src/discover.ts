@@ -69,6 +69,20 @@ export async function discoverApps(includeSystemApps = false): Promise<AppInfo[]
 /**
  * Get detailed info about a specific app
  */
+/**
+ * A bundle's creation time, or null when it cannot be when the app arrived.
+ *
+ * Apps unpacked from a zip keep the archive's DOS timestamp, and an entry
+ * with none set unpacks at the DOS epoch: 1980-01-01, which a western
+ * timezone shows as December 31, 1979. No Mac app was installed before the
+ * Mac existed, so anything earlier than 1984 is reported as unknown.
+ */
+export function plausibleInstallDate(birthtime: Date | null | undefined): Date | null {
+  if (!birthtime || Number.isNaN(birthtime.getTime()))
+    return null
+  return birthtime.getUTCFullYear() >= 1984 ? birthtime : null
+}
+
 export async function getAppInfo(appPath: string): Promise<AppInfo | null> {
   if (!appPath.toLowerCase().endsWith('.app'))
     return null
@@ -97,7 +111,7 @@ export async function getAppInfo(appPath: string): Promise<AppInfo | null> {
     path: appPath,
     iconPath: bundle.iconPath || '',
     sizeBytes: 0,
-    installDate: stat.birthtime || null,
+    installDate: plausibleInstallDate(stat.birthtime),
     isSystemApp: isSystem,
   }
 }
