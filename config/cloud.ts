@@ -21,7 +21,7 @@ export const tsCloud: TsCloudConfig = {
     production: {
       type: 'production',
       deployBranch: 'main',
-      domain: 'system-cleaner.app',
+      domain: 'systemcleaner.app',
     },
   },
 
@@ -29,7 +29,7 @@ export const tsCloud: TsCloudConfig = {
     main: {
       root: '.',
       path: '/',
-      domain: 'system-cleaner.app',
+      domain: 'systemcleaner.app',
       // `buddy serve` is the framework's production entrypoint (STX views +
       // /api proxy + coming-soon/maintenance gate). There is nothing for this
       // app to add on top of it, so it runs the command rather than compiling
@@ -45,7 +45,7 @@ export const tsCloud: TsCloudConfig = {
         PORT: '3080',
         APP_ENV: 'production',
         NODE_ENV: 'production',
-        APP_URL: 'https://system-cleaner.app',
+        APP_URL: 'https://systemcleaner.app',
         API_URL: 'http://127.0.0.1:3081',
         DB_CONNECTION: 'sqlite',
         DB_DATABASE_PATH: SHARED_DATABASE,
@@ -67,22 +67,37 @@ export const tsCloud: TsCloudConfig = {
         HOST: '127.0.0.1',
         APP_ENV: 'production',
         NODE_ENV: 'production',
-        APP_URL: 'https://system-cleaner.app',
+        APP_URL: 'https://systemcleaner.app',
         DB_CONNECTION: 'sqlite',
         DB_DATABASE_PATH: SHARED_DATABASE,
       },
     },
 
+    // Redirect-only sites: the gateway answers each host with a path-preserving
+    // 301 to the canonical domain, and the deploy publishes its A record at
+    // Porkbun. Each `www` host is declared here rather than left to the
+    // gateway's autoWww route, because DNS reconciliation only creates records
+    // for hosts a site names.
     www: {
+      domain: 'www.systemcleaner.app',
+      redirect: { to: 'https://systemcleaner.app', status: 301 },
+    },
+
+    legacy: {
+      domain: 'system-cleaner.app',
+      redirect: { to: 'https://systemcleaner.app', status: 301 },
+    },
+
+    legacyWww: {
       domain: 'www.system-cleaner.app',
-      redirect: { to: 'https://system-cleaner.app', status: 301 },
+      redirect: { to: 'https://systemcleaner.app', status: 301 },
     },
 
     blog: {
       deploy: 'server',
       root: 'dist/blog',
       path: '/blog',
-      domain: 'system-cleaner.app',
+      domain: 'systemcleaner.app',
       build: 'bun run build:blog',
       pathRewriteStyle: 'directory',
     },
@@ -91,7 +106,7 @@ export const tsCloud: TsCloudConfig = {
   infrastructure: {
     dns: {
       provider: 'porkbun',
-      domain: 'system-cleaner.app',
+      domain: 'systemcleaner.app',
     },
   },
 }

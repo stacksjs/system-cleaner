@@ -8,7 +8,7 @@ const useCases = USE_CASES
 
 @section('title', 'Use cases - SystemCleaner')
 @section('description', 'How developers, creative pros, gamers, students and privacy-minded Mac users get space back with SystemCleaner.')
-@section('canonical', 'https://system-cleaner.app/use-cases')
+@section('canonical', 'https://systemcleaner.app/use-cases')
 
 @section('content')
   <MarketingPageHero

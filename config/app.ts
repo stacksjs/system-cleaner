@@ -8,7 +8,7 @@ export default {
   url: env.APP_URL ?? 'localhost',
   appPath: '/app',
   devLaunch: 'native',
-  redirectUrls: ['www.system-cleaner.app'],
+  redirectUrls: ['www.systemcleaner.app', 'system-cleaner.app', 'www.system-cleaner.app'],
   debug: env.DEBUG ?? false,
   key: env.APP_KEY,
   maintenanceMode: env.APP_MAINTENANCE ?? false,

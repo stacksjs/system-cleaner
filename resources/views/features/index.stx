@@ -9,7 +9,7 @@ const count = FEATURES.length
 
 @section('title', 'Features - SystemCleaner')
 @section('description', 'Every SystemCleaner tool, grouped the way the app groups them: Cleanup, Storage, Performance, Applications and Protection.')
-@section('canonical', 'https://system-cleaner.app/features')
+@section('canonical', 'https://systemcleaner.app/features')
 
 @section('content')
   <MarketingPageHero

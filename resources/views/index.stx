@@ -2,7 +2,7 @@
 
 @section('title', 'SystemCleaner - See what is filling your Mac')
 @section('description', 'A free, open-source Mac cleaner that shows every file before it goes. Clear safe junk, find large files and duplicates, trim startup items and uninstall apps completely. Every scan runs on your Mac.')
-@section('canonical', 'https://system-cleaner.app/')
+@section('canonical', 'https://systemcleaner.app/')
 
 @section('content')
   <MarketingHero />

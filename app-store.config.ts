@@ -68,7 +68,7 @@ export default {
   description,
   keywords: 'cleaner,disk,storage,junk,cache,space,duplicates,large files,uninstall,leftovers,cleanup',
   whatsNew: latestWhatsNew(),
-  marketingUrl: 'https://system-cleaner.app',
+  marketingUrl: 'https://systemcleaner.app',
   supportUrl: 'https://github.com/stacksjs/system-cleaner/issues',
   privacyPolicyUrl: 'https://github.com/stacksjs/system-cleaner/blob/main/PRIVACY.md',
   copyright: '2026 Stacks.js',

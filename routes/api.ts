@@ -359,7 +359,7 @@ const AVATAR_PX = 128;
  */
 export default async function (router: Router) {
   // Every route below acts on the machine this process runs on. On the public
-  // system-cleaner.app deployment that machine is a shared web server, so the
+  // systemcleaner.app deployment that machine is a shared web server, so the
   // control plane is simply not registered there — an unregistered route 404s,
   // which is a stronger guarantee than a handler that remembers to check.
   if (!isLocalAgent())

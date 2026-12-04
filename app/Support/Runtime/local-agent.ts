@@ -7,7 +7,7 @@ import process from 'node:process'
  * The same STX application serves two very different things. Locally (the
  * desktop app, `buddy dev`) it is a control plane for *this* machine: it
  * deletes paths, kills processes, and shells out to `brew`. Deployed to
- * system-cleaner.app it is a marketing site, and every one of those endpoints
+ * systemcleaner.app it is a marketing site, and every one of those endpoints
  * would instead operate on a shared web server for whoever asked.
  *
  * The two share `config/ui.ts` -> `api-router.ts`, so the split has to be made

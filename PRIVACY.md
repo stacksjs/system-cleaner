@@ -3,7 +3,7 @@
 SystemCleaner reads your Mac to show you what is on it, and sends none of it anywhere.
 
 This policy covers the SystemCleaner app, both the edition downloaded from
-[system-cleaner.app](https://system-cleaner.app) and the edition on the Mac App
+[systemcleaner.app](https://systemcleaner.app) and the edition on the Mac App
 Store. It matches the privacy page on the website.
 
 ## What runs on your Mac
@@ -61,7 +61,7 @@ requests carries information about your Mac or its contents.
 
 ## The website
 
-[system-cleaner.app](https://system-cleaner.app) sets no tracking cookies and
+[systemcleaner.app](https://systemcleaner.app) sets no tracking cookies and
 runs no analytics. If you subscribe to release notes, your email address is
 stored for that mailing list and used for nothing else. Every message has an
 unsubscribe link.

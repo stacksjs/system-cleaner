@@ -2,7 +2,7 @@
 
 @section('title', 'Privacy - SystemCleaner')
 @section('description', 'SystemCleaner runs on your Mac and needs no account. Read what the app reads, and exactly when it goes online.')
-@section('canonical', 'https://system-cleaner.app/privacy')
+@section('canonical', 'https://systemcleaner.app/privacy')
 
 @section('content')
   <MarketingPageHero

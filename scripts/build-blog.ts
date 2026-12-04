@@ -188,7 +188,7 @@ ${newest ? `    <lastBuildDate>${escapeXml(newest)}</lastBuildDate>\n` : ''}${xm
 }
 
 export async function buildSystemCleanerBlog(outDir = 'dist/blog'): Promise<void> {
-  const baseUrl = blogConfig.url || 'https://system-cleaner.app'
+  const baseUrl = blogConfig.url || 'https://systemcleaner.app'
   await buildBlog({ outDir, baseUrl })
   polishBlogHtml(outDir, baseUrl)
   writeRichFeeds(outDir, baseUrl)
