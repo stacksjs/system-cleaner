@@ -3,6 +3,19 @@ import type { CloudConfig } from '@stacksjs/types'
 
 const SHARED_DATABASE = '/var/www/system-cleaner-shared/database/stacks.sqlite'
 
+const RELEASE_EXCLUDES = [
+  '*.sqlite',
+  '*.sqlite-shm',
+  '*.sqlite-wal',
+  '.env.production',
+  '.env.keys',
+  'storage/framework/app-store',
+  'storage/framework/desktop-dist',
+  'storage/framework/desktop-dmg',
+  'storage/framework/stx',
+  'storage/framework/debugbar',
+]
+
 export const tsCloud: TsCloudConfig = {
   project: {
     name: 'SystemCleaner',
@@ -50,6 +63,7 @@ export const tsCloud: TsCloudConfig = {
         DB_CONNECTION: 'sqlite',
         DB_DATABASE_PATH: SHARED_DATABASE,
       },
+      exclude: RELEASE_EXCLUDES,
     },
 
     api: {
@@ -71,6 +85,7 @@ export const tsCloud: TsCloudConfig = {
         DB_CONNECTION: 'sqlite',
         DB_DATABASE_PATH: SHARED_DATABASE,
       },
+      exclude: RELEASE_EXCLUDES,
     },
 
     // Redirect-only sites: the gateway answers each host with a path-preserving
