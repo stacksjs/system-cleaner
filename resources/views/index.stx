@@ -22,5 +22,7 @@
 
   <LatestPost />
 
+  <MarketingFaq />
+
   <MarketingDownload />
 @endsection

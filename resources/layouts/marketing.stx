@@ -555,6 +555,23 @@
       .latest .post-lead-copy { padding: 6px 12px 14px; }
       .latest-title { margin: 10px 0 0; font-size: clamp(21px, 2.2vw, 26px); font-weight: 660; line-height: 1.15; letter-spacing: -.03em; }
 
+      /* ---------- FAQ (home) ---------- */
+      .faq { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: clamp(28px, 5vw, 64px); align-items: start; }
+      .faq-list { display: grid; gap: 10px; }
+      .faq-item { border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--surface); transition: border-color .2s ease; }
+      .faq-item[open] { border-color: var(--line-strong); }
+      .faq-item summary {
+        display: flex; align-items: center; justify-content: space-between; gap: 16px;
+        padding: 18px 22px; color: var(--ink); font-size: 16px; font-weight: 640; letter-spacing: -.015em; cursor: pointer; list-style: none;
+      }
+      .faq-item summary::-webkit-details-marker { display: none; }
+      .faq-item summary::after { content: '+'; flex: none; color: var(--accent); font-size: 22px; font-weight: 500; line-height: 1; transition: transform .2s ease; }
+      .faq-item[open] summary::after { transform: rotate(45deg); }
+      .faq-item summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-panel); }
+      .faq-item p { max-width: 62ch; margin: 0; padding: 0 22px 20px; color: var(--body); font-size: 15.5px; line-height: 1.65; }
+      .faq-item a { color: var(--accent); font-weight: 600; }
+      .faq-item code { padding: .1em .35em; border-radius: 5px; background: var(--surface-soft); color: var(--ink); font-size: .88em; }
+
       /* ---------- Motion ---------- */
       @media (prefers-reduced-motion: no-preference) {
         .orb-body { animation: orb-float 6s ease-in-out infinite; }
@@ -612,7 +629,7 @@
         .page-hero .tone-panel { grid-template-columns: minmax(0, 1fr); }
         .page-hero .orb { display: none; }
         .footer-inner { grid-template-columns: minmax(0, 1fr); }
-        .post-lead, .latest { grid-template-columns: minmax(0, 1fr); }
+        .post-lead, .latest, .faq { grid-template-columns: minmax(0, 1fr); }
         .post-lead-copy { padding: 4px 10px 14px; }
       }
       @media (max-width: 640px) {

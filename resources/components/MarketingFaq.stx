@@ -1,0 +1,40 @@
+<!-- The questions people ask before they let a cleaner near their disk.
+     Every answer is checked against the code: what is deleted and what goes
+     to the Trash (packages/clean, app/Support/Cleanup/bulk-delete.ts), when
+     the app goes online (privacy.stx), and the system requirement
+     (app/Desktop/Info.plist.json). Change the answer when the code changes. -->
+<section class="section site-container" aria-labelledby="faq-title">
+  <div class="faq">
+    <div class="section-heading">
+      <h2 id="faq-title">Before you install</h2>
+      <p class="section-intro">The questions worth asking about any app that deletes files.</p>
+    </div>
+
+    <div class="faq-list">
+      <details class="faq-item" open>
+        <summary>Is it safe to delete what it finds?</summary>
+        <p>Quick Clean lists only caches, logs and build output that apps rebuild on their own, and shows every path and size before you press Clean. Those are deleted outright, because a cache sitting in the Trash still takes the space. Apps you uninstall and files you remove from Large Files or Duplicates go to the Trash by default, so you can put them back.</p>
+      </details>
+      <details class="faq-item">
+        <summary>Is it really free?</summary>
+        <p>Yes. There is no subscription, no paid tier and no account to create. The full source is on <a href="https://github.com/stacksjs/system-cleaner" rel="noreferrer">GitHub</a>.</p>
+      </details>
+      <details class="faq-item">
+        <summary>Does it send anything about my Mac?</summary>
+        <p>No. Every scan runs on your Mac. On its own the app only checks once a day for a new version of itself, which you can turn off, and bug reports are sent only if you turn them on. The <a href="/privacy" data-stx-link>privacy page</a> lists every time it goes online.</p>
+      </details>
+      <details class="faq-item">
+        <summary>Why does it ask for Full Disk Access?</summary>
+        <p>macOS keeps some caches and app data behind Full Disk Access. Without it SystemCleaner still works, and it tells you which items it could not read instead of quietly skipping them.</p>
+      </details>
+      <details class="faq-item">
+        <summary>What does it find on a developer's Mac?</summary>
+        <p>The weight that build tools leave behind: <code>node_modules</code>, Cargo <code>target</code> folders, <code>.zig-cache</code> and <code>zig-out</code>, Composer <code>vendor</code>, framework build output, and Xcode DerivedData. Developer Junk finds them inside your projects, next to the files that show a build happens there, so a folder that merely shares the name is left alone.</p>
+      </details>
+      <details class="faq-item">
+        <summary>Which Macs does it run on?</summary>
+        <p>macOS 15 Sequoia or later, on Apple silicon.</p>
+      </details>
+    </div>
+  </div>
+</section>
