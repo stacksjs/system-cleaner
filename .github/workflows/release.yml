@@ -117,6 +117,9 @@ jobs:
       # shell script that Windows cannot spawn.
       - name: Build the Windows desktop bundle
         run: bun scripts/build-desktop-windows.ts --skip-prepare
+        env:
+          # Inlined into the launcher at compile time (app/Desktop/bughq-key.ts).
+          BUGHQ_KEY: ${{ secrets.BUGHQ_KEY }}
 
       - name: Stage Windows release artifact
         uses: actions/upload-artifact@v4

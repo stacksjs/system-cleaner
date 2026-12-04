@@ -120,6 +120,8 @@ jobs:
           APPLE_APP_SIGNING_IDENTITY: ${{ steps.pantry.outputs.apple-signing-identity }}
           APPLE_INSTALLER_SIGNING_IDENTITY: ${{ steps.pantry.outputs.apple-signing-installer-identity }}
           APPLE_PROVISIONING_PROFILE: ${{ steps.pantry.outputs.apple-signing-provisioning-profile }}
+          # Inlined into the launcher at compile time (app/Desktop/bughq-key.ts).
+          BUGHQ_KEY: ${{ secrets.BUGHQ_KEY }}
 
       - name: ${{ (github.event_name == 'push' || inputs.upload) && 'Publish to App Store Connect via Pantry' || 'Validate against App Store Connect via Pantry' }}
         run: |

@@ -25,6 +25,8 @@ import * as path from 'node:path'
 import process from 'node:process'
 import { bundleLayout, dataDir as dataDirFor, runtimeSupports as probeRuntime, windowArgs } from './bundle'
 import { createProcessShutdown } from '../Support/Runtime/process-shutdown'
+// Runs at compile time; the key is inlined as a literal (see bughq-key.ts).
+import { bughqBuildKey } from './bughq-key' with { type: 'macro' }
 import { readRememberedPort, rememberPort } from '../Support/Runtime/agent-port'
 import { homeIsGranted, isMacAppStoreBackend, realHomeFolder } from '../../packages/core/src/sandbox'
 
@@ -187,6 +189,10 @@ const agent = Bun.spawn([process.execPath, 'agent'], {
     // exactly the case the flag exists to express.
     SYSTEM_CLEANER_AGENT: '1',
     SYSTEM_CLEANER_DESKTOP_SESSION: '1',
+    // The ingest key baked in at build time, unless the environment overrides
+    // it. Reporting itself stays opt-in: the agent sends nothing until the
+    // user turns it on or presses Send on a report.
+    BUGHQ_KEY: process.env.BUGHQ_KEY || bughqBuildKey(),
     SYSTEM_CLEANER_WEB_ROOT: webRoot,
     SYSTEM_CLEANER_MIGRATIONS: migrationsDir,
     SYSTEM_CLEANER_PORT: String(readRememberedPort(portFile)),

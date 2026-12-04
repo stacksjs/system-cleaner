@@ -57,6 +57,8 @@ jobs:
         env:
           DESKTOP_SIGNING_IDENTITY: ${{ vars.DESKTOP_SIGNING_IDENTITY_NAME }}
           DESKTOP_NOTARY_PROFILE: systemcleaner
+          # Inlined into the launcher at compile time (app/Desktop/bughq-key.ts).
+          BUGHQ_KEY: ${{ secrets.BUGHQ_KEY }}
 
       - name: Verify the notification sender matches the app bundle
         run: |
