@@ -68,33 +68,102 @@
 }
 @keyframes removal-indeterminate { to { background-position: 100% center; } }
 .removal-progress span { flex: none; font-variant-numeric: tabular-nums; }
-.removal-body details { margin-top: 4px; }
-.removal-body summary { width: fit-content; color: var(--accent); cursor: pointer; }
-.removal-body ul { padding-left: 16px; margin-top: 4px; max-height: 106px; overflow-y: auto; }
-.removal-report-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
-.removal-report-btn {
+.removal-description { margin-top: 1px; }
+
+.removal-stats { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.removal-stats li {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-inset);
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.removal-stats li[data-tone='good'] {
+  background: color-mix(in srgb, var(--green) 13%, var(--surface));
+  color: color-mix(in srgb, var(--green) 82%, var(--ink));
+}
+.removal-stats li[data-tone='warn'] {
+  background: color-mix(in srgb, var(--orange) 13%, var(--surface));
+  color: color-mix(in srgb, var(--orange) 82%, var(--ink));
+}
+
+.removal-issues { display: grid; gap: 7px; margin-top: 8px; }
+.removal-issues summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  color: var(--accent);
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+.removal-issues summary::-webkit-details-marker { display: none; }
+.removal-chevron { width: 11px; height: 11px; transition: transform .15s ease; }
+.removal-issues details[open] .removal-chevron { transform: rotate(90deg); }
+.removal-issue-list {
+  display: grid;
+  gap: 1px;
+  margin-top: 6px;
+  max-height: 148px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-inset);
+}
+.removal-issue-list li { display: grid; gap: 1px; padding: 5px 8px; background: var(--surface); }
+.removal-issue-path {
+  font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.removal-issue-reason { font-size: 11px; color: var(--secondary); }
+
+.removal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.removal-action {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
+  padding: 3px 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface-soft);
   color: var(--ink);
   font: inherit;
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 550;
   cursor: pointer;
+  transition: border-color .12s ease, color .12s ease, background .12s ease;
 }
-.removal-report-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-.removal-report-btn:disabled { opacity: .6; cursor: default; }
-.removal-report-btn span:first-child { width: 12px; height: 12px; }
-.removal-report-status { font-size: 11px; color: var(--secondary); }
+.removal-action:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.removal-action:disabled { opacity: .6; cursor: default; }
+.removal-action span:first-child[class*='i-'] { width: 12px; height: 12px; }
+.removal-action[data-variant='primary'] { border-color: transparent; background: var(--accent-fill); color: #fff; }
+.removal-action[data-variant='primary']:hover { color: #fff; filter: brightness(1.08); }
+.removal-action[data-variant='ghost'] { border-color: transparent; background: transparent; color: var(--secondary); }
+
+.removal-consent {
+  display: grid;
+  gap: 7px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+.removal-consent p { color: var(--secondary); }
+
+.removal-report-status { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 550; }
+.removal-report-status span:first-child { flex: none; width: 13px; height: 13px; }
+.removal-report-status[data-state='sending'] { color: var(--secondary); }
 .removal-report-status[data-state='sent'] { color: var(--green); }
-.removal-report-status[data-state='error'] { color: var(--orange); }
+.removal-report-status[data-state='error'],
+.removal-report-status[data-state='unavailable'] { color: var(--orange); }
 .removal-dismiss { margin-left: auto; }
 .removal-dismiss span { width: 12px; height: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   .removal-pulse, .removal-spin, .removal-progress progress:indeterminate { animation: none; }
+  .removal-chevron, .removal-action { transition: none; }
 }

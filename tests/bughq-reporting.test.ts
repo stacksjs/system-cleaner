@@ -143,6 +143,7 @@ describe('BugHQ opt-in consent and offline batch outbox', () => {
     const settings = await Bun.file('resources/views/app/settings.stx').text()
     const activity = await Bun.file('resources/components/RemovalActivity.stx').text()
     expect(settings).toContain("data-switch='shareBugReports'")
-    expect(activity).toContain('Share report with BugHQ')
+    expect(activity).toContain('Send a bug report')
+    expect(activity).toContain("entry.reportState === 'confirming'")
   })
 })

@@ -1,5 +1,20 @@
+import { clipboard } from '@stacksjs/desktop/browser'
+
 type RemovalState = 'running' | 'complete' | 'partial' | 'failed'
-type ReportState = 'idle' | 'sending' | 'sent' | 'error'
+/**
+ * The report flow, shown in the card itself rather than a native dialog, so
+ * every step is visible and none of them can fail silently:
+ * idle → confirming (inline consent) → sending → sent | error (retry).
+ * `unavailable` means this build has no BugHQ key, so the card offers Copy
+ * details instead of a button that can never succeed.
+ */
+type ReportState = 'idle' | 'confirming' | 'sending' | 'sent' | 'error' | 'unavailable'
+type CopyState = 'idle' | 'copied' | 'error'
+
+interface RemovalStat {
+  text: string
+  tone: 'good' | 'warn' | 'muted'
+}
 
 interface RemovalOptions {
   title: string
@@ -47,6 +62,9 @@ interface RemovalEntry extends RemovalOptions {
   elapsedText: string
   reportState: ReportState
   reportMessage: string
+  copyState: CopyState
+  stats: RemovalStat[]
+  failedCount: number
 }
 
 const activityChanged = new EventTarget()
@@ -121,12 +139,23 @@ function summarize(result: RemovalResult, entry: RemovalEntry) {
   else if (result.freedBytes && result.measured !== false) detail.push((result.freedFormatted || formatSize(result.freedBytes)) + ' freed')
   else if (result.measuredBytes) detail.push(formatSize(result.measuredBytes) + ' measured')
 
+  const stats: RemovalStat[] = []
+  const freedText = result.freedBytes && result.measured !== false && !entry.trash && !result.heldOpen
+    ? (result.freedFormatted || formatSize(result.freedBytes))
+    : ''
+  if (freedText) stats.push({ text: `${freedText} freed`, tone: 'good' })
+  if (count !== undefined && count > 0) stats.push({ text: `${count} ${changedLabel}`, tone: 'muted' })
+  if (failed.length) stats.push({ text: `${failed.length} couldn’t be removed`, tone: 'warn' })
+  if (skipped.length) stats.push({ text: `${skipped.length} skipped`, tone: 'muted' })
+
   return {
+    stats,
+    failedCount: failed.length + skipped.length,
     state: isIncomplete ? (madeChanges || result.historyError || (skipped.length > 0 && !failed.length && !result.error) ? 'partial' : 'failed') : 'complete',
     detail: detail.join(' · ') || result.error || entry.target,
     issues: [...new Set([result.error, result.historyError, ...failed.map(issueText), ...skipped.map(issueText)].filter((issue): issue is string => Boolean(issue)))],
     madeChanges,
-  } satisfies Pick<RemovalEntry, 'state' | 'detail' | 'issues'> & { madeChanges: boolean }
+  } satisfies Pick<RemovalEntry, 'state' | 'detail' | 'issues' | 'stats' | 'failedCount'> & { madeChanges: boolean }
 }
 
 async function trackRemoval<T extends RemovalResult>(
@@ -147,6 +176,9 @@ async function trackRemoval<T extends RemovalResult>(
     elapsedText: '0s',
     reportState: 'idle',
     reportMessage: '',
+    copyState: 'idle',
+    stats: [],
+    failedCount: 0,
   }
   publish(entry)
   try {
@@ -173,8 +205,15 @@ async function trackRemoval<T extends RemovalResult>(
       const detail = summary.state === 'complete' ? summary.detail : `${entry.target} · ${summary.detail}`
       void window.notifyCleanup(title, detail, subtitle)
     }
-    if ((summary.state === 'partial' || summary.state === 'failed') && entry.issues.length > 0)
-      void sendBugHQReportForEntry(entry.id, 'auto')
+    if ((summary.state === 'partial' || summary.state === 'failed') && entry.issues.length > 0) {
+      const id = entry.id
+      // Hide Send a bug report up front on a build that cannot send one;
+      // Copy details stays.
+      void canReport().then((ok) => {
+        if (!ok && entries.find(e => e.id === id)?.reportState === 'idle') update(id, { reportState: 'unavailable' })
+      })
+      void sendBugHQReportForEntry(id, 'auto')
+    }
     return result
   }
   catch (error) {
@@ -186,6 +225,8 @@ async function trackRemoval<T extends RemovalResult>(
       elapsedText: formatElapsed(startedAt),
       detail: 'Couldn’t confirm the result. Refresh the list before trying again.',
       issues: message ? [message] : [],
+      stats: [],
+      failedCount: 0,
     }
     publish(entry)
     void window.notifyCleanup('Removal couldn’t finish', message ? `${entry.target} · ${message}` : entry.target, entry.target)
@@ -195,66 +236,105 @@ async function trackRemoval<T extends RemovalResult>(
   }
 }
 
-async function sendBugHQReportForEntry(
-  id: number,
-  consent: 'auto' | 'once' | 'always',
-  prompt = false,
-): Promise<void> {
-  const share = (window as unknown as {
-    shareBugHQReport?: (
-      payload: {
-        title: string
-        category?: string
-        summary?: string
-        issues?: string[]
-        consent?: 'auto' | 'once' | 'always'
-      },
-      options?: { prompt?: boolean },
-    ) => Promise<{ success: boolean, configured?: boolean, skipped?: boolean, queued?: boolean, error?: string }>
-  }).shareBugHQReport
-  if (typeof share !== 'function')
-    return
+interface ShareResponse {
+  success: boolean
+  configured?: boolean
+  skipped?: boolean
+  queued?: boolean
+  issueId?: string
+  error?: string
+}
 
+type ShareFn = (
+  payload: { title: string, category?: string, summary?: string, issues?: string[], consent?: 'auto' | 'once' | 'always' },
+  options?: { prompt?: boolean },
+) => Promise<ShareResponse>
+
+function shareFn(): ShareFn | null {
+  const share = (window as unknown as { shareBugHQReport?: ShareFn }).shareBugHQReport
+  return typeof share === 'function' ? share : null
+}
+
+/**
+ * Whether this build can send reports at all, asked of the agent once.
+ * A build without a BugHQ key answers `configured: false`; offering a Share
+ * button there only produces an error after the user has already said yes.
+ */
+let reportingConfigured: Promise<boolean> | null = null
+function canReport(): Promise<boolean> {
+  reportingConfigured ??= fetch('/api/bughq-status', { method: 'POST' })
+    .then(response => response.json())
+    .then((status: { configured?: boolean }) => status.configured !== false)
+    .catch(() => true)
+  return reportingConfigured
+}
+
+function update(id: number, patch: Partial<RemovalEntry>): RemovalEntry | null {
   const current = entries.find(e => e.id === id)
-  if (!current || current.issues.length === 0 || current.reportState === 'sending' || current.reportState === 'sent')
+  if (!current) return null
+  const next = { ...current, ...patch }
+  publish(next)
+  return next
+}
+
+function reportFailure(res: ShareResponse): string {
+  if (res.configured === false) return 'Bug reports aren’t available in this build. Copy the details instead.'
+  return `Couldn’t send the report${res.error ? `: ${res.error}` : '.'}`
+}
+
+async function sendBugHQReportForEntry(id: number, consent: 'auto' | 'once' | 'always'): Promise<void> {
+  const share = shareFn()
+  const current = entries.find(e => e.id === id)
+  if (!share || !current || current.issues.length === 0 || current.reportState === 'sending' || current.reportState === 'sent')
     return
 
-  if (consent !== 'auto' && !prompt) {
-    publish({ ...current, reportState: 'sending', reportMessage: '' })
+  const manual = consent !== 'auto'
+  if (manual) update(id, { reportState: 'sending', reportMessage: 'Sending the report…' })
+
+  let res: ShareResponse
+  try {
+    res = await share({
+      title: `${current.target} issues`,
+      category: current.target.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cleanup',
+      summary: current.detail,
+      issues: current.issues,
+      consent,
+    })
+  }
+  catch (error) {
+    res = { success: false, error: error instanceof Error ? error.message : undefined }
   }
 
-  const res = await share({
-    title: `${current.target} issues`,
-    category: current.target.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cleanup',
-    summary: current.detail,
-    issues: current.issues,
-    consent,
-  }, { prompt })
-
-  const latest = entries.find(e => e.id === id)
-  if (!latest)
-    return
-
+  // An automatic report the user has not opted into is skipped quietly;
+  // the card keeps offering the manual button.
   if (res.skipped) {
-    if (latest.reportState === 'sending')
-      publish({ ...latest, reportState: 'idle', reportMessage: '' })
+    if (manual) update(id, { reportState: 'error', reportMessage: 'The report wasn’t sent. Try again.' })
     return
   }
 
   if (res.success) {
-    publish({
-      ...latest,
+    const reference = res.issueId ? ` Reference ${res.issueId.slice(0, 8)}.` : ''
+    update(id, {
       reportState: 'sent',
-      reportMessage: res.queued ? 'Queued for BugHQ (will send when online)' : 'Shared with BugHQ',
+      reportMessage: res.queued
+        ? 'Report saved. It will be sent when you’re back online.'
+        : manual ? `Report sent. Thank you.${reference}` : `Report sent automatically.${reference}`,
     })
+    return
   }
-  else if (consent !== 'auto' || prompt) {
-    publish({
-      ...latest,
-      reportState: 'error',
-      reportMessage: res.error || 'Could not send report.',
-    })
+
+  if (res.configured === false) {
+    reportingConfigured = Promise.resolve(false)
+    update(id, { reportState: 'unavailable', reportMessage: manual ? reportFailure(res) : '' })
+    return
   }
+  if (manual) update(id, { reportState: 'error', reportMessage: reportFailure(res) })
+}
+
+function displayIssue(issue: string): { path: string, reason: string } {
+  const short = issue.replace(/\/Users\/[^/\s]+/g, '~')
+  const at = short.lastIndexOf(' · ')
+  return at === -1 ? { path: '', reason: short } : { path: short.slice(0, at), reason: short.slice(at + 3) }
 }
 
 function removalActivityPanel() {
@@ -282,13 +362,54 @@ function removalActivityPanel() {
       syncElapsedTimer()
       activityChanged.dispatchEvent(new Event('change'))
     },
-    async shareReport(id: number) {
-      await sendBugHQReportForEntry(id, 'once', true)
+    async askToShare(id: number) {
+      if (!(await canReport())) {
+        update(id, { reportState: 'unavailable', reportMessage: 'Bug reports aren’t available in this build. Copy the details instead.' })
+        return
+      }
+      update(id, { reportState: 'confirming', reportMessage: '' })
+    },
+    cancelShare(id: number) {
+      update(id, { reportState: 'idle', reportMessage: '' })
+    },
+    async share(id: number, always: boolean) {
+      await sendBugHQReportForEntry(id, always ? 'always' : 'once')
+    },
+    async copyDetails(id: number) {
+      const entry = entries.find(e => e.id === id)
+      if (!entry) return
+      const text = [`${this.headline(entry)}`, entry.detail, '', ...entry.issues.map(issue => `- ${issue.replace(/\/Users\/[^/\s]+/g, '~')}`)].join('\n')
+      // NSPasteboard through the bridge: navigator.clipboard in a WKWebView
+      // needs a user gesture the bridge does not always carry.
+      try {
+        await clipboard.writeText(text)
+        update(id, { copyState: 'copied' })
+      }
+      catch {
+        update(id, { copyState: 'error' })
+      }
+      setTimeout(() => {
+        const latest = entries.find(e => e.id === id)
+        if (latest && latest.copyState !== 'idle') update(id, { copyState: 'idle' })
+      }, 2400)
+    },
+    issuePath(issue: string) { return displayIssue(issue).path },
+    issueReason(issue: string) { return displayIssue(issue).reason },
+    // A partial result names the freed space in its heading; don't repeat it.
+    visibleStats(entry: RemovalEntry) {
+      return entry.state === 'partial' ? entry.stats.filter(stat => stat.tone !== 'good') : entry.stats
+    },
+    canAskToShare(entry: RemovalEntry) {
+      return entry.reportState === 'idle' || entry.reportState === 'error'
     },
     headline(entry: RemovalEntry) {
       if (entry.state === 'running') return entry.title
       if (entry.state === 'complete') return entry.finished
-      return entry.state === 'partial' ? 'Some items need attention' : 'Removal couldn’t finish'
+      if (entry.state === 'partial') {
+        const freed = entry.stats.find(stat => stat.tone === 'good')
+        return freed ? `${entry.target} freed ${freed.text.replace(/ freed$/, '')}` : `${entry.target} finished with issues`
+      }
+      return 'Removal couldn’t finish'
     },
     description(entry: RemovalEntry) {
       if (entry.state === 'running') {
@@ -298,8 +419,14 @@ function removalActivityPanel() {
         if (entry.freedSoFar > 0) parts.push(`${formatSize(entry.freedSoFar)} freed so far`)
         return parts.join(' · ')
       }
-      const needsAttention = entry.state === 'partial' || entry.state === 'failed'
-      return needsAttention && entry.detail !== entry.target ? `${entry.target} · ${entry.detail}` : entry.detail
+      if (entry.state === 'partial' && entry.failedCount > 0) {
+        const items = entry.failedCount === 1 ? '1 item was' : `${entry.failedCount} items were`
+        return `${items} left in place. The list below says why.`
+      }
+      if (entry.state === 'failed') return entry.detail !== entry.target ? `${entry.target} · ${entry.detail}` : entry.detail
+      // The chips carry the numbers; keep only the sentences (the Trash and
+      // held-open notes) so the line under the heading never repeats them.
+      return entry.stats.length ? entry.detail.split(' · ').filter(part => part.endsWith('.')).join(' ') : entry.detail
     },
     progressText(entry: RemovalEntry) {
       const verb = entry.verb || (entry.trash ? 'moved' : 'removed')

@@ -1,43 +1,76 @@
+<!-- The result card for every removal (Quick Clean, Trash, uninstalls...).
+     State lives in resources/scripts/removal-activity.ts; this file only binds it.
+     A finished card leads with what was freed, then names each item that was
+     left in place and why, and offers Copy details and an inline bug-report
+     consent. The report flow never leaves the card, so each step shows here:
+     confirming, sending, sent or queued, and errors with a retry. -->
 <section class='removal-activity' x-data='removalActivityPanel()' x-destroy='stop()'
          x-cloak aria-label='Removal activity'>
   <span class='sr-only' role='status' aria-atomic='true' x-text='announcement'></span>
   <template x-for='entry in entries' :key='entry.id'>
     <article class='flex gap-3 items-start removal-entry' :data-state='entry.state'>
       <div class='grid place-items-center shrink-0 removal-icon' aria-hidden='true'>
-        <span :class="entry.state === 'running' ? 'i-f7-arrow-2-circlepath removal-spin' : entry.state === 'complete' ? 'i-f7-checkmark-alt' : 'i-f7-exclamationmark-triangle'"></span>
+        <span :class="entry.state === 'running' ? 'i-f7-arrow-2-circlepath removal-spin' : entry.state === 'complete' ? 'i-f7-checkmark-alt' : entry.state === 'partial' ? 'i-f7-checkmark-alt' : 'i-f7-exclamationmark-triangle'"></span>
       </div>
       <div class='flex-1 min-w-0 removal-body'>
-        <div>
-          <h2 class='removal-heading'>
-            <span class='removal-pulse' x-show="entry.state === 'running'" aria-hidden='true'></span>
-            <span x-text='headline(entry)'></span>
-          </h2>
-          <p x-text='description(entry)'></p>
-        </div>
+        <h2 class='removal-heading'>
+          <span class='removal-pulse' x-show="entry.state === 'running'" aria-hidden='true'></span>
+          <span x-text='headline(entry)'></span>
+        </h2>
+        <p class='removal-description' x-show='description(entry)' x-text='description(entry)'></p>
+
         <div class='removal-progress' x-show="entry.state === 'running'">
           <progress :aria-label='entry.title' x-show='entry.total' :max='entry.total || 1' :value='entry.done'></progress>
           <progress :aria-label='entry.title' x-show='!entry.total'></progress>
           <span x-text='progressText(entry)'></span>
         </div>
-        <div class='removal-issues-bar' x-show='entry.issues.length'>
+
+        <ul class='removal-stats' x-show="entry.state !== 'running' && visibleStats(entry).length" aria-label='Result'>
+          <template x-for='stat in visibleStats(entry)' :key='stat.text'>
+            <li :data-tone='stat.tone' x-text='stat.text'></li>
+          </template>
+        </ul>
+
+        <div class='removal-issues' x-show="entry.state !== 'running' && entry.issues.length">
           <details>
-            <summary>View details</summary>
-            <ul>
+            <summary>
+              <span class='i-f7-chevron-right removal-chevron' aria-hidden='true'></span>
+              <span x-text="entry.issues.length === 1 ? 'Show the item left in place' : 'Show the ' + entry.issues.length + ' items left in place'"></span>
+            </summary>
+            <ul class='removal-issue-list'>
               <template x-for='issue in entry.issues' :key='issue'>
-                <li x-text='issue'></li>
+                <li>
+                  <span class='removal-issue-path' x-show='issuePath(issue)' x-text='issuePath(issue)'></span>
+                  <span class='removal-issue-reason' x-text='issueReason(issue)'></span>
+                </li>
               </template>
             </ul>
           </details>
-          <div class='removal-report-row'>
-            <button type='button' class='removal-report-btn'
-                    x-show="entry.reportState !== 'sent'"
-                    :disabled="entry.reportState === 'sending'"
-                    @click='shareReport(entry.id)'>
-              <span :class="entry.reportState === 'sending' ? 'i-f7-arrow-2-circlepath removal-spin' : 'i-f7-ant'" aria-hidden='true'></span>
-              <span x-text="entry.reportState === 'sending' ? 'Sharing…' : 'Share report with BugHQ'">Share report with BugHQ</span>
+
+          <div class='removal-actions'>
+            <button type='button' class='removal-action' @click='copyDetails(entry.id)'>
+              <span :class="entry.copyState === 'copied' ? 'i-f7-checkmark-alt' : 'i-f7-doc-on-doc'" aria-hidden='true'></span>
+              <span x-text="entry.copyState === 'copied' ? 'Copied' : entry.copyState === 'error' ? 'Couldn’t copy' : 'Copy details'">Copy details</span>
             </button>
-            <span class='removal-report-status' x-show='entry.reportMessage' :data-state='entry.reportState' x-text='entry.reportMessage'></span>
+            <button type='button' class='removal-action' x-show='canAskToShare(entry)' @click='askToShare(entry.id)'>
+              <span class='i-f7-paperplane' aria-hidden='true'></span>
+              <span x-text="entry.reportState === 'error' ? 'Try sending again' : 'Send a bug report'">Send a bug report</span>
+            </button>
           </div>
+
+          <div class='removal-consent' x-show="entry.reportState === 'confirming'" role='group' aria-label='Send a bug report'>
+            <p>Sends this list, the app version and your macOS version to BugHQ so the problem can be fixed. Paths are shortened to ~/ and no file contents are included.</p>
+            <div class='removal-actions'>
+              <button type='button' class='removal-action' data-variant='primary' @click='share(entry.id, false)'>Send once</button>
+              <button type='button' class='removal-action' @click='share(entry.id, true)'>Always send</button>
+              <button type='button' class='removal-action' data-variant='ghost' @click='cancelShare(entry.id)'>Cancel</button>
+            </div>
+          </div>
+
+          <p class='removal-report-status' role='status' x-show='entry.reportMessage' :data-state='entry.reportState'>
+            <span :class="entry.reportState === 'sending' ? 'i-f7-arrow-2-circlepath removal-spin' : entry.reportState === 'sent' ? 'i-f7-checkmark-alt-circle-fill' : 'i-f7-exclamationmark-circle'" aria-hidden='true'></span>
+            <span x-text='entry.reportMessage'></span>
+          </p>
         </div>
       </div>
       <button class='shrink-0 removal-dismiss toolbar-button' x-show="entry.state !== 'running'"
