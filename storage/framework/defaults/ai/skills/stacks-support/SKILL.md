@@ -1,6 +1,6 @@
 ---
 name: stacks-support
-description: Use when connecting an application to HQ.support, issuing customer sessions, creating support conversations, forwarding customer events, or controlling its stx messenger. Covers @stacksjs/support and services.supporthq.
+description: Use for HQ.support integration - customer sessions, support conversations, event forwarding, and stx messenger. Covers @stacksjs/support.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript
 ---
@@ -61,7 +61,10 @@ in a plain host. Package tests alone do not prove the hosted product is ready.
 `APP_URL` origin, creates `resources/components/HqSupport.stx`, mounts it in the
 chosen app-local layout (`--layout` selects another), and writes
 `SUPPORTHQ_ENABLED=true` / `SUPPORTHQ_MESSENGER=true`. Existing customized components
-are preserved. Plain `support:install` connects server keys without enabling UI.
+are preserved. Plain `support:install` connects server keys and adds the SDK as
+a runtime dependency. Use `buddy support:install --sdk-only` to install the
+published package before connecting a project. Buddy preserves a declared SDK
+version and moves a development-only declaration to runtime.
 
 The native `/api/support/config` and authenticated `/api/support/session` routes
 exist only when the session integration is enabled. The session action reads
@@ -71,9 +74,13 @@ fields explicitly with `config.services.supporthq.expose`. A custom tenant-aware
 session action may pass the helper an authorized `resolveTenant` callback.
 
 The stx component uses `mountNativeSupport` from the browser subpath and native
-`authFetch`, so access-token refresh remains native. Navigation, page removal,
+`authFetch`, so access-token refresh remains native. It passes `readCsrfToken`
+so the bridge uses the native double-submit cookie from the current page.
+Navigation, page removal,
 logout, sign-in and cross-tab auth changes clear the old messenger before any
-new customer session is booted. Customer credentials remain element properties.
+new customer session is booted. When a browser restores a cached page from
+history, the bridge requests a fresh session for the current account. Customer
+credentials remain element properties.
 No framework upgrade enables this integration or sends customer data by itself.
 
 `buddy support:doctor` checks usage, bounded summaries and, when native UI is

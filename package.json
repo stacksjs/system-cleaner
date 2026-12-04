@@ -45,7 +45,7 @@
     "@ts-charts/format": "^0.2.7",
     "@ts-charts/scale": "^0.2.7",
     "@ts-charts/shape": "^0.2.7",
-    "stacks": "0.75.652"
+    "stacks": "0.75.777"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "^5.3.0",
@@ -54,12 +54,12 @@
     "puppeteer": "^24.43.1"
   },
   "overrides": {
-    "@stacksjs/stx": "0.2.917",
-    "@stacksjs/desktop": "0.2.917",
-    "stx-router": "0.2.917",
-    "bun-plugin-stx": "0.2.917"
+    "@stacksjs/stx": "0.2.1004",
+    "@stacksjs/desktop": "0.2.1004",
+    "stx-router": "0.2.1004",
+    "bun-plugin-stx": "0.2.1004"
   },
   "patchedDependencies": {
-    "@stacksjs/actions@0.75.652": "patches/@stacksjs%2Factions@0.75.652.patch"
+    "@stacksjs/actions@0.75.777": "patches/@stacksjs%2Factions@0.75.777.patch"
   }
 }

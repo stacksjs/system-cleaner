@@ -53,7 +53,7 @@ function handleKeydown(event: KeyboardEvent): void {
 
 function handlePanelClick(event: MouseEvent): void {
   const target = event.target as HTMLElement | null
-  if (target?.closest('a[href]'))
+  if (!event.defaultPrevented && target?.closest('a[href]'))
     closeSidebar()
 }
 
@@ -69,7 +69,7 @@ useEventListener('keydown', handleKeydown)
 useEventListener('stx:navigate', closeSidebar)
 </script>
 
-<div class="flex lg:hidden sticky top-0 z-40 gap-3 items-center px-4 h-14 bg-white/95 dark:bg-neutral-950/95 border-b border-neutral-200 dark:border-neutral-800 backdrop-blur-xl">
+<div data-dashboard-mobile-bar class="flex lg:hidden sticky top-0 z-40 gap-3 items-center px-4 h-14 bg-white/95 dark:bg-neutral-950/95 border-b border-neutral-200 dark:border-neutral-800 backdrop-blur-xl">
   <button
     ref="dashboardMobileMenuButton"
     type="button"
@@ -82,6 +82,7 @@ useEventListener('stx:navigate', closeSidebar)
     <span class="h-5 w-5 i-hugeicons-menu-01"></span>
   </button>
   <span class="font-semibold text-neutral-900 text-sm dark:text-white">Dashboard</span>
+  <slot name="actions" />
 </div>
 
 <template :if="isOpen()">

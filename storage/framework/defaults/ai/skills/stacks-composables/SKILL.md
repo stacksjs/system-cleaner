@@ -1,6 +1,6 @@
 ---
 name: stacks-composables
-description: Use when choosing or implementing reactive composables in STX, data queries, forms, consent, browser APIs, motion, or debugging client delivery. Covers @stacksjs/composables, STX eager and demand browser delivery, and the difference between callable signals and module Refs.
+description: Use for reactive composables in stx - signals, queries, forms, consent, motion, browser APIs, and eager vs demand client delivery. Covers @stacksjs/composables.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript
 allowed-tools: Read Edit Write Bash Grep Glob
@@ -31,11 +31,12 @@ compiler-delivered client surface.
      `browser-auto-imports.json`: that manifest is compile-time only, and 22 of
      the 27 `use*` it declares are absent from the runtime. -->
 
-`useAsync`, `useClickOutside`, `useColorMode`, `useCounter`, `useDark`,
-`useDebounce`, `useDebouncedValue`, `useEventListener`, `useFetch`, `useFocus`,
-`useHead`, `useInterval`, `useLocalStorage`, `useMutation`, `useQuery`,
-`useRef`, `useRoute`, `useSearchParams`, `useSeoMeta`, `useSessionStorage`,
-`useStore`, `useThrottle`, `useTimeout`, `useToggle`, `useWebSocket`.
+`useAsync`, `useAsyncData`, `useClickOutside`, `useColorMode`, `useCounter`,
+`useDark`, `useDebounce`, `useDebouncedValue`, `useEventListener`, `useFetch`,
+`useFocus`, `useHead`, `useInterval`, `useLocalStorage`, `useMutation`,
+`useQuery`, `useRef`, `useRoute`, `useSearchParams`, `useSeoMeta`,
+`useSessionStorage`, `useStore`, `useThrottle`, `useTimeout`, `useToggle`,
+`useWebSocket`.
 
 <!-- auto-imported:end -->
 

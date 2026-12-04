@@ -1,6 +1,6 @@
 ---
 name: stacks-browser
-description: Use when working with browser/frontend functionality in Stacks - the useAuth composable (login, register, logout, token management), Stripe billing utilities (loadCardElement, confirmPayment), the API fetch client, browser model loading, or auto-imported browser utilities. Covers @stacksjs/browser.
+description: Use for frontend auth/billing/API helpers - useAuth, Stripe card elements, browser API client, and browser model loading. Covers @stacksjs/browser.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript
 allowed-tools: Read Edit Write Bash Grep Glob
@@ -67,7 +67,10 @@ completeSocialLogin applies the native handoff through the same storage refs and
 strips its URL fragment. The default callback sends a one-use stx_handoff code.
 Called with no argument, completeSocialLogin redeems it with a credentialed POST
 to /auth/handoff (AUTH_HANDOFF_PATH); a refused or unreachable redemption
-resolves null and leaves the existing session alone. A stx_auth pack from a
+resolves null and leaves the existing session alone. An account with 2FA on
+resolves `{ requires_two_factor, challenge_token }` instead, with nothing
+stored: finish it with verifyTwoFactorLogin(challenge_token, code), as after
+login() (stacksjs/stacks#3596). A stx_auth pack from a
 custom callback still works. Use socialHandoffRedirect on the server; a
 hand-built inline script writing token/user keys duplicates the
 encoding/security contract.

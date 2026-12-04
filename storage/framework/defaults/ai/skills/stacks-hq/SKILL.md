@@ -1,6 +1,6 @@
 ---
 name: stacks-hq
-description: Use when metering usage against a plan allowance, answering the X-HQ-Usage header, mounting an HQ service's connect and usage endpoints, connecting an app with buddy hq:connect, or reading an HQ service from an app. Covers @stacksjs/hq (meter, service, client, testing), the HQ entries in config/services.ts and buddy hq:status.
+description: Use for HQ services (AnalyticsHQ, BugHQ, CommsHQ, LogHQ), plan metering, X-HQ-Usage, buddy hq:connect/status. Covers @stacksjs/hq and config/services.ts.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript
 allowed-tools: Read Edit Write Bash Grep Glob
@@ -17,6 +17,12 @@ passed in.
 Import from the subpath you need: `@stacksjs/hq/meter`, `@stacksjs/hq/service`,
 `@stacksjs/hq/client`, `@stacksjs/hq/testing`.
 
+For service-specific setup, environment variables, and endpoints, read:
+- `stacks-bughq`: BugHQ error monitoring (`createBugHqReporter`, `config/monitoring.ts`)
+- `stacks-loghq`: LogHQ structured log aggregation (`createLogHqTransport`, `config/logging.ts`)
+- `stacks-commshq`: CommsHQ and self-hosted Stacks Mail Server (`CommsHqDriver`, `StacksMailDriver`)
+- `stacks-analyticshq`: AnalyticsHQ privacy-first web and app analytics (`config/analytics.ts`)
+
 ## Meter
 
 Two primitives, chosen by who is waiting on the answer.
@@ -29,7 +35,14 @@ several app instances converge on one total. A crash loses at most one flush
 interval.
 
 - `sqlCounterStore(db, { dialect })` is the store over `usage_counters`, keyed by
-  (owner, meter, period). The period is `YYYY-MM` in UTC (`periodOf`).
+  (owner, meter, period). The period is `YYYY-MM` in UTC (`periodOf`) by default.
+- `createCounter({ store, period })` takes `'month'`, `'day'` (`YYYY-MM-DD`,
+  `dayPeriod`), `{ anchorDay }` for a billing cycle (`YYYY-MM@DD`,
+  `anchoredPeriod`; in a month shorter than the anchor it starts on the last
+  day) or a function. A list (`['month', 'day']`) records each unit into every
+  period in one flush and admits against the first; `dailyTotals(store, owner,
+  meter, from, to)` reads a per-day chart back. All boundaries are UTC. Tables
+  made before daily periods need `usageCountersWidenPeriodSql({ dialect })`.
 - `usageCountersMigrationSql({ dialect })` returns the table's DDL for a
   migration; `ensureUsageCountersTable(db)` provisions it explicitly. Nothing is
   written implicitly.
@@ -37,6 +50,17 @@ interval.
   events count under `meter`, dropped ones under `droppedMeter(meter)`.
 - `usageOf` answers `null` when nothing is known yet. Read that as "no reason to
   act", not as zero.
+
+**Admission across processes.** `admit` decides from the process's own view, so
+N processes can each spend a limit. Three modes:
+
+- per process: `admit` - no round trip, approximate with several processes;
+- shared store: `createCounter({ store, sharedStore: redisAdmissionStore(redis), leaseSize })`
+  then `await admitShared(...)` - one atomic `INCRBY` per `leaseSize` units, leases
+  cut at the ceiling so the processes together never admit past it, primed from
+  the durable total so a restart cannot re-admit an account already over.
+  Unreachable store: refused, or the per-process view with `sharedFailure: 'open'`;
+- `reserveUsage` - exact, one round trip per unit.
 
 **Reservation, for sends.** `reserveUsage(store, meter, quantity)` and
 `releaseUsage` are a compare-and-set against a `UsageQuotaStore`. They fail
@@ -59,6 +83,13 @@ decided. Thresholds are computed in integers.
   SDK would retry.
 - `HARD_SEND` (`'hard-send'`): after the 20% grace `allowed` is false.
   `enforceQuota(meter, used, limit)` throws the typed `QuotaExceededError`.
+- `HARD_REQUEST` (`'hard-request'`): a metered API on a capped plan. The unit
+  that reaches the limit is taken, the next is refused. No grace.
+- `OVERAGE` (`'overage'`): a metered API on a paid plan. Never refuses;
+  `overage` on the evaluation is the units past the limit, for billing.
+- `quotaExceededResponse(errorOrAdmission, { period, upgradeUrl })` is the 429:
+  `Retry-After` to the next period, `X-HQ-Usage`, and
+  `{ error: 'quota_exceeded', meter, used, limit, period, resetAt, upgradeUrl }`.
 - A `null` limit is unlimited. A limit of `0` refuses the first send.
 
 ## The usage header
@@ -85,6 +116,12 @@ return new Response(null, {
 ```
 
 ## Service contract
+
+To start a new service, run `buddy make:hq-service <name>` rather than writing
+these files by hand: it generates `app/Hq/adapter.ts`, `app/Hq/service.ts`,
+`routes/hq.ts` (rate limited, mounted at the root), the approve page
+`resources/views/cli/connect.stx`, the tables' migration and a
+`hqServiceContract` test that passes as generated. See the hq README.
 
 `createHqService(adapter)` returns handlers a service mounts in its own
 `routes/hq.ts`. They take a Fetch-style request and return a `Response`.

@@ -22,14 +22,20 @@ export interface DashboardDataRowToggles {
  */
 export interface DashboardNavItem {
   label: string
-  href: string
+  labelKey?: string
+  href?: string
   icon?: string
   /** Role gate, matching the per-model `dashboard.roles` metadata. */
   roles?: string[]
+  /** Optional nested dropdown items shown beneath this row. */
+  children?: DashboardNavItem[]
+  /** Whether a dropdown group starts expanded. Defaults to false. */
+  expanded?: boolean
 }
 
 export interface DashboardNavSection {
   title: string
+  titleKey?: string
   items: DashboardNavItem[]
 }
 
@@ -71,7 +77,7 @@ const FEATURE_BACKED_SECTIONS = {
  *
  * Omitted, every section defaults on exactly as it did before.
  */
-export type FeatureResolver = (name: string) => boolean
+export type FeatureResolver = (name: typeof FEATURE_BACKED_SECTIONS[keyof typeof FEATURE_BACKED_SECTIONS]) => boolean
 
 function sectionFallback(section: keyof typeof FEATURE_BACKED_SECTIONS, isFeatureEnabled?: FeatureResolver): boolean {
   if (!isFeatureEnabled)
@@ -111,11 +117,10 @@ export function resolveDashboardToggles(value: unknown, isFeatureEnabled?: Featu
 
   return {
     library: sectionEnabled(sections.library, 'library', true),
-    // An explicit `enabled` in config/dashboard.ts still wins, both ways: an
-    // app can show a section whose feature is off, or hide one that is on.
-    content: sectionEnabled(sections.content, 'content', sectionFallback('content', isFeatureEnabled)),
-    commerce: sectionEnabled(sections.commerce, 'commerce', sectionFallback('commerce', isFeatureEnabled)),
-    marketing: sectionEnabled(sections.marketing, 'marketing', sectionFallback('marketing', isFeatureEnabled)),
+    // A section can opt out of an installed feature. Its pages need the feature's routes and models.
+    content: sectionEnabled(sections.content, 'content', true) && sectionFallback('content', isFeatureEnabled),
+    commerce: sectionEnabled(sections.commerce, 'commerce', true) && sectionFallback('commerce', isFeatureEnabled),
+    marketing: sectionEnabled(sections.marketing, 'marketing', true) && sectionFallback('marketing', isFeatureEnabled),
     analytics: sectionEnabled(sections.analytics, 'analytics', true),
     management: sectionEnabled(sections.management, 'management', true),
     utilities: sectionEnabled(sections.utilities, 'utilities', true),
@@ -144,6 +149,34 @@ export async function loadDashboardToggles(configPath: string): Promise<Resolved
  * Declaring them in config keeps the sidebar in one place and out of the
  * framework's own registry, which an app cannot edit without vendoring it.
  */
+function parseNavItem(value: unknown, label: string): DashboardNavItem {
+  const item = objectValue(value, label)
+  if (typeof item.label !== 'string' || !item.label)
+    throw new TypeError(`${label}.label must be a non-empty string`)
+
+  const children = item.children === undefined
+    ? undefined
+    : (() => {
+        if (!Array.isArray(item.children))
+          throw new TypeError(`${label}.children must be an array`)
+        return item.children.map((child, childIndex) => parseNavItem(child, `${label}.children[${childIndex}]`))
+      })()
+
+  const hasHref = typeof item.href === 'string' && item.href.length > 0
+  if (!hasHref && (!children || children.length === 0))
+    throw new TypeError(`${label}.href must be a non-empty string`)
+
+  return {
+    label: item.label,
+    ...(typeof item.labelKey === 'string' && item.labelKey ? { labelKey: item.labelKey } : {}),
+    ...(hasHref ? { href: item.href as string } : {}),
+    icon: typeof item.icon === 'string' ? item.icon : undefined,
+    roles: Array.isArray(item.roles) ? item.roles.map(String) : undefined,
+    ...(children && children.length > 0 ? { children } : {}),
+    ...(typeof item.expanded === 'boolean' ? { expanded: item.expanded } : {}),
+  }
+}
+
 export function resolveDashboardNav(value: unknown): DashboardNavSection[] {
   if (!value || typeof value !== 'object')
     return []
@@ -164,21 +197,8 @@ export function resolveDashboardNav(value: unknown): DashboardNavSection[] {
 
     return {
       title: section.title,
-      items: section.items.map((value, itemIndex) => {
-        const label = `dashboard config nav[${index}].items[${itemIndex}]`
-        const item = objectValue(value, label)
-        if (typeof item.label !== 'string' || !item.label)
-          throw new TypeError(`${label}.label must be a non-empty string`)
-        if (typeof item.href !== 'string' || !item.href)
-          throw new TypeError(`${label}.href must be a non-empty string`)
-
-        return {
-          label: item.label,
-          href: item.href,
-          icon: typeof item.icon === 'string' ? item.icon : undefined,
-          roles: Array.isArray(item.roles) ? item.roles.map(String) : undefined,
-        }
-      }),
+      ...(typeof section.titleKey === 'string' && section.titleKey ? { titleKey: section.titleKey } : {}),
+      items: section.items.map((itemValue, itemIndex) => parseNavItem(itemValue, `dashboard config nav[${index}].items[${itemIndex}]`)),
     }
   })
 }

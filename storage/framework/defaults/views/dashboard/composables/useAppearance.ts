@@ -119,6 +119,26 @@ export function isColorMode(value: unknown): value is ColorMode {
   return COLOR_MODE_OPTIONS.some(option => option.id === value)
 }
 
+/** Whether a mode shows the dashboard dark, given what the device prefers. */
+export function resolvesToDark(mode: ColorMode, systemDark: boolean): boolean {
+  return mode === 'system' ? systemDark : mode === 'dark'
+}
+
+/**
+ * Where the top bar's switch goes from `mode`: the opposite of what is on
+ * screen. From `system` it reads the device, so the first press always changes
+ * the page rather than choosing the side it already shows.
+ */
+export function oppositeColorMode(mode: ColorMode, systemDark: boolean): 'light' | 'dark' {
+  return resolvesToDark(mode, systemDark) ? 'light' : 'dark'
+}
+
+function systemPrefersDark(): boolean {
+  if (typeof window === 'undefined')
+    return false
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
+}
+
 /**
  * Coerce anything read back out of storage into a valid preference set.
  *
@@ -189,15 +209,32 @@ export function sidebarThemeFor(style: SidebarStyle, knownThemes: Record<string,
  * under `APPEARANCE_STORAGE_KEY`.
  */
 export const appearanceStore = defineStore('appearance', () => {
-  const sidebarStyle = state<SidebarStyle>(DEFAULT_APPEARANCE.sidebarStyle)
-  const colorMode = state<ColorMode>(DEFAULT_APPEARANCE.colorMode)
-  const hiddenSections = state<string[]>([...DEFAULT_APPEARANCE.hiddenSections])
+  const saved = readStoredAppearance()
+  const sidebarStyle = state(saved.sidebarStyle)
+  const colorMode = state(saved.colorMode)
+  const hiddenSections = state(saved.hiddenSections)
+  // What is on screen, for controls that show it: `system` resolved against
+  // the device. `apply()` keeps it current.
+  const isDark = state(resolvesToDark(saved.colorMode, systemPrefersDark()))
 
   function snapshot(): AppearancePreferences {
     return {
       sidebarStyle: sidebarStyle(),
       colorMode: colorMode(),
       hiddenSections: hiddenSections(),
+    }
+  }
+
+  function persist(): void {
+    if (typeof window === 'undefined')
+      return
+    try {
+      // Save during the interaction so an immediate navigation sees the new
+      // value in the synchronous appearance bootstrap.
+      window.localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(snapshot()))
+    }
+    catch {
+      // The appearance still works in this document if storage is disabled.
     }
   }
 
@@ -209,17 +246,15 @@ export const appearanceStore = defineStore('appearance', () => {
    * `system` defers to the OS query rather than picking a side.
    */
   function apply(): void {
+    const prefs = snapshot()
+    const dark = resolvesToDark(prefs.colorMode, systemPrefersDark())
+    isDark.set(dark)
     if (typeof document === 'undefined')
       return
     const root = document.documentElement
-    const prefs = snapshot()
 
     root.dataset.appearance = prefs.sidebarStyle
     root.dataset.colorMode = prefs.colorMode
-
-    const dark = prefs.colorMode === 'system'
-      ? window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
-      : prefs.colorMode === 'dark'
     root.classList.toggle('dark', dark)
 
     // Claims ownership of the appearance from the Sidebar component, which
@@ -238,6 +273,7 @@ export const appearanceStore = defineStore('appearance', () => {
     if (!isSidebarStyle(style))
       return
     sidebarStyle.set(style)
+    persist()
     apply()
   }
 
@@ -245,7 +281,13 @@ export const appearanceStore = defineStore('appearance', () => {
     if (!isColorMode(mode))
       return
     colorMode.set(mode)
+    persist()
     apply()
+  }
+
+  /** Switch between light and dark: the top bar's one-press control. */
+  function toggleColorMode(): void {
+    setColorMode(oppositeColorMode(colorMode(), systemPrefersDark()))
   }
 
   function toggleSection(id: string, visible: boolean): void {
@@ -253,6 +295,7 @@ export const appearanceStore = defineStore('appearance', () => {
     if (!visible)
       next.push(id)
     hiddenSections.set(next)
+    persist()
   }
 
   function isSectionHidden(id: string): boolean {
@@ -263,6 +306,7 @@ export const appearanceStore = defineStore('appearance', () => {
     sidebarStyle.set(DEFAULT_APPEARANCE.sidebarStyle)
     colorMode.set(DEFAULT_APPEARANCE.colorMode)
     hiddenSections.set([])
+    persist()
     apply()
   }
 
@@ -270,19 +314,15 @@ export const appearanceStore = defineStore('appearance', () => {
     sidebarStyle,
     colorMode,
     hiddenSections,
+    isDark,
     isSectionHidden,
     setSidebarStyle,
     setColorMode,
+    toggleColorMode,
     toggleSection,
     reset,
     apply,
   }
-}, {
-  persist: {
-    storage: 'localStorage',
-    key: APPEARANCE_STORAGE_KEY,
-    pick: ['sidebarStyle', 'colorMode', 'hiddenSections'],
-  },
 })
 
 /*
@@ -300,17 +340,26 @@ export type AppearanceSnapshot = typeof appearanceStore
  * mirroring happens here instead — otherwise `system` would be resolved once,
  * at load, and changing the OS theme would do nothing until a reload.
  */
-function installSystemThemeListener(): void {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function')
+function installAppearanceListeners(): void {
+  if (typeof window === 'undefined')
     return
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== APPEARANCE_STORAGE_KEY && event.key !== null)
+      return
+    const next = readStoredAppearance()
+    appearanceStore.sidebarStyle.set(next.sidebarStyle)
+    appearanceStore.colorMode.set(next.colorMode)
+    appearanceStore.hiddenSections.set(next.hiddenSections)
+    appearanceStore.apply()
+  })
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
     const store = appearanceStore
     if (store.colorMode() === 'system')
       store.apply()
   })
 }
 
-installSystemThemeListener()
+installAppearanceListeners()
 
 export function useAppearance(): AppearanceSnapshot {
   return appearanceStore

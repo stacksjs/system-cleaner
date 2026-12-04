@@ -1,6 +1,6 @@
 ---
 name: stacks-logging
-description: Use when implementing logging in Stacks - the log facade (info, error, warn, debug, success), dump/dd debugging, timing functions, file-based logging, or log configuration. Covers @stacksjs/logging and config/logging.ts.
+description: Use for logging - log facade (info/warn/error/debug/success), dump/dd, timing, and file logs. Covers @stacksjs/logging and config/logging.ts.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript
 allowed-tools: Read Edit Write Bash Grep Glob
@@ -40,6 +40,12 @@ before an explicit exit to drain writes, transport buffers and error reporters.
 The native beforeExit hook drains once on natural shutdown; process.exit bypasses
 that opportunity. log.exit(message?, code?) flushes before exiting.
 
+The console line is never lost to an immediate process.exit, awaited or not:
+once the logger exists it is written before the log.* call returns, and a line
+logged while the logger is still initializing is printed by a synchronous exit
+listener (stderr, plain text or JSON per LOG_FORMAT). Only the log file,
+transports and error reporters need the await or log.flush().
+
 syncWarn/syncError write synchronously; fatal(message, code?) synchronously
 prints and exits. Legacy shouldExit error options remain compatibility behavior;
 use the explicit exit API for a CLI and return/throw from an HTTP action instead.
@@ -53,7 +59,11 @@ format/file-writing options. Read config/logging.ts rather than inventing a
 separate severity vocabulary from another logger.
 
 Default local logs live under storage/logs; selected file paths and runtime
-fallbacks come from the logger/config. The Log model does not automatically make
+fallbacks come from the logger/config. Daily files (`stacks-YYYY-MM-DD.log`)
+are kept for `retentionDays` in config/logging.ts (default 14, `0` keeps every
+file, LOG_RETENTION_DAYS overrides it); older ones are deleted when the logger
+starts and once a day after, and `stacks.log` and other files there are left
+alone. `pruneDailyLogs(directory, days)` runs the same pass on demand. The Log model does not automatically make
 every log call a database insert. normalizeError/normalizeContext retain embedded
 Error detail and bound cause traversal; they are not secret redaction policies.
 

@@ -1,4 +1,5 @@
 import { defineModel } from '@stacksjs/orm'
+import { assignableTeamRoles } from '@stacksjs/auth/team-roles'
 import { schema } from '@stacksjs/validation/runtime'
 
 /**
@@ -74,7 +75,8 @@ export default defineModel({
       fillable: true,
       default: 'member',
       validation: {
-        rule: schema.enum(['admin', 'member', 'viewer']),
+        // Any configured team role but owner, which only a transfer hands over.
+        rule: schema.enum(() => assignableTeamRoles()),
       },
     },
 

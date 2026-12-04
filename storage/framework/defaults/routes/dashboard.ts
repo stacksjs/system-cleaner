@@ -63,18 +63,8 @@ function guarded(prefix: string, base?: Parameters<typeof dashboardGroupMiddlewa
 // Email
 // ============================================================================
 
-// CSRF is skipped for the same reason the storefront cart routes skip
-// it: the storefront's email-subscribe form is rendered in static HTML
-// without a CSRF token round-trip, and the abuse case (bots inflating
-// the subscriber list) is better handled with the rate limiter — at
-// the action layer — than with a token check the form can't satisfy.
-route.post('/api/email/subscribe', 'Actions/SubscriberEmailAction').name('email.subscribe').skipCsrf()
-route.get('/api/email/unsubscribe', 'Actions/UnsubscribeAction').name('email.unsubscribe')
-// RFC 8058 one-click endpoint. Mailbox providers (Gmail, Yahoo, Outlook)
-// POST here with body `List-Unsubscribe=One-Click` when the user clicks
-// the inbox-native unsubscribe affordance — the request never carries a
-// CSRF token because the mailbox provider isn't in our session, so skip.
-route.post('/api/email/unsubscribe', 'Actions/UnsubscribeAction').name('email.unsubscribe.oneclick').skipCsrf()
+// The newsletter signup, its double opt-in confirmation and its unsubscribe
+// links are in routes/email.ts: they ship in every app, dashboard or not.
 
 // Public contact form. CSRF skipped for the same reason as the
 // subscribe endpoint — the form renders without JS — and the outbound
@@ -87,6 +77,14 @@ route.post('/api/contact', 'Actions/ContactAction').name('contact.send').skipCsr
 // authenticated user whose email matches the invitation.
 route.get('/api/team-invitation-links/{token}', 'Actions/Teams/ShowInvitationAction').rateLimit(30, 'minute')
 route.post('/api/team-invitations/{token}/accept', 'Actions/Teams/AcceptInvitationAction').middleware('auth').rateLimit(10, 'minute')
+
+// The workspace switcher: pins the current team after a membership check, so
+// pages, `team`-guarded routes and team-scoped actions all follow it.
+route.post('/api/teams/{id}/switch', 'Actions/Teams/SwitchTeamAction').middleware('auth').rateLimit(30, 'minute')
+// Leaving a team, and handing it to another member (owner only, after a
+// password confirmation). Neither lets the team end up without an owner.
+route.post('/api/teams/{id}/leave', 'Actions/Teams/LeaveTeamAction').middleware('auth').rateLimit(10, 'minute')
+route.post('/api/teams/{id}/transfer-ownership', 'Actions/Teams/TransferTeamOwnershipAction').middleware('auth').rateLimit(5, 'minute')
 
 // An external reviewer files feedback through a revocable link, without an
 // account: the only unauthenticated write the dashboard has. Outside every
@@ -176,22 +174,24 @@ route.group({ prefix: '/ai', middleware: guarded('/ai') }, () => {
 // Always auth-gated.
 // ============================================================================
 
-route.group({ prefix: '/voide', middleware: guarded('/voide') }, () => {
-  route.get('/state', 'Actions/Buddy/BuddyStateAction')
-  route.post('/repo', 'Actions/Buddy/BuddyRepoOpenAction')
-  route.post('/repo/validate', 'Actions/Buddy/BuddyRepoValidateAction')
-  route.post('/process', 'Actions/Buddy/BuddyProcessAction')
-  route.post('/process/stream', 'Actions/Buddy/BuddyProcessStreamAction')
-  route.post('/commit', 'Actions/Buddy/BuddyCommitAction')
-  route.post('/push', 'Actions/Buddy/BuddyPushAction')
-  route.post('/cancel', 'Actions/Buddy/BuddyCancelAction')
-  route.post('/browse', 'Actions/Buddy/BuddyBrowseAction')
-  route.post('/title', 'Actions/Buddy/BuddyTitleAction')
-  route.get('/settings', 'Actions/Buddy/BuddySettingsAction')
-  route.post('/settings', 'Actions/Buddy/BuddySettingsUpdateAction')
-  route.post('/github/connect', 'Actions/Buddy/BuddyGitHubConnectAction')
-  route.post('/github/disconnect', 'Actions/Buddy/BuddyGitHubDisconnectAction')
-})
+if (IS_LOCAL_ENV) {
+  route.group({ prefix: '/voide', middleware: guarded('/voide') }, () => {
+    route.get('/state', 'Actions/Buddy/BuddyStateAction')
+    route.post('/repo', 'Actions/Buddy/BuddyRepoOpenAction')
+    route.post('/repo/validate', 'Actions/Buddy/BuddyRepoValidateAction')
+    route.post('/process', 'Actions/Buddy/BuddyProcessAction')
+    route.post('/process/stream', 'Actions/Buddy/BuddyProcessStreamAction')
+    route.post('/commit', 'Actions/Buddy/BuddyCommitAction')
+    route.post('/push', 'Actions/Buddy/BuddyPushAction')
+    route.post('/cancel', 'Actions/Buddy/BuddyCancelAction')
+    route.post('/browse', 'Actions/Buddy/BuddyBrowseAction')
+    route.post('/title', 'Actions/Buddy/BuddyTitleAction')
+    route.get('/settings', 'Actions/Buddy/BuddySettingsAction')
+    route.post('/settings', 'Actions/Buddy/BuddySettingsUpdateAction')
+    route.post('/github/connect', 'Actions/Buddy/BuddyGitHubConnectAction')
+    route.post('/github/disconnect', 'Actions/Buddy/BuddyGitHubDisconnectAction')
+  })
+}
 
 // ============================================================================
 // Dashboard

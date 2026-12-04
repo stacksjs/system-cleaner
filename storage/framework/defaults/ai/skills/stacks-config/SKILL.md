@@ -1,6 +1,6 @@
 ---
 name: stacks-config
-description: Use when working with Stacks configuration, asynchronous overrides, driver capability evidence, framework feature gates, package resource discovery, or request context. Covers @stacksjs/config and the config/ directory.
+description: Use for config/ files, bunfig.toml preload, tsconfig/tsgo, workspaces, .env, async overrides, driver capabilities, feature gates. Covers @stacksjs/config.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript
 allowed-tools: Read Edit Write Bash Grep Glob
@@ -26,6 +26,42 @@ scalar setting. Destructuring before readiness can capture a default forever.
 The readiness promise and override storage are shared across installed copies.
 Compiled server builds have a separate minimal env config and may deliberately
 set `SKIP_CONFIG_LOADING=true`; see `stacks-server`.
+
+A compiled app has no `config/` beside it, and the loader's `import()` of a
+computed path is one the bundler cannot follow. Its entry hands the loader
+static loaders instead, before anything imports config:
+`registerBundledConfig({ app: () => import('/abs/config/app.ts') })` from the
+dependency-free `@stacksjs/config/sources` (it throws once config has loaded).
+`USER_CONFIG_FILES` / `userConfigFileNames()` list the files the loader reads.
+`settledConfigSource()` says what was loaded: `bundled`, `files` under a root,
+or `skipped`, the files that loaded and those that threw.
+`describeConfigSource()` turns that into one log line.
+
+## App config namespaces
+
+Every `config/<name>.ts` that is not a framework file (`USER_CONFIG_FILES`) or
+a tool's (`TOOL_CONFIG_FILES`: lint, code-style, env, mobile, desktop,
+health, ...) loads as `config.<name>` after the framework files, in file and
+bundled mode alike (`appConfigFileNames()` classifies; the desktop build
+compiles them in). Type it by augmenting `ConfigNamespaces`, never
+`StacksOptions` (the framework defaults are a complete `StacksOptions`):
+
+~~~ts
+// config/fleet.ts
+declare module '@stacksjs/types' {
+  interface ConfigNamespaces { fleet: FleetConfig }
+}
+export const validate: ConfigValidator<FleetConfig> = fleet => fleet.engine ? undefined : 'engine is required'
+export default { engine: 'typesense' } satisfies FleetConfig
+~~~
+
+The name must be an identifier (`my-fleet.ts` is skipped with a warning
+suggesting `myFleet.ts`, and is not loaded); a framework key (`featureFlags.ts`) or `then` / an
+`Object.prototype` name is refused and never shadows anything. Refusals and a
+config file's optional `validate(section)` export (any loaded file, framework
+ones included) join the boot validation issues; `SKIP_CONFIG_VALIDATION=true`
+downgrades refusals to warnings. `ConfigSource.app` and
+`describeConfigSource()` name the loaded namespaces.
 
 Individual exports (app, auth, database, queue, filesystems and others) are also
 available. Use the matching `satisfies ...Config` type or define helper.
@@ -111,7 +147,11 @@ editing a nested live object is not the same as persisting that source file.
 ## Sources and verification
 
 Public contract: `storage/framework/core/config/src/index.ts`,
-`config.ts`, `overrides.ts`, `capabilities.ts`,
+`config.ts`, `overrides.ts`, `sources.ts`, `capabilities.ts`,
 `features.ts`, `discovered-resources.ts` and `request-context.ts`.
 Retained tests are under `core/config/tests/`; driver readiness also has
 `core/search-engine/tests/early-proxy.test.ts`.
+
+## Related Skills
+
+- [stacks-configuration](../stacks-configuration/SKILL.md) - `bunfig.toml` preload order, `tsconfig`/`tsgo` chain, and project bootstrap.

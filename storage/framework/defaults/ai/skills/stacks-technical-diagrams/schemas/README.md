@@ -17,11 +17,11 @@ against one of the schemas in this folder before any layout work happens.
 | `class.schema.json` | `diagram_type: "class"` | `types`, `relationships` |
 | `timeline.schema.json` | `diagram_type: "timeline"` | `events` (`lanes` optional) |
 | `waterfall.schema.json` | `diagram_type: "waterfall"` | `spans` (each with optional `parent`) |
-| `common.schema.json` | shared `$defs` only (no top-level document) | — |
+| `common.schema.json` | shared `$defs` only (no top-level document) | - |
 
 Every diagram schema requires `schema_version`, `diagram_type`, `meta` (with
-`title` and a durable portable `output`), and its structural arrays — except `segments`, `activations`, ERD and class
-`relationships`, and `cards`, which are optional — and sets `additionalProperties: false` at every
+`title` and a durable portable `output`), and its structural arrays - except `segments`, `activations`, ERD and class
+`relationships`, and `cards`, which are optional - and sets `additionalProperties: false` at every
 level, so unknown fields are rejected rather than silently ignored.
 
 Every `meta` object also accepts `animation: "trace"` for opt-in SVG/CSS motion
@@ -30,7 +30,7 @@ It also accepts `locale`, any well-formed language tag (schema pattern
 `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`). The field selects the fixed Viewer UI,
 renderer-owned default legend and accessibility copy, document-title suffix,
 and `<html lang>` value; it does not translate authored strings. The bundled
-catalogs enrolled in `locales/manifest.json` (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`) are
+catalogs enrolled in `locales/manifest.json` (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`) are
 selected by tag, case-insensitively; region and script variants are distinct
 tags. Any other tag needs a matching `translations` object (see below) or the
 renderer falls back to English and discloses it.
@@ -49,6 +49,10 @@ report rejected entries and the final resolved coverage to stderr.
 motion-forward presentation), `blueprint` (high-contrast engineering review),
 or `editorial` (warm publication-style design review and documentation).
 Presets change only viewer styling; they do not alter semantic IDs or geometry.
+Every diagram page, and the Explainer footer, ends with a quiet line linking to email
+feedback, GitHub Issues and the GitHub repository (star). Set `meta.feedback_links: false`
+to omit it, for example in a client-facing document; Explainer shorthand uses
+`@meta feedback_links=false`. The line never appears in SVG, image or video exports.
 Sequence `meta` additionally accepts `column_fit`. The default `spread` applies whether or not `meta.viewBox` is supplied.
 Explicit `fixed` keeps the historical 108px column gap and 86px participant
 boxes. `spread` derives column distance and box width from the viewBox, with
@@ -166,24 +170,31 @@ version; additive, backwards-compatible fields do not.
 
 The five diagram schemas reference `common.schema.json#/$defs/...`:
 
-- `id` — element identifiers, pattern `^[a-zA-Z][a-zA-Z0-9_-]*$`
-- `point` — an `[x, y]` pair of numbers (used by `via` and `labelAt`)
-- `componentType` — `frontend`, `backend`, `database`, `cloud`, `security`,
+- `id` - element identifiers, pattern `^[a-zA-Z][a-zA-Z0-9_-]*$`
+- `point` - an `[x, y]` pair of numbers (used by `via` and `labelAt`)
+- `componentType` - `frontend`, `backend`, `database`, `cloud`, `security`,
   `messagebus`, `external`
-- `locale` — a well-formed renderer locale tag (bundled catalogs are listed in
+- `locale` - a well-formed renderer locale tag (bundled catalogs are listed in
   `locales/manifest.json`; any other tag needs a matching `translations` object)
-- `translations` — canonical message key → translated string, layered over the
+- `translations` - canonical message key → translated string, layered over the
   bundled catalog for `locale`, then English
-- `portableOutputPath` — the portable POSIX-relative `.html` path used by
+- `portableOutputPath` - the portable POSIX-relative `.html` path used by
   `meta.output`; see the two output-path boundaries in the
   [delivery contract](../references/delivery-contract.md#output-path-contracts)
-- `brandMark` — one optional built-in brand ID or explicit HTTP(S) site URL
-- `variant` — `default`, `emphasis`, `security`, `dashed` (sequence messages
+- `brandMark` - one optional built-in brand ID or explicit HTTP(S) site URL
+- `variant` - `default`, `emphasis`, `security`, `dashed` (sequence messages
   extend this list locally with `return`)
-- `legendMode` and `legendEntry` — the shared strict mode and label/visibility
+- `legendMode` and `legendEntry` - the shared strict mode and label/visibility
   override shapes used by each renderer-owned key map
-- `guidedViews` — the retired `meta.views` shape, still accepted and ignored
-- `cards` — the summary-card blocks rendered below the SVG
+- `guidedViews` - the retired `meta.views` shape, still accepted and ignored
+- `cards` - the summary-card blocks rendered below the SVG
+- `drilldowns` / `href` / `parentHref` - cross-HTML navigation. Targets are
+  same-directory `*.html` files (optional `?` / `#`). `href` on a node is sugar
+  for a one-entry `drilldowns` list (label defaults to the node label);
+  `drilldowns` wins if both are present. Passport lists all targets. One child:
+  native SVG `<a>` + visible mark, click follows the link, Alt-click focuses.
+  Several children: click focuses; Ctrl/double-click opens the first. Child
+  diagrams may set `meta.parentHref` for Back (runtime also accepts `?from=`).
 
 Lifecycle state `type` is mode-specific (`start`/`active`/`waiting`/...) and
 stays in `lifecycle.schema.json`.
@@ -211,8 +222,8 @@ All five modes support opt-in, revision-pinned repository evidence.
 `provider` (`github`, `gitee`, or `gitlab`) and `link_mode` (`web` or `local-only`; see the
 authoring contract); a node may carry one to three `sources` with repo-relative POSIX paths, optional line
 ranges, and optional labels. Sources are authored on the mode's own node
-collection — Architecture `components`, Workflow and Data Flow `nodes`,
-Sequence `participants`, Lifecycle `states` — and the verified payload is keyed
+collection - Architecture `components`, Workflow and Data Flow `nodes`,
+Sequence `participants`, Lifecycle `states` - and the verified payload is keyed
 by node id. Shape is schema-checked, then the renderer requires
 `--repo-root`: the local Git origin must match, and Git must prove the commit,
 blobs, and requested lines. Verified evidence is embedded outside the canonical
@@ -246,8 +257,8 @@ validators drift from their schemas.
 ## Error format
 
 Schema violations exit non-zero. Each ajv error is reported on its own line as
-the instance path — annotated with the nearest enclosing element's `id` or
-`label` — followed by the message and parameters:
+the instance path - annotated with the nearest enclosing element's `id` or
+`label` - followed by the message and parameters:
 
 ```text
 workflow schema validation failed:

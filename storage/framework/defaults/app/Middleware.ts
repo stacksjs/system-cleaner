@@ -35,6 +35,7 @@ export default defineMiddleware({
   'abilities': 'Abilities',
   'can': 'Can',
   'throttle': 'Throttle',
+  'feature': 'Feature',
   'honeypot': 'Honeypot',
   'signed': 'Signed',
   'env': 'Env',
@@ -48,6 +49,8 @@ export default defineMiddleware({
   'permission': 'Permission',
   'verified': 'EnsureEmailIsVerified',
   'csrf': 'Csrf',
+  'same-origin': 'SameOrigin',
   'compress': 'Compress',
+  'waf': 'Waf',
   // Add more middleware aliases here
 })

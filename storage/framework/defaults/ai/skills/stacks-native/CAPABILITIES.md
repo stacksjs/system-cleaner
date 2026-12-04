@@ -235,6 +235,20 @@ Retained evidence:
 - [storage/framework/core/cache/tests/Memory.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/cache/tests/Memory.test.ts)
 - [storage/framework/core/cache/tests/ttl.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/cache/tests/ttl.test.ts)
 
+## cache: lru
+
+Status: **supported**. Topology: in-process.
+
+Implementation: [storage/framework/core/cache/src/drivers/lru.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/cache/src/drivers/lru.ts).
+
+Limitations:
+
+- Not shared across processes. Bounded by maxKeys: the least recently used key is evicted.
+
+Retained evidence:
+
+- [storage/framework/core/cache/tests/lru.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/cache/tests/lru.test.ts)
+
 ## cache: sqlite
 
 Status: **supported**. Topology: embedded.
@@ -326,11 +340,12 @@ Prerequisites:
 
 Limitations:
 
-- CI covers request construction but not a live provider round trip.
+- CI covers SigV4 signing and an in-process HTTP wire round trip, not a hosted cloud bucket.
 
 Retained evidence:
 
 - [storage/framework/core/storage/tests/s3-presigned-post.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/storage/tests/s3-presigned-post.test.ts)
+- [storage/framework/core/storage/tests/s3-roundtrip.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/storage/tests/s3-roundtrip.test.ts)
 
 ## storage: bun
 
@@ -411,11 +426,12 @@ Prerequisites:
 
 Limitations:
 
-- CI validates configuration and request behavior without a live delivery assertion.
+- CI covers a real loopback TCP RFC-5321 round trip (EHLO, AUTH, DATA, 550 bounce), not a remote mail relay.
 
 Retained evidence:
 
 - [storage/framework/core/email/tests/driver-credentials.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/email/tests/driver-credentials.test.ts)
+- [storage/framework/core/email/tests/smtp-live-roundtrip.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/email/tests/smtp-live-roundtrip.test.ts)
 
 ## mail: ses
 
@@ -507,6 +523,20 @@ Limitations:
 Retained evidence:
 
 - [storage/framework/core/email/tests/commshq-driver.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/email/tests/commshq-driver.test.ts)
+
+## mail: stacks-mail
+
+Status: **experimental**. Topology: managed-service.
+
+Implementation: [storage/framework/core/email/src/drivers/stacks-mail.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/email/src/drivers/stacks-mail.ts).
+
+Prerequisites:
+
+- Stacks Mail API credentials
+
+Limitations:
+
+- CI does not yet run a live Stacks Mail delivery assertion.
 
 ## realtime: websocket
 
@@ -605,6 +635,90 @@ Retained evidence:
 - [storage/framework/core/realtime/tests/durable-replay-sql.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/realtime/tests/durable-replay-sql.test.ts)
 - [storage/framework/core/realtime/tests/durable-replay-process.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/realtime/tests/durable-replay-process.test.ts)
 - [storage/framework/core/realtime/tests/durable-replay-http.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/realtime/tests/durable-replay-http.test.ts)
+
+## malware: auto
+
+Status: **partial**. Topology: client-server.
+
+Implementation: [storage/framework/core/malware/src/drivers/resolve.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/malware/src/drivers/resolve.ts).
+
+Prerequisites:
+
+- A zavd or clamd socket, or TCP 127.0.0.1:3310, for protection
+
+Limitations:
+
+- With no scanner answering it falls back to none and passes everything, warning once; production should name a driver.
+
+Retained evidence:
+
+- [storage/framework/core/malware/tests/malware.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/malware/tests/malware.test.ts)
+
+## malware: clamd
+
+Status: **partial**. Topology: client-server.
+
+Implementation: [storage/framework/core/malware/src/drivers/clamd.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/malware/src/drivers/clamd.ts).
+
+Prerequisites:
+
+- clamd or zavd over a Unix socket or TCP
+
+Limitations:
+
+- CI runs the wire protocol against a fake clamd that decodes real INSTREAM framing; a live ClamAV or zavd round trip runs only when CLAMD_SOCKET or ZAVD_SOCKET is set.
+- clamd's StreamMaxLength caps a scan independently of maxScanBytes.
+
+Retained evidence:
+
+- [storage/framework/core/malware/tests/malware.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/malware/tests/malware.test.ts)
+- [storage/framework/core/storage/tests/malware-stream.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/storage/tests/malware-stream.test.ts)
+
+## malware: guardian
+
+Status: **experimental**. Topology: client-server.
+
+Implementation: [storage/framework/core/malware/src/drivers/resolve.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/malware/src/drivers/resolve.ts).
+
+Prerequisites:
+
+- zavd listening on guardian.socket
+
+Limitations:
+
+- Scans through the zavd socket; the in-process engine (@zig-utils/anti-virus over bun:ffi) is not wired until that package ships.
+
+Retained evidence:
+
+- [storage/framework/core/malware/tests/malware.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/malware/tests/malware.test.ts)
+
+## malware: eicar
+
+Status: **supported**. Topology: in-process.
+
+Implementation: [storage/framework/core/malware/src/drivers/simple.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/malware/src/drivers/simple.ts).
+
+Limitations:
+
+- Detects only the EICAR test file. For tests and local development, not protection.
+
+Retained evidence:
+
+- [storage/framework/core/malware/tests/malware.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/malware/tests/malware.test.ts)
+
+## malware: none
+
+Status: **supported**. Topology: in-process.
+
+Implementation: [storage/framework/core/malware/src/drivers/simple.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/malware/src/drivers/simple.ts).
+
+Limitations:
+
+- Scanning is off: every input is clean.
+
+Retained evidence:
+
+- [storage/framework/core/malware/tests/malware.test.ts](https://github.com/stacksjs/stacks/blob/main/storage/framework/core/malware/tests/malware.test.ts)
 
 ## deploy: ts-cloud-hetzner
 

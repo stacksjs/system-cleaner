@@ -50,6 +50,13 @@ route.post('/login', 'Actions/Auth/LoginAction').rateLimit(5, 'minute')
 // inside the action, hourly limits per address and per email on top of this
 // burst limit.
 route.post('/register', 'Actions/Auth/RegisterAction').middleware('honeypot').rateLimit(3, 'minute')
+// Email verification (stacksjs/stacks#3577). The link `sendVerificationEmail()`
+// mails is `config.auth.emailVerification.url`, `/verify-email/{id}/{token}`
+// by default, and nothing served it: every verification link was a 404. The
+// token in the path is the credential, single-use and expiring. Resending
+// needs the signed-in user and is limited, since each one sends a mail.
+route.get('/verify-email/{id}/{token}', 'Actions/Auth/VerifyEmailAction').name('email.verify').rateLimit(10, 'minute')
+route.post('/email/verification-notification', 'Actions/Auth/ResendVerificationAction').name('email.resend').middleware('auth').rateLimit(3, 'minute')
 // OAuth authorization-server token exchange. The action remains a 404 unless
 // config.auth.oauthProvider.enabled is explicitly true. PKCE or HTTP Basic is
 // the endpoint's credential boundary, so the action opts out of browser CSRF.
@@ -142,5 +149,6 @@ route.post('/auth/passkeys/authentication/options', 'Actions/Auth/PasskeyAuthent
 route.post('/auth/passkeys/authentication', 'Actions/Auth/PasskeyAuthenticationAction').skipCsrf().rateLimit(10, 'minute')
 route.post('/auth/passkeys/registration/options', 'Actions/Auth/PasskeyRegistrationOptionsAction').middleware('auth').rateLimit(5, 'minute')
 route.post('/auth/passkeys/registration', 'Actions/Auth/PasskeyRegistrationAction').middleware('auth').rateLimit(5, 'minute')
+route.post('/auth/passkeys/confirmation/options', 'Actions/Auth/PasskeyConfirmationOptionsAction').middleware('auth').rateLimit(10, 'minute')
 route.get('/auth/passkeys', 'Actions/Auth/PasskeyIndexAction').middleware('auth')
 route.delete('/auth/passkeys/{id}', 'Actions/Auth/PasskeyDestroyAction').middleware('auth').rateLimit(10, 'minute')

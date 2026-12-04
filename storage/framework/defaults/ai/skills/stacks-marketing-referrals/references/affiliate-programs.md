@@ -119,7 +119,7 @@ Provide affiliates with:
 - FirstPromoter - SaaS affiliate management
 
 **Partner Relationship Management (PRM):**
-- Introw - Full PRM with deal registration, commissions, tiers, QBRs, and partner engagement tracking ([integration guide](https://github.com/coreyhaines31/marketingskills/blob/96798cf38736ecdba015a1d2b0521b0c8f8f41dd/tools/integrations/introw.md))
+- Introw - Full PRM with deal registration, commissions, tiers, QBRs, and partner engagement tracking ([integration guide](https://github.com/coreyhaines31/marketingskills/blob/68882ca594fc09dccb6385118df4b06ded66a26e/tools/integrations/introw.md))
 
 **Additional platforms:**
 - Rewardful - Stripe-integrated affiliates

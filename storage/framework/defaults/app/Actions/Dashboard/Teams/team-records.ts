@@ -1,11 +1,11 @@
+import { assignableTeamRoles } from '@stacksjs/auth/team-roles'
 import { positiveIdOrNull } from '@stacksjs/validation/input'
 import { createHash, randomBytes } from 'node:crypto'
 
-export const TEAM_MEMBER_ROLES = ['owner', 'admin', 'member', 'viewer'] as const
-export const TEAM_INVITATION_ROLES = ['admin', 'member', 'viewer'] as const
-
-export type TeamMemberRole = typeof TEAM_MEMBER_ROLES[number]
-export type TeamInvitationRole = typeof TEAM_INVITATION_ROLES[number]
+/** A team role: one of `config.auth.teams.roles` (stacksjs/stacks#3590). */
+export type TeamMemberRole = string
+/** A role an invitation or a role change may grant: any configured role but owner. */
+export type TeamInvitationRole = string
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -43,9 +43,7 @@ export function normalizeInvitationRole(value: unknown): TeamInvitationRole | nu
     return null
 
   const role = value.trim().toLowerCase()
-  return TEAM_INVITATION_ROLES.includes(role as TeamInvitationRole)
-    ? role as TeamInvitationRole
-    : null
+  return assignableTeamRoles().includes(role) ? role : null
 }
 
 export function generateInvitationToken(): string {
@@ -69,8 +67,16 @@ export function invitationStatus(status: unknown, expiresAt: unknown, now: Date 
   if (value !== 'pending')
     return value
 
-  const expires = new Date(String(expiresAt || '').replace(' ', 'T'))
-  return Number.isNaN(expires.getTime()) || expires.getTime() > now.getTime()
+  const raw = String(expiresAt || '').trim()
+  if (!raw)
+    return 'expired'
+
+  // `sqlTimestamp` writes UTC without a timezone suffix; parse as UTC so
+  // non-UTC servers never drift expiry by the local offset.
+  const iso = raw.replace(' ', 'T')
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`
+  const expires = new Date(normalized)
+  return !Number.isNaN(expires.getTime()) && expires.getTime() > now.getTime()
     ? value
     : 'expired'
 }

@@ -44,6 +44,23 @@ export default defineGates({
       return user !== null
     },
 
+    /** Check if user can review, restore, or delete quarantined malware files (Guardian P8.08) */
+    'manage-quarantine': (user: GateUser | null) => {
+      if (!user) return false
+      const rawUser = user as unknown as { roles?: unknown, role?: unknown }
+      const roles = Array.isArray(rawUser.roles)
+        ? rawUser.roles.map(String)
+        : []
+      const role = typeof rawUser.role === 'string'
+        ? rawUser.role
+        : ''
+      return role === 'admin'
+        || role === 'super-admin'
+        || roles.includes('admin')
+        || roles.includes('super-admin')
+        || (user.email?.endsWith('@stacksjs.com') ?? false)
+    },
+
     // Add more gates here...
     // 'ability-name': (user, ...args) => boolean,
   },

@@ -9,6 +9,14 @@ import { route } from '@stacksjs/router'
  */
 route.get('/locale/{locale}', 'Actions/Locale/SetLocaleAction')
 
+// config/saas.ts plans are checked at boot, so a duplicate key or an overage
+// on an unlimited meter is reported before the first request rather than on
+// the first entitlement check (stacksjs/stacks#3561).
+route.booting('config/saas.ts plans', async () => {
+  const { saasPlans } = await import('@stacksjs/payments/entitlements')
+  saasPlans()
+})
+
 // robots.txt — block crawler indexing on non-production envs so staging /
 // preview deploys don't end up in search results (stacksjs/stacks#1077).
 // APP_ENV wins over NODE_ENV because Stacks apps key everything off APP_ENV.
@@ -83,8 +91,9 @@ route.get('/_stacks/mail/preview/{name}/raw', async (req: any) => {
   if (config.services.supporthq?.enabled === true) {
     route.get('/api/support/config', () => {
       const service = config.services.supporthq!
+      const defaultLoaderUrl = `${(service.url || 'https://hq.support').replace(/\/$/, '')}/support.js`
       return Response.json({ enabled: service.enabled === true && service.messenger?.enabled === true, project: service.project,
-        endpoint: service.url, loaderUrl: service.messenger?.loaderUrl ?? 'https://hq.support/support.js', locale: service.messenger?.locale ?? 'en', sessionEndpoint: '/api/support/session' }, { headers: { 'Cache-Control': 'no-store' } })
+        endpoint: service.url, loaderUrl: service.messenger?.loaderUrl ?? defaultLoaderUrl, locale: service.messenger?.locale ?? 'en', sessionEndpoint: '/api/support/session' }, { headers: { 'Cache-Control': 'no-store' } })
     })
     route.post('/api/support/session', 'Actions/Support/SessionAction').middleware('auth').rateLimit(60, 'minute')
   }

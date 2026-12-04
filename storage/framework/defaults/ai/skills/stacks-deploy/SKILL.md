@@ -1,6 +1,6 @@
 ---
 name: stacks-deploy
-description: Use when deploying a Stacks application - picking a deploy target (AWS, Hetzner, or a host you own over SSH), the deployment workflow (build → deploy), pre/post deploy hooks, server vs serverless mode selection, first-time deployment setup, rollback, deployment troubleshooting, or the buddy deploy command. For cloud infrastructure details (EC2, Lambda, CloudFormation, Route53, IAM, rpx, systemd), see stacks-cloud. Covers buddy deploy, config/cloud.ts, provider previews, release and rollback.
+description: Use for deploying Stacks apps - AWS, Hetzner, or SSH targets, build-to-deploy hooks, server vs serverless, previews, and rollback. Covers buddy deploy and config/cloud.ts.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript, AWS / Hetzner / any 64-bit Debian or Ubuntu host over SSH
 allowed-tools: Read Edit Write Bash Grep Glob
@@ -17,16 +17,20 @@ environment overrides it. With neither set, the provider is `aws`.
 
 | `cloud.provider` | Target | What the deploy does |
 |---|---|---|
-| `'aws'` (default) | AWS | Generates infrastructure, creates or updates a CloudFormation stack |
+| `'aws'` (default), `mode: 'server'` | One EC2 instance | Provisions the instance through the ts-cloud AWS driver, then deploys to it over SSM |
+| `'aws'`, `mode: 'serverless'` | AWS | Generates infrastructure, creates or updates a CloudFormation stack |
 | `'hetzner'` | Hetzner Cloud | Provisions the server through the Hetzner API, then deploys over SSH |
 | `'ssh'` | A host you already own | Adopts and bootstraps the host over SSH, then deploys to it |
 | `'fly'` | Fly.io Machines | Builds `storage/framework/Dockerfile`, pushes it to `registry.fly.io`, rolls the Machines under their leases |
 
 Read the repo's own `config/cloud.ts` before assuming a target. This repo uses `'hetzner'`.
 
-Hetzner and `ssh` share one pipeline: a release tarball copied over SSH, systemd units per site,
-and the rpx gateway in front. They differ in whether a server is created for you. AWS is a
-different pipeline entirely.
+Server mode (the default `mode`) is one box on every provider: Hetzner, `ssh` and AWS share the box
+pipeline, with a release tarball per site, systemd units, the declared `managedServices` and the
+rpx gateway in front. Hetzner and `ssh` are reached over SSH; an EC2 instance is booted without a
+key pair and reached over SSM, so it needs an instance profile granting
+`AmazonSSMManagedInstanceCore` (`infrastructure.compute.server.iamInstanceProfile`). Serverless AWS
+is a different pipeline entirely, and the CloudFormation path refuses a server-mode config.
 
 ## Quick Deploy
 
@@ -37,6 +41,7 @@ buddy deploy
 Preview the complete environment-aware plan before changing anything:
 
 ```bash
+buddy deploy --plan           # the same preview as --dry-run
 buddy deploy --dry-run
 buddy deploy staging --dry-run
 buddy deploy --dry-run --site docs
@@ -44,7 +49,8 @@ buddy deploy --dry-run --json
 ```
 
 The preview uses the same environment transformation and ts-cloud site classification as a real
-deploy. It reports the ordered validation, infrastructure, build, package, release, runtime,
+deploy. It names the pipeline (box or CloudFormation), lists the sites and, for a box, the managed
+services it installs, then reports the ordered validation, infrastructure, build, package, release, runtime,
 gateway, DNS, TLS, and optional container operations. It exits before prerequisite setup, builds,
 packaging, hooks, provider calls, persistence, DNS, TLS, or service restarts. The JSON form emits
 a versioned `STACKS_DEPLOY_PREVIEW_JSON=` line for API and tool consumers.
@@ -64,7 +70,14 @@ the exact head starved production whenever pushes outpaced CI. A commit off the 
 unreadable box stops the deployment. Ordinary manual deployments and staging deployments
 keep their existing behavior; dry-run previews remain read-only.
 
-**AWS** (`provider: 'aws'`)
+**AWS server mode** (`provider: 'aws'`, `mode: 'server'`)
+
+1. AWS credentials: `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, or `~/.aws/credentials`
+2. An instance profile for SSM in `infrastructure.compute.server.iamInstanceProfile`
+3. `cloud.attachTo` is not supported on AWS yet, and the mail tenant is only reconciled on a mail
+   server named by `email.server.attachTo` (its script carries passwords, which SSM would keep)
+
+**AWS serverless** (`provider: 'aws'`, `mode: 'serverless'`)
 
 1. **AWS credentials configured**: `buddy configure:aws`
 2. **APP_KEY generated**: `buddy key:generate` (must be colon-separated format)
@@ -100,7 +113,7 @@ data dir. `--base staging` uses the staging box. New apps ship `.github/workflow
 
 ## Deployment Flow
 
-**AWS**
+**AWS serverless**
 
 1. **Validation**: checks APP_KEY format, AWS region, app URL, team config
 2. **Build**: compiles application for production
@@ -114,10 +127,11 @@ data dir. `--base staging` uses the staging box. New apps ship `.github/workflow
 6. **Failover access**: lets the new distribution read each replica, then copies across objects
    that predate replication
 
-**Hetzner and SSH**
+**Hetzner, SSH and AWS server mode**
 
 1. **Validation**: same prerequisite checks, plus the ts-cloud persistent-state capability check
-2. **Infrastructure**: Hetzner creates or reuses the server; SSH checks and bootstraps the host
+2. **Infrastructure**: Hetzner creates or reuses the server; AWS creates or reuses the EC2 instance;
+   SSH checks and bootstraps the host
 3. **Build and package**: builds each site, packages a release tarball
 4. **Release**: copies over SSH, installs systemd units, restarts, preserves the prior release
 5. **Gateway**: writes `/etc/rpx/sites.d/<slug>.json`
@@ -241,6 +255,14 @@ It needs `@stacksjs/ts-cloud` 0.16.126 or newer and says so on an older one.
   are stripped. See `stacks-env` for the private-source precedence.
 - A failover replica bucket (`infrastructure.storage.<name>.failover`) lives outside the stack, so
   `buddy cloud:remove` leaves it, and its data, behind on purpose
+- On Hetzner and SSH, each deploy is a new release directory, and only the database and
+  `storage/logs` carry over. Anything else an app writes on the box (uploads in `storage/app`,
+  generated media, a file cache) is gone from the next release. Keep a directory with the
+  site's `sharedPaths` in `config/cloud.ts`, or write it outside the release (`STORAGE_ROOT`, a
+  remote disk). The deploy warns before upload when the local storage disk would write inside
+  the release, and on the box it lists what the outgoing release wrote while it was live
+  (`core/buddy/src/release-writes.ts`, stacksjs/stacks#3367)
+- The framework's health route is `GET /api/health`, not `/health`; point `healthCheck` there
 - For infrastructure details, see the `stacks-cloud` skill
 
 

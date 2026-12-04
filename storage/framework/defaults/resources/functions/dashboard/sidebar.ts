@@ -5,10 +5,15 @@
  * native STX Sidebar component. Markup, icons, disclosure state, and
  * persistence stay inside the component instead of being serialized as HTML.
  */
+import type { DashboardProviderOptions } from '@stacksjs/types'
+import type { ResolvedDashboardToggles } from './toggles'
+import { scopedRequestSnapshot } from '@stacksjs/config'
+import { t } from '@stacksjs/i18n'
 import { capitalCase, plural } from '@stacksjs/strings'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
+import { dashboardPageAvailable, readDashboardPageAvailability, unavailableDashboardPages } from './page-availability'
 
 type ModelCategory = 'userland' | 'data' | 'commerce' | 'content' | 'marketing' | 'system'
 
@@ -66,13 +71,17 @@ export interface DashboardSectionToggles {
 /** An application-defined sidebar row, from `config/dashboard.ts:nav`. */
 export interface AppNavItem {
   label: string
-  href: string
+  labelKey?: string
+  href?: string
   icon?: string
   roles?: string[]
+  children?: AppNavItem[]
+  expanded?: boolean
 }
 
 export interface AppNavSection {
   title: string
+  titleKey?: string
   items: AppNavItem[]
 }
 
@@ -147,6 +156,8 @@ function discoveredManifestPath(cwd: string): string | null {
   return null
 }
 
+let cachedManifest: { path: string, mtimeMs: number, size: number, data: DiscoveredManifest } | null = null
+
 /**
  * Pull the discovered-models manifest written by the dashboard dev server.
  * Returns the default empty payload when neither path has one (fresh project
@@ -159,7 +170,19 @@ export function loadDiscoveredManifest(
     return { models: [], sections: defaultToggles(), nav: [] }
 
   try {
-    return parseDiscoveredManifest(readFileSync(manifestPath, 'utf8'))
+    const stats = statSync(manifestPath)
+    if (
+      cachedManifest
+      && cachedManifest.path === manifestPath
+      && cachedManifest.mtimeMs === stats.mtimeMs
+      && cachedManifest.size === stats.size
+    ) {
+      return cachedManifest.data
+    }
+
+    const parsed = parseDiscoveredManifest(readFileSync(manifestPath, 'utf8'))
+    cachedManifest = { path: manifestPath, mtimeMs: stats.mtimeMs, size: stats.size, data: parsed }
+    return parsed
   }
   catch (error) {
     throw new Error(`Could not read dashboard model manifest: ${error instanceof Error ? error.message : String(error)}`)
@@ -202,22 +225,60 @@ function normalizeSchemaModels(value: unknown): string[] {
   return value as string[]
 }
 
-/** Hide built-in modules whose backing models are outside this app's schema. */
-export function filterSchemaNavSections(sections: Array<[string, string, NavItem[]]>, schemaModels?: readonly string[], capabilities: { inbox?: boolean } = {}): Array<[string, string, NavItem[]]> {
-  if (!schemaModels && capabilities.inbox !== false) return sections
-  const available = schemaModels ? new Set(schemaModels) : undefined
-  const required: Record<string, string[]> = {
-    '/activity': ['Activity'], '/teams': ['Team'], '/subscribers': ['Subscriber'],
-    '/releases': ['Release'], '/deployments': ['Deployment'], '/requests': ['Request'],
-    '/queries': ['QueryLog'], '/queries/slow': ['QueryLog'], '/queries/history': ['QueryLog'],
-    '/errors': ['Error'], '/notifications/dashboard': ['Notification'], '/logs': ['Log'],
-    '/management/permissions': ['Role', 'Permission'], '/kanban': ['Board', 'Card', 'Column'],
-    '/data/activity': ['Activity'], '/data/teams': ['Team'], '/data/subscribers': ['Subscriber'],
-    '/inbox/settings': ['MailPreference'],
+function filterNavItems(items: NavItem[], unavailable: ReturnType<typeof unavailableDashboardPages>): NavItem[] {
+  const result: NavItem[] = []
+  for (const item of items) {
+    const filteredChildren = item.children ? filterNavItems(item.children, unavailable) : undefined
+    const selfAvailable = !item.to || dashboardPageAvailable(item.to, unavailable)
+
+    if (selfAvailable) {
+      if (item.children) {
+        if (filteredChildren && filteredChildren.length > 0)
+          result.push({ ...item, children: filteredChildren })
+        else if (item.to)
+          result.push({ id: item.id, to: item.to, icon: item.icon, text: item.text, ...(item.roles ? { roles: item.roles } : {}) })
+      }
+      else {
+        result.push(item)
+      }
+      continue
+    }
+
+    // Parent route is unavailable (e.g. `/inbox` when serverless inbox is off),
+    // but nested children (e.g. `/inbox/captured`) may still be available.
+    if (filteredChildren && filteredChildren.length === 1) {
+      result.push(filteredChildren[0]!)
+    }
+    else if (filteredChildren && filteredChildren.length > 1) {
+      result.push({
+        id: item.id ?? `group-${navItemId(item.to)}`,
+        to: '',
+        icon: item.icon,
+        text: item.text,
+        expanded: item.expanded ?? false,
+        children: filteredChildren,
+        ...(item.roles ? { roles: item.roles } : {}),
+      })
+    }
   }
-  return sections.map(([id, label, items]): [string, string, NavItem[]] => [id, label, id.startsWith('app-nav-') ? items : items.filter(item =>
-    (!(capabilities.inbox === false && ['/inbox', '/inbox/activity'].includes(item.to))
-      && (required[item.to] ?? []).every(model => !available || available.has(model))))])
+  return result
+}
+
+/** Hide built-in navigation to pages the dashboard server does not serve. */
+export function filterSchemaNavSections(
+  sections: Array<[string, string, NavItem[]]>,
+  schemaModels?: readonly string[],
+  capabilities: { inbox?: boolean, remote?: boolean, providers?: DashboardProviderOptions } = {},
+  toggles?: ResolvedDashboardToggles,
+): Array<[string, string, NavItem[]]> {
+  const unavailable = unavailableDashboardPages({ sections: toggles, schemaModels, ...capabilities })
+  if (!unavailable.length)
+    return sections
+
+  return sections
+    .map(([id, label, items]): [string, string, NavItem[]] => [
+      id, label, id.startsWith('app-nav-') ? items : filterNavItems(items, unavailable),
+    ])
     .filter(([, , items]) => items.length > 0)
 }
 
@@ -241,6 +302,7 @@ function normalizeManifestNav(value: unknown): AppNavSection[] {
 
     return {
       title: section.title,
+      ...(typeof section.titleKey === 'string' && section.titleKey ? { titleKey: section.titleKey } : {}),
       items: section.items as AppNavItem[],
     }
   })
@@ -323,7 +385,7 @@ function effectiveCategory(m: DiscoveredModel): string | undefined {
 
 function categoryNavItems(
   models: DiscoveredModel[],
-  category: ModelCategory,
+  category: string,
   dedicated: Set<string>,
 ): NavItem[] {
   return models
@@ -339,6 +401,153 @@ function categoryNavItems(
     }))
 }
 
+const MODEL_GROUP_LABELS: Record<string, string> = {
+  analytics: 'Analytics',
+  auction: 'Auctions',
+  automation: 'Automations',
+  business: 'Businesses',
+  campaign: 'Campaigns',
+  card: 'Cards',
+  cart: 'Carts',
+  courier: 'Couriers',
+  csa: 'CSA',
+  delivery: 'Delivery',
+  dine: 'Dine In',
+  email: 'Email',
+  group: 'Group Orders',
+  license: 'Licenses',
+  loyalty: 'Loyalty',
+  mail: 'Mail',
+  menu: 'Menus',
+  modifier: 'Modifiers',
+  notification: 'Notifications',
+  order: 'Orders',
+  page: 'Pages',
+  payment: 'Payments',
+  product: 'Products',
+  referral: 'Referrals',
+  review: 'Reviews',
+  shipping: 'Shipping',
+  site: 'Sites',
+  social: 'Social',
+  team: 'Teams',
+  waitlist: 'Waitlists',
+}
+
+const MODEL_GROUP_ICONS: Record<string, string> = {
+  analytics: 'activity',
+  auction: 'sale-tag',
+  automation: 'bolt',
+  business: 'briefcase',
+  campaign: 'megaphone',
+  cart: 'cart',
+  courier: 'user',
+  csa: 'package',
+  delivery: 'truck',
+  email: 'mail',
+  license: 'lock',
+  loyalty: 'star',
+  mail: 'mail',
+  menu: 'list-number',
+  modifier: 'puzzle',
+  notification: 'bell',
+  order: 'orders',
+  page: 'file',
+  payment: 'invoice',
+  product: 'package',
+  referral: 'link',
+  review: 'star',
+  shipping: 'truck',
+  site: 'globe',
+  social: 'megaphone',
+  team: 'group',
+  waitlist: 'clock',
+}
+
+function modelStem(item: NavItem): string {
+  const id = item.to.startsWith('/models/') ? item.to.slice('/models/'.length) : ''
+  const first = id.split('-')[0] || ''
+  if (first === 'bid' || first === 'pledge')
+    return 'auction'
+  return first
+}
+
+/**
+ * Group related model rows (2+ items sharing a domain stem such as `payment-*`,
+ * `business-*`, `order-*`, `csa-*`, `modifier-*`) into collapsible dropdowns.
+ * Singletons remain flat leaf rows so a 1-item folder is never created.
+ */
+export function groupRelatedModelItems(items: NavItem[], idPrefix: string): NavItem[] {
+  const byStem = new Map<string, NavItem[]>()
+  for (const item of items) {
+    const stem = modelStem(item)
+    if (!stem) continue
+    const list = byStem.get(stem)
+    if (list) list.push(item)
+    else byStem.set(stem, [item])
+  }
+
+  const emitted = new Set<string>()
+  const grouped: NavItem[] = []
+
+  for (const item of items) {
+    const stem = modelStem(item)
+    const family = stem ? byStem.get(stem) : undefined
+    if (!family || family.length < 2) {
+      grouped.push(item)
+      continue
+    }
+    if (emitted.has(stem))
+      continue
+    emitted.add(stem)
+
+    const exact = family.find(candidate => candidate.to === `/models/${stem}`)
+    if (exact) {
+      const children = family.filter(candidate => candidate !== exact)
+      grouped.push({
+        ...exact,
+        id: exact.id ?? `${idPrefix}-${stem}`,
+        expanded: false,
+        children,
+      })
+    }
+    else {
+      grouped.push({
+        id: `${idPrefix}-${stem}`,
+        to: '',
+        icon: MODEL_GROUP_ICONS[stem] ?? family[0]?.icon ?? 'table',
+        text: MODEL_GROUP_LABELS[stem] ?? capitalCase(plural(stem)),
+        expanded: false,
+        children: family,
+      })
+    }
+  }
+
+  return grouped
+}
+
+function appNavLabel(fallback: string, key: string | undefined, locale: string | undefined): string {
+  if (!key || !locale)
+    return fallback
+
+  const label = t(key, undefined, locale)
+  return label && label !== key ? label : fallback
+}
+
+function mapAppNavItem(item: AppNavItem, locale: string | undefined, fallbackId: string): NavItem {
+  const children = item.children?.length
+    ? item.children.map((child, childIndex) => mapAppNavItem(child, locale, `${fallbackId}-${childIndex}`))
+    : undefined
+  return {
+    ...(item.href ? {} : { id: fallbackId }),
+    to: item.href ?? '',
+    icon: item.icon ?? 'circle',
+    text: appNavLabel(item.label, item.labelKey, locale),
+    ...(item.roles && item.roles.length > 0 ? { roles: item.roles } : {}),
+    ...(children ? { children, expanded: item.expanded ?? false } : {}),
+  }
+}
+
 /**
  * The sidebar's navigation tree as data: `[sectionKey, sectionLabel, items]`
  * per section, with all toggle and model logic applied.
@@ -349,6 +558,7 @@ export function buildNavSections(
   appNav: AppNavSection[] = [],
 ): Array<[string, string, NavItem[]]> {
   const sections: Array<[string, string, NavItem[]]> = []
+  const locale = scopedRequestSnapshot()?.locale ?? undefined
 
   // Application sections come first. An app that declares its own pages is
   // saying those are the product; the framework's operational surfaces
@@ -357,12 +567,11 @@ export function buildNavSections(
     if (section.items.length === 0)
       continue
 
-    sections.push([`app-nav-${index}`, section.title, section.items.map(item => ({
-      to: item.href,
-      icon: item.icon ?? 'circle',
-      text: item.label,
-      ...(item.roles && item.roles.length > 0 ? { roles: item.roles } : {}),
-    }))])
+    sections.push([
+      `app-nav-${index}`,
+      appNavLabel(section.title, section.titleKey, locale),
+      section.items.map((item, itemIndex) => mapAppNavItem(item, locale, `app-nav-${index}-${itemIndex}`)),
+    ])
   }
 
   // Library section: the established views live at the project root
@@ -390,16 +599,15 @@ export function buildNavSections(
       { to: '/content/comments', icon: 'comment', text: 'Comments' },
       { to: '/content/authors', icon: 'user-edit', text: 'Authors' },
       { to: '/content/seo', icon: 'seo', text: 'SEO' },
-      ...categoryNavItems(discoveredModels, 'content', new Set([
+      ...groupRelatedModelItems(categoryNavItems(discoveredModels, 'content', new Set([
         'page', 'post', 'category', 'tag', 'comment', 'author',
-      ])),
+      ])), 'content-group'),
     ]])
   }
 
   // App section: every page lives at a flat root path (`/jobs`, `/queue`,
-  // `/inbox`, etc.). The historical `/app/*` prefix never matched a real
-  // file. Notifications resolves to the dashboard variant
-  // (`/notifications/dashboard`); the bare `/notifications` redirects.
+  // `/inbox`, etc.). Related sub-pages (Jobs, Queries, Inbox) fold into
+  // clean dropdowns so the sidebar stays compact and scannable.
   sections.push(['app', 'app', [
     { to: '/deployments', icon: 'rocket', text: 'Deployments' },
     { to: '/operations/scheduler', icon: 'calendar-03', text: 'Operations' },
@@ -409,25 +617,46 @@ export function buildNavSections(
     { to: '/commands', icon: 'terminal', text: 'Commands' },
     { to: '/queue', icon: 'queue', text: 'Queue' },
     { to: '/search-engine', icon: 'search', text: 'Search Engine' },
-    { to: '/jobs', icon: 'briefcase', text: 'Jobs' },
-    { to: '/jobs/history', icon: 'clock', text: 'Job History' },
-    { to: '/queries', icon: 'search', text: 'Queries' },
-    { to: '/queries/slow', icon: 'clock', text: 'Slow Queries' },
-    { to: '/queries/history', icon: 'log', text: 'Query History' },
+    {
+      to: '/jobs',
+      icon: 'briefcase',
+      text: 'Jobs',
+      expanded: false,
+      children: [
+        { to: '/jobs/history', icon: 'clock', text: 'Job History' },
+      ],
+    },
+    {
+      to: '/queries',
+      icon: 'search',
+      text: 'Queries',
+      expanded: false,
+      children: [
+        { to: '/queries/slow', icon: 'clock', text: 'Slow Queries' },
+        { to: '/queries/history', icon: 'log', text: 'Query History' },
+      ],
+    },
     { to: '/errors', icon: 'log', text: 'Errors' },
     { to: '/notifications/dashboard', icon: 'bell', text: 'Notifications' },
-    { to: '/inbox', icon: 'mail', text: 'Inbox' },
-    { to: '/inbox/activity', icon: 'activity', text: 'Mail Activity' },
-    { to: '/inbox/captured', icon: 'mail-send-02', text: 'Captured Mail' },
-    { to: '/inbox/settings', icon: 'settings', text: 'Mail Settings' },
-    ...categoryNavItems(discoveredModels, 'system', new Set()),
+    {
+      to: '/inbox',
+      icon: 'mail',
+      text: 'Inbox',
+      expanded: false,
+      children: [
+        { to: '/inbox/activity', icon: 'activity', text: 'Mail Activity' },
+        { to: '/inbox/captured', icon: 'mail-send-02', text: 'Captured Mail' },
+        { to: '/inbox/settings', icon: 'settings', text: 'Mail Settings' },
+      ],
+    },
+    ...groupRelatedModelItems(categoryNavItems(discoveredModels, 'system', new Set([
+      'deployment', 'job', 'log', 'notification', 'release', 'query-log', 'websocket',
+    ])), 'app-group'),
   ]])
 
-  // Data pins model-declared highlights. Other visible models stay accessible
-  // through a collapsed disclosure using the shared Sidebar component.
-  // Per-model rows link to `/models/<id>` (dynamic ORM viewer); the
-  // built-in dashboard / activity / users / teams / subscribers rows keep
-  // their bespoke pages under `/data/<row>`.
+  // Data pins model-declared highlights. All Models links to the registry and
+  // discloses the remaining models grouped by domain prefix so related tables
+  // (Payments, Businesses, Orders, CSA, etc.) fold into dropdown menus.
   const dataRows = toggles.data ?? DEFAULT_DATA_TOGGLES
   const dedicatedDataRows: Record<string, keyof DataRowToggles> = { user: 'users', team: 'teams', subscriber: 'subscribers', activity: 'activity' }
   const dataNav: NavItem[] = []
@@ -436,8 +665,8 @@ export function buildNavSections(
   if (dataRows.users) dataNav.push({ to: '/data/users', icon: 'users', text: 'Users' })
   if (dataRows.teams) dataNav.push({ to: '/data/teams', icon: 'group', text: 'Teams' })
   if (dataRows.subscribers) dataNav.push({ to: '/data/subscribers', icon: 'mail', text: 'Subscribers' })
-  if (dataRows.allModels) dataNav.push({ to: '/models', icon: 'table', text: 'All Models' })
-  const moreModels: NavItem[] = []
+  const pinnedModels: NavItem[] = []
+  const modelChildren: NavItem[] = []
   const highlighted = (model: DiscoveredModel) => model.dashboard?.highlight === true
     || (typeof model.dashboard?.highlight === 'number' && Number.isFinite(model.dashboard.highlight))
   const rank = (model: DiscoveredModel) => typeof model.dashboard?.highlight === 'number' ? model.dashboard.highlight : Number.POSITIVE_INFINITY
@@ -463,58 +692,139 @@ export function buildNavSections(
         ? { roles: m.dashboard.roles }
         : {}),
     }
-    if (highlighted(m)) dataNav.push(item)
-    else moreModels.push(item)
+    if (highlighted(m)) pinnedModels.push(item)
+    else modelChildren.push(item)
   }
-  if (moreModels.length) dataNav.push({ id: 'models-more', to: '', text: 'More models', icon: 'table', expanded: false, children: moreModels })
+  const groupedModelChildren = groupRelatedModelItems(modelChildren, 'data-models')
+  if (dataRows.allModels || groupedModelChildren.length) {
+    dataNav.push({
+      id: 'models',
+      to: dataRows.allModels ? '/models' : '',
+      icon: 'table',
+      text: 'All Models',
+      ...(groupedModelChildren.length ? { children: groupedModelChildren, expanded: false } : {}),
+    })
+  }
+  dataNav.push(...groupRelatedModelItems(pinnedModels, 'data-pinned'))
   sections.push(['data', 'data', dataNav])
 
   if (toggles.commerce) {
-    sections.push(['commerce', 'commerce', [
-      { to: '/commerce/dashboard', icon: 'dashboard', text: 'Dashboard' },
-      { to: '/commerce/pos', icon: 'cart', text: 'POS' },
-      { to: '/commerce/customers', icon: 'user', text: 'Customers' },
-      { to: '/commerce/orders', icon: 'orders', text: 'Orders' },
-      { to: '/commerce/products', icon: 'package', text: 'Products' },
-      { to: '/commerce/categories', icon: 'tags', text: 'Categories' },
-      { to: '/commerce/manufacturers', icon: 'briefcase', text: 'Manufacturers' },
-      { to: '/commerce/units', icon: 'list-number', text: 'Units' },
-      { to: '/commerce/variants', icon: 'puzzle', text: 'Variants' },
-      { to: '/commerce/reviews', icon: 'star', text: 'Reviews' },
-      { to: '/commerce/coupons', icon: 'coupon', text: 'Coupons' },
+    const commerceModels = categoryNavItems(discoveredModels, 'commerce', new Set([
+      'customer', 'order', 'product', 'product-variant', 'product-unit',
+      'manufacturer', 'review', 'coupon', 'discount', 'post-purchase-offer', 'post-purchase-offer-response',
+      'gift-card', 'payment', 'category', 'order-item', 'tax-rate',
+      'shipping-method', 'shipping-rate', 'shipping-zone',
+      'delivery-route', 'courier', 'license-key', 'digital-delivery',
+      'print-device', 'receipt',
+      'waitlist-product', 'waitlist-restaurant',
+    ]))
+
+    const paymentModelIds = new Set(['payment-method', 'payment-product', 'payment-transaction', 'transaction', 'subscription'])
+    const loyaltyModelIds = new Set(['loyalty-point', 'loyalty-reward'])
+    const paymentChildren: NavItem[] = [
+      { to: '/commerce/taxes', icon: 'percent', text: 'Taxes' },
+      ...commerceModels.filter(item => paymentModelIds.has(item.to.slice('/models/'.length))),
+    ]
+    const promotionChildren: NavItem[] = [
       { to: '/commerce/discounts', icon: 'sale-tag', text: 'Discounts' },
       { to: '/commerce/upsells', icon: 'zap', text: 'Upsells' },
       { to: '/commerce/gift-cards', icon: 'gift', text: 'Gift Cards' },
-      { to: '/commerce/payments', icon: 'invoice', text: 'Payments' },
-      { to: '/commerce/taxes', icon: 'percent', text: 'Taxes' },
-      { to: '/commerce/printers/devices', icon: 'package', text: 'Printers' },
-      { to: '/commerce/printers/receipts', icon: 'invoice', text: 'Receipts' },
-      { to: '/commerce/waitlist/products', icon: 'clock', text: 'Product Waitlist' },
-      { to: '/commerce/waitlist/restaurant', icon: 'clock', text: 'Restaurant Waitlist' },
-      ...categoryNavItems(discoveredModels, 'commerce', new Set([
-        'customer', 'order', 'product', 'product-variant', 'product-unit',
-        'manufacturer', 'review', 'coupon', 'discount', 'post-purchase-offer', 'post-purchase-offer-response',
-        'gift-card', 'payment', 'category',
-        'cart', 'cart-item', 'order-item', 'tax-rate',
-        'shipping-method', 'shipping-rate', 'shipping-zone',
-        'delivery-route', 'courier', 'license-key', 'digital-delivery',
-        'print-device', 'receipt',
-        'waitlist-product', 'waitlist-restaurant',
-      ])),
+      ...commerceModels.filter(item => loyaltyModelIds.has(item.to.slice('/models/'.length))),
+    ]
+    const remainingCommerceModels = commerceModels.filter((item) => {
+      const id = item.to.slice('/models/'.length)
+      return !paymentModelIds.has(id) && !loyaltyModelIds.has(id)
+    })
+
+    sections.push(['commerce', 'commerce', [
+      { to: '/commerce/dashboard', icon: 'dashboard', text: 'Dashboard' },
+      { to: '/commerce/pos', icon: 'cart', text: 'POS' },
+      { to: '/commerce/orders', icon: 'orders', text: 'Orders' },
+      { to: '/commerce/customers', icon: 'user', text: 'Customers' },
+      {
+        id: 'commerce-catalog',
+        to: '/commerce/products',
+        icon: 'package',
+        text: 'Products',
+        expanded: false,
+        children: [
+          { to: '/commerce/categories', icon: 'tags', text: 'Categories' },
+          { to: '/commerce/variants', icon: 'puzzle', text: 'Variants' },
+          { to: '/commerce/units', icon: 'list-number', text: 'Units' },
+          { to: '/commerce/manufacturers', icon: 'briefcase', text: 'Manufacturers' },
+          { to: '/commerce/reviews', icon: 'star', text: 'Reviews' },
+        ],
+      },
+      {
+        id: 'commerce-payments-group',
+        to: '/commerce/payments',
+        icon: 'invoice',
+        text: 'Payments',
+        expanded: false,
+        children: paymentChildren,
+      },
+      {
+        id: 'commerce-promotions',
+        to: '/commerce/coupons',
+        icon: 'coupon',
+        text: 'Promotions',
+        expanded: false,
+        children: promotionChildren,
+      },
+      {
+        id: 'commerce-printers',
+        to: '/commerce/printers/devices',
+        icon: 'package',
+        text: 'Printers',
+        expanded: false,
+        children: [
+          { to: '/commerce/printers/receipts', icon: 'invoice', text: 'Receipts' },
+        ],
+      },
+      {
+        id: 'commerce-waitlists',
+        to: '/commerce/waitlist/products',
+        icon: 'clock',
+        text: 'Waitlists',
+        expanded: false,
+        children: [
+          { to: '/commerce/waitlist/restaurant', icon: 'clock', text: 'Restaurant Waitlist' },
+        ],
+      },
+      ...groupRelatedModelItems(remainingCommerceModels, 'commerce-group'),
     ]])
 
     // Delivery section: routes/digital views ship under their full names
-    // (`delivery-routes.stx`, `digital-delivery.stx`), the abbreviated
-    // sidebar URLs from before never resolved.
+    // (`delivery-routes.stx`, `digital-delivery.stx`), with Shipping and
+    // Digital grouped cleanly as dropdowns.
     sections.push(['delivery', 'delivery', [
       { to: '/commerce/delivery', icon: 'truck', text: 'Overview' },
-      { to: '/commerce/delivery/shipping-methods', icon: 'truck', text: 'Shipping Methods' },
-      { to: '/commerce/delivery/shipping-rates', icon: 'percent', text: 'Shipping Rates' },
-      { to: '/commerce/delivery/shipping-zones', icon: 'globe', text: 'Shipping Zones' },
+      {
+        id: 'delivery-shipping',
+        to: '/commerce/delivery/shipping-methods',
+        icon: 'truck',
+        text: 'Shipping',
+        expanded: false,
+        children: [
+          { to: '/commerce/delivery/shipping-rates', icon: 'percent', text: 'Shipping Rates' },
+          { to: '/commerce/delivery/shipping-zones', icon: 'globe', text: 'Shipping Zones' },
+        ],
+      },
       { to: '/commerce/delivery/couriers', icon: 'user', text: 'Couriers' },
       { to: '/commerce/delivery/delivery-routes', icon: 'globe', text: 'Routes' },
-      { to: '/commerce/delivery/license-keys', icon: 'lock', text: 'License Keys' },
-      { to: '/commerce/delivery/digital-delivery', icon: 'package', text: 'Digital Delivery' },
+      {
+        id: 'delivery-digital',
+        to: '/commerce/delivery/digital-delivery',
+        icon: 'package',
+        text: 'Digital Delivery',
+        expanded: false,
+        children: [
+          { to: '/commerce/delivery/license-keys', icon: 'lock', text: 'License Keys' },
+        ],
+      },
+      ...groupRelatedModelItems(categoryNavItems(discoveredModels, 'delivery', new Set([
+        'shipping-method', 'shipping-rate', 'shipping-zone', 'courier', 'delivery-route', 'digital-delivery', 'license-key',
+      ])), 'delivery-group'),
     ]])
   }
 
@@ -527,7 +837,9 @@ export function buildNavSections(
       // Product reviews are commerce records, so with commerce off this page
       // could only say so (stacksjs/stacks#3186).
       ...(toggles.commerce ? [{ to: '/marketing/reviews', icon: 'star', text: 'Reviews' }] : []),
-      ...categoryNavItems(discoveredModels, 'marketing', new Set(['campaign'])),
+      ...groupRelatedModelItems(categoryNavItems(discoveredModels, 'marketing', new Set([
+        'campaign', 'email-list', 'social-post', 'subscriber-email',
+      ])), 'marketing-group'),
     ]])
   }
 
@@ -588,17 +900,11 @@ export function buildNavSections(
     sections.push(['management', 'management', managementItems])
   }
 
-  // Utilities section: real paths are flat (`/buddy`, `/environment`,
-  // `/access-tokens`) or under `/settings/*` for billing/mail. The
-  // historical `/utilities/*` URLs were uniformly 404s.
   if (toggles.utilities) {
     sections.push(['utilities', 'utilities', [
       { to: '/buddy', icon: 'terminal', text: 'Buddy CLI' },
-      { to: '/environment', icon: 'settings', text: 'Environment' },
       { to: '/access-tokens', icon: 'lock', text: 'Access Tokens' },
       { to: '/settings', icon: 'settings', text: 'Settings' },
-      { to: '/settings/appearance', icon: 'paintbrush', text: 'Appearance' },
-      { to: '/settings/mail', icon: 'mail', text: 'Mail Settings' },
     ]])
   }
 
@@ -752,12 +1058,8 @@ function loadAppNavFromConfig(configPath = resolve(process.cwd(), 'config/dashbo
 export function buildWebSidebarSections(): WebSidebarSection[] {
   const manifest = loadDiscoveredManifest()
   const appNav = manifest.nav.length > 0 ? manifest.nav : loadAppNavFromConfig()
-  const { config } = createRequire(import.meta.url)('@stacksjs/config')
-  // The current inbox SDK reads S3 objects. The native IMAP/SMTP server does
-  // not write that bucket; linking its mailboxes to this UI only produces 503s.
-  const mailServer = config.email?.server
-  const inbox = !(mailServer?.enabled && (mailServer.mode ?? 'server') === 'server')
-  const sections = filterSchemaNavSections(buildNavSections(manifest.models, manifest.sections, appNav), manifest.schemaModels, { inbox })
+  const { sections: toggles, schemaModels, ...capabilities } = readDashboardPageAvailability()
+  const sections = filterSchemaNavSections(buildNavSections(manifest.models, toggles, appNav), schemaModels, capabilities, toggles)
 
   const webItem = (item: NavItem): WebSidebarItem => ({
     id: item.id ?? navItemId(item.to),

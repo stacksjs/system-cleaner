@@ -16,7 +16,8 @@
  * unauthenticated.
  */
 
-import { feature } from '@stacksjs/config'
+import { config, feature } from '@stacksjs/config'
+import { listModelSources } from '@stacksjs/database/model-sources'
 import { isLocalDeployment } from '@stacksjs/env'
 import { route } from '@stacksjs/router'
 
@@ -75,6 +76,9 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
   guard(route.get('/insights', 'Actions/Dashboard/Infrastructure/InsightsAction'))
   guard(route.get('/source/actions', 'Actions/Dashboard/Actions/GetActions'))
   guard(route.get('/source/commands', 'Actions/Dashboard/Infrastructure/CommandIndexAction'))
+  // Runs a process: a signed-in user even locally (authenticatedGuard, not
+  // guard()), and the action refuses unless the dashboard runs locally.
+  authenticatedGuard(route.post('/source/commands/run', 'Actions/Dashboard/Infrastructure/CommandRunAction'))
   guard(route.get('/environment', 'Actions/Dashboard/Infrastructure/EnvironmentIndexAction'))
   guard(route.put('/environment', 'Actions/Dashboard/Infrastructure/EnvironmentUpdateAction'))
   guard(route.get('/mail-settings', 'Actions/Dashboard/Settings/MailSettingsGetAction'))
@@ -514,6 +518,18 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
   guard(route.get('/notification-deliveries/history', 'Actions/Dashboard/Notifications/NotificationDeliveryHistoryAction'))
   guard(route.post('/notification-deliveries/{id}/retry', 'Actions/Dashboard/Notifications/NotificationDeliveryRetryAction'))
 
+  // Outbound customer webhooks (stacksjs/stacks#3573). Operators manage any
+  // owner's endpoints here; an app's own customer-facing routes call the same
+  // `@stacksjs/notifications/webhooks` functions with the owner it resolves.
+  guard(route.get('/webhooks/events', 'Actions/Dashboard/Webhooks/WebhookEventIndexAction'))
+  guard(route.get('/webhooks/endpoints', 'Actions/Dashboard/Webhooks/WebhookEndpointIndexAction'))
+  guard(route.post('/webhooks/endpoints', 'Actions/Dashboard/Webhooks/WebhookEndpointStoreAction'))
+  guard(route.patch('/webhooks/endpoints/{id}', 'Actions/Dashboard/Webhooks/WebhookEndpointUpdateAction'))
+  guard(route.post('/webhooks/endpoints/{id}/rotate', 'Actions/Dashboard/Webhooks/WebhookEndpointRotateAction'))
+  guard(route.post('/webhooks/endpoints/{id}/test', 'Actions/Dashboard/Webhooks/WebhookEndpointTestAction'))
+  guard(route.get('/webhooks/endpoints/{id}/deliveries', 'Actions/Dashboard/Webhooks/WebhookDeliveryIndexAction'))
+  guard(route.post('/webhooks/deliveries/{id}/redeliver', 'Actions/Dashboard/Webhooks/WebhookDeliveryRedeliverAction'))
+
   // Models overview. Walks `app/Models/` + framework default models,
   // counts rows for each, returns grouped JSON for the
   // `views/dashboard/models/index.stx` page (stacksjs/stacks#1838).
@@ -552,15 +568,20 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
   // Error monitoring - the same native Error model aggregation exposed by
   // the token-authenticated `/api/monitoring` routes, projected through the
   // dashboard guard so the local dashboard session can read and manage it.
-  guard(route.get('/monitoring/errors', 'Actions/Monitoring/ErrorIndexAction'))
-  guard(route.get('/monitoring/errors/stats', 'Actions/Monitoring/ErrorStatsAction'))
-  guard(route.get('/monitoring/errors/timeline', 'Actions/Monitoring/ErrorTimelineAction'))
-  guard(route.get('/monitoring/errors/group', 'Actions/Monitoring/ErrorGroupAction'))
-  guard(route.get('/monitoring/errors/{id}', 'Actions/Monitoring/ErrorShowAction'))
-  guard(route.patch('/monitoring/errors/resolve', 'Actions/Monitoring/ErrorResolveAction'))
-  guard(route.patch('/monitoring/errors/ignore', 'Actions/Monitoring/ErrorIgnoreAction'))
-  guard(route.patch('/monitoring/errors/unresolve', 'Actions/Monitoring/ErrorUnresolveAction'))
-  guard(route.delete('/monitoring/errors', 'Actions/Monitoring/ErrorDestroyAction'))
+  const hasErrorModel = listModelSources()?.some(model => model.name === 'Error')
+  if (hasErrorModel || config.dashboard?.providers?.errors?.driver === 'hq') {
+    guard(route.get('/monitoring/errors', 'Actions/Monitoring/ErrorIndexAction'))
+    guard(route.get('/monitoring/errors/stats', 'Actions/Monitoring/ErrorStatsAction'))
+    guard(route.get('/monitoring/errors/timeline', 'Actions/Monitoring/ErrorTimelineAction'))
+    guard(route.get('/monitoring/errors/group', 'Actions/Monitoring/ErrorGroupAction'))
+    guard(route.get('/monitoring/errors/{id}', 'Actions/Monitoring/ErrorShowAction'))
+  }
+  if (hasErrorModel) {
+    guard(route.patch('/monitoring/errors/resolve', 'Actions/Monitoring/ErrorResolveAction'))
+    guard(route.patch('/monitoring/errors/ignore', 'Actions/Monitoring/ErrorIgnoreAction'))
+    guard(route.patch('/monitoring/errors/unresolve', 'Actions/Monitoring/ErrorUnresolveAction'))
+    guard(route.delete('/monitoring/errors', 'Actions/Monitoring/ErrorDestroyAction'))
+  }
 
   guard(route.get('/queries', 'Actions/Dashboard/Queries/QueryDashboardAction'))
   guard(route.get('/queries/{id}', 'Actions/Dashboard/Queries/QueryShowAction'))
@@ -594,4 +615,11 @@ route.group({ prefix: '/api/dashboard', apiResponse: true }, () => {
   guard(route.post('/email/read', 'Actions/Dashboard/Email/InboxMarkReadAction'))
   guard(route.post('/email/unread', 'Actions/Dashboard/Email/InboxMarkUnreadAction'))
   guard(route.delete('/email/inbox/{id}', 'Actions/Dashboard/Email/InboxDeleteAction'))
+
+  // Malware quarantine management (Guardian P8.08, stacksjs/stacks#3330).
+  // Lists refused uploads on the private quarantine disk, re-scans before
+  // restoring, and permanently deletes confirmed threats.
+  guard(route.get('/security/quarantine', 'Actions/Dashboard/Security/QuarantineIndexAction'))
+  guard(route.post('/security/quarantine/{id}/restore', 'Actions/Dashboard/Security/QuarantineRestoreAction'))
+  guard(route.delete('/security/quarantine/{id}', 'Actions/Dashboard/Security/QuarantineDestroyAction'))
 })

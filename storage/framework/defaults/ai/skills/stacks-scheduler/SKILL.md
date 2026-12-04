@@ -1,6 +1,6 @@
 ---
 name: stacks-scheduler
-description: Use when scheduling tasks in a Stacks application - defining scheduled tasks, cron-like scheduling, or task automation. Covers @stacksjs/scheduler, @stacksjs/cron, and app/Scheduler.ts.
+description: Use for scheduled tasks, recurring jobs, cron expressions, and OS cron registration. Covers @stacksjs/scheduler, @stacksjs/cron, and app/Scheduler.ts.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript
 allowed-tools: Read Edit Write Bash Grep Glob
@@ -51,8 +51,14 @@ schedule.job(name: JobName): UntimedSchedule     // Runs a job by name via runJo
 schedule.action(name: string): UntimedSchedule    // Runs an action by name via runAction()
 schedule.command(cmd: string): UntimedSchedule    // Runs a shell command via runCommand()
 
-// Graceful shutdown - stops all tracked jobs
-schedule.gracefulShutdown(): Promise<void>
+// Stops every schedule, then waits up to timeoutMs (30 s) for running jobs.
+// Resolves with the tasks still running when it gave up.
+schedule.gracefulShutdown(options?: { timeoutMs?: number }): Promise<{ unfinished: string[] }>
+// SIGTERM/SIGINT -> gracefulShutdown, then exit 0. runScheduler() installs it.
+schedule.stopOnSignals(options?: { timeoutMs?: number }): void
+// Each task's last run: startedAt, finishedAt, durationMs, status
+// ('running' | 'success' | 'failed'), error (500 chars), lastSuccessAt.
+schedule.lastRuns(): Record<string, ScheduledRun>
 ```
 
 ### Constructor
@@ -107,6 +113,7 @@ withContext(context: any): this          // passed to the task on each run: the 
 withInterval(seconds: number): this      // at least this many seconds between runs; sooner ticks are skipped
 between(startAt: string | Date, stopAt: string | Date): this  // only run inside the window; stops for good once it closes
 withoutOverlapping(expiresAfterMinutes?: number): this
+allowOverlapping(): this                 // let a tick start while the last run is still going (off by default)
 onOneServer(): this
 runInBackground(): this
 ```
@@ -134,6 +141,13 @@ The `Timezone` type is a string union of ~70 IANA timezone identifiers (e.g., `'
 
 
 ### Overlap Prevention and Locking
+
+In one process, a tick never starts while the previous run of the same task is
+still going: it is skipped and logged. `allowOverlapping()` opts a task out.
+`runNow()` and background runs always run. Each run's start, end, status and
+error are kept in `storage/framework/runtime/scheduler-history.json` (a shared
+temp file in a test process); `schedule.lastRuns()` reads it, and
+`buddy schedule:list` shows it as LAST RUN.
 
 `withoutOverlapping()` uses a local exclusive file lock, with a stale-lock
 expiry. `onOneServer()` also requests a dedicated PostgreSQL/MySQL advisory
@@ -252,6 +266,14 @@ import { runScheduler } from '@stacksjs/scheduler'
 const result = await runScheduler()
 ```
 
+Last, `runScheduler()` adds the framework's own housekeeping (`maintenance.ts`):
+`auth/prune` (what `buddy auth:prune` does: expired tokens, and revoked ones
+older than 7 days) daily at 03:15, unless the app already schedules
+`auth/prune` itself or `config/auth.ts` sets `pruneTokens: false`. It also warns
+when `config/auth.ts` still sets the dead `tokenRotation`. `buddy dev` starts
+the scheduler only for an app with an app/Scheduler.ts or a job, so an app
+with neither prunes only where `schedule:run` runs.
+
 ## Queue-Level Scheduler (queue/src/scheduler.ts)
 
 A separate, queue-integrated scheduler that discovers jobs and dispatches them to the queue system:
@@ -302,6 +324,8 @@ process.on('SIGINT', () => {
 
 - `buddy schedule:run` -- Runs `Action.ScheduleRun`, which calls `runScheduler()`
   - Options: `-p, --project [project]`, `--verbose`
+- `buddy dev` -- Runs the same `Action.ScheduleRun` beside the dev servers whenever the app has an `app/Scheduler.ts` or a job in `app/Jobs/`, and says so in the ready banner. `--no-schedule` or `STACKS_DEV_SCHEDULE=0` turns it off, for an app whose tasks send email or post for real.
+  - A process whose only tasks are sub-minute (`everySecond()`) does not stay up: those interval timers are `unref()`'d. A minute-or-longer task keeps it running.
 
 ## Code Examples
 
@@ -415,3 +439,7 @@ Source: `storage/framework/core/scheduler/src/schedule.ts` and
 `cron-expression.test.ts`, `schedule-options.test.ts`,
 `scheduler-lock.test.ts`, `run-missed.test.ts`,
 `notification.test.ts` under `core/scheduler/tests/`.
+
+## Related Skills
+
+- [stacks-cron](../stacks-cron/SKILL.md) - low-level cron syntax and OS-level cron registration.

@@ -1,6 +1,6 @@
 ---
 name: stacks-testing
-description: Use when writing or running tests in Stacks - test setup, database test utilities (setup, refresh, truncate), disposable SQLite/Postgres databases, running a test in an isolated child process, headless Chrome browser tests and page audits, DynamoDB testing, feature test patterns, the test CLI commands, test configuration in bunfig.toml, or test environment setup. Covers @stacksjs/testing and tests/.
+description: Use for writing/running tests - disposable SQLite/Postgres DBs, isolated processes, headless Chrome audits, feature tests, bunfig.toml. Covers @stacksjs/testing.
 license: MIT
 compatibility: Bun >= 1.3.0, TypeScript
 allowed-tools: Read Edit Write Bash Grep Glob
@@ -37,25 +37,40 @@ auto-imported names exist in a test. Without it, loading an action written
 without imports throws "Action is not defined". `setupTestEnvironment()` still
 exists and only sets the env.
 
-```typescript
-import { refreshDatabase, setupDatabase, truncateMysql, truncateSqlite } from '@stacksjs/testing/database'
+For an app suite, `bootTestEnvironment()` also gives the run a throwaway SQLite
+database: a `stacks_test_*.sqlite` file in a temporary directory, set as
+`DB_DATABASE_PATH` before the app's config loads and removed when the run ends.
+`refreshDatabase()` migrates it the first time a test asks. The suite used to run
+against whatever `.env` named, which on a developer's machine is their real data.
+A Postgres or MySQL run keeps its configured database (the reset refuses one whose
+name doesn't say it's for tests), and `STACKS_TEST_DATABASE=configured` keeps a
+configured SQLite file too. The SQLite reset now acts on the connection's own file
+and refuses one the run didn't create, unless it's under the temporary directory or
+named for tests (`app_test.sqlite`).
 
-// MySQL database setup; this helper does not initialize SQLite
+```typescript
+import { refreshDatabase, setupDatabase, truncateMysql, truncatePostgres, truncateSqlite } from '@stacksjs/testing/database'
+
+// MySQL and PostgreSQL setup: migrates the test database (SQLite is set up by refreshDatabase)
 await setupDatabase()
 
-// Reset the configured test database, including the SQLite reset path
+// Reset the configured test database for its driver
 await refreshDatabase()
 
 // Truncate tables
-await truncateSqlite()   // for SQLite
-await truncateMysql()    // for MySQL
+await truncateSqlite()    // for SQLite
+await truncateMysql()     // for MySQL
+await truncatePostgres()  // for PostgreSQL: every live table but `migrations`, ids restarted
 ```
 
 The database subpath is intentional. Importing its fixtures from the root
 would eagerly load the database graph during test preload and can deadlock
 module loading. Set the test environment before database work and confirm the
 configured database points at disposable test data. `refreshDatabase()` follows
-the active configured driver; it is not a generic PostgreSQL reset utility.
+the active configured driver. On PostgreSQL it refuses a database whose name
+does not have `test` or `testing` as a word (`app_test`, `test_app`,
+`app_testing`; not `app_latest`), because it empties every table in the schema;
+`withDisposableDatabase('postgres')` names its databases `stacks_test_...`.
 
 ## DynamoDB Testing
 
@@ -350,6 +365,7 @@ bun run test:coverage         # with coverage
 bun run test:types            # type tests
 buddy test:page-audit --url /,/dashboard --base http://localhost:3000  # duplicate API requests, failures, console errors
 buddy test:page-audit --url http://localhost:3000/pricing --mobile --json
+buddy test:page-audit --lighthouse --sitemap public/sitemap.xml --base http://localhost:3000 --min-score 100
 ```
 
 Name a path to run only what is under it, file or directory, anywhere in the
@@ -365,7 +381,22 @@ root matches nothing and reports a clean run over no files, while
 you, so prefer it.
 
 `test:page-audit` exits 1 when any page has duplicates, failed same-origin requests or errors, or
-never settles.
+never settles. With `--lighthouse`, it also runs the standard mobile and desktop Lighthouse
+profiles and requires every category to meet `--min-score` (100 by default).
+`--device mobile|desktop|both` selects profiles; `--output` selects the directory
+for HTML, JSON and an incremental `summary.json`. A failed collection is recorded
+as failed, never as a passing score. When performance falls below the budget,
+the terminal reports the metric that cost the most points. For a Total Blocking Time miss,
+it also shows the longest main-thread task and the audit host's CPU benchmark when available.
+Sitemap canonical hosts are mapped onto
+`--base` so a production sitemap can audit a local build. Set `CHROME_PATH` if
+Chrome is not installed at a standard path. Reports retain real audits and use
+Lighthouse default throttling.
+
+For Basic-auth protected previews, pass `--basic-auth` and inject
+`STACKS_AUDIT_USERNAME` and `STACKS_AUDIT_PASSWORD` through the environment.
+Set `--base` to the protected HTTPS or loopback origin. The browser answers
+challenges for that origin and Lighthouse uses the isolated browser session.
 
 ## Configuration (bunfig.toml)
 
