@@ -132,7 +132,8 @@ for (const { path, name } of SELECTED) {
     await page.close()
     continue
   }
-  await Bun.sleep(1500)
+  // A set waits longer so every card has its numbers, not a placeholder.
+  await Bun.sleep(Number(process.env.SETTLE_MS ?? (SET ? 6000 : 1500)))
 
   if (FULL_PAGE) {
     await page.evaluate(async () => {
