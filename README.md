@@ -1,6 +1,6 @@
 # SystemCleaner
 
-A macOS system cleaner and performance manager that runs entirely on your Mac.
+A macOS system cleaner and performance manager that currently only runs on your Mac.
 
 It finds what is filling your disk, removes what is safe to remove, and tells
 you the truth about the difference. Nothing is uploaded, no account is required,
