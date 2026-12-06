@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.6...v1.2.7)
+
+## 🐛 Bug Fixes
+
+- **desktop,ux**: upgrade to zig-js-runtime v0.2.2 (fixes Disk Usage, Quick Clean, plist speed) and add readable errors with BugHQ notification button ([e5a938a](https://github.com/stacksjs/system-cleaner/commit/e5a938a)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.5...v1.2.6)
 
 ## 🐛 Bug Fixes
