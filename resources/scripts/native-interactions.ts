@@ -296,6 +296,13 @@ function wire(): void {
           return
         }
       }
+      if (event.key === 'w' || event.key === 'W') {
+        if (nativeWindow.available) {
+          event.preventDefault()
+          void nativeWindow.close()
+          return
+        }
+      }
       if (event.key === 'f' || event.key === 'F') {
         const search = document.querySelector<HTMLInputElement>(
           'main input[type="search"], main input[placeholder*="Filter" i], main input[placeholder*="Search" i]',

@@ -1,6 +1,7 @@
 import { nativeWindow } from '@stacksjs/desktop/browser'
 
 import { watchAppearance } from '../lib/appearance'
+import { hapticSelection, setWindowAlwaysOnTop } from '../lib/native-bridge'
 import { registerVpnState } from '../lib/vpn'
 
 registerVpnState()
@@ -37,6 +38,26 @@ function wire(): void {
   document.addEventListener('dblclick', (event) => {
     if (isDragSurface(event.target))
       void nativeWindow.maximize()
+  })
+
+  let floating = false
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !(document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLSelectElement)) {
+      event.preventDefault()
+      void nativeWindow.close()
+      return
+    }
+    if ((event.key === 'w' || event.key === 'W') && event.metaKey && !event.altKey && !event.ctrlKey) {
+      event.preventDefault()
+      void nativeWindow.close()
+      return
+    }
+    if ((event.key === 't' || event.key === 'T') && event.metaKey && event.shiftKey) {
+      event.preventDefault()
+      floating = !floating
+      setWindowAlwaysOnTop(floating)
+      hapticSelection()
+    }
   })
 
   watchAppearance()

@@ -15,11 +15,12 @@
  * Both rules are in `docs/guide/desktop.md`; both cost a build here before they
  * were written down.
  */
-import { menu, spotlight, standardMenus, windowEvents } from '@stacksjs/desktop/browser'
+import { menu, nativeWindow, printing, spotlight, standardMenus, touchbar, windowEvents } from '@stacksjs/desktop/browser'
 import { openDashboard, openSettings } from '../lib/app-windows'
+import { hapticSelection, setWindowAlwaysOnTop } from '../lib/native-bridge'
 import { SECTIONS, SETTINGS_PATH, SIDEBAR_SHORTCUTS } from '../lib/sections'
 
-type DashboardCommand = { action: 'navigate', href: string } | { action: 'rescan' | 'sidebar' | 'back' | 'forward' }
+type DashboardCommand = { action: 'navigate', href: string } | { action: 'rescan' | 'sidebar' | 'back' | 'forward' | 'print' | 'float' }
 const isTray = location.pathname === '/app/tray'
 const dashboardChannel = new BroadcastChannel('systemcleaner-dashboard')
 function inDashboard(command: DashboardCommand): boolean {
@@ -35,6 +36,8 @@ dashboardChannel.addEventListener('message', event => {
   if (command.action === 'sidebar') toggleSidebar()
   if (command.action === 'back') history.back()
   if (command.action === 'forward') history.forward()
+  if (command.action === 'print') void printScreen()
+  if (command.action === 'float') toggleFloatOnTop()
 })
 
 const SCREENS = [
@@ -112,6 +115,26 @@ function toggleSidebar(): void {
 function goBack(): void {
   if (inDashboard({ action: 'back' })) return
   history.back()
+}
+
+let floatingOnTop = false
+
+function toggleFloatOnTop(): void {
+  if (inDashboard({ action: 'float' })) return
+  floatingOnTop = !floatingOnTop
+  setWindowAlwaysOnTop(floatingOnTop)
+  hapticSelection()
+  void (floatingOnTop ? menu.checkItem('win-float') : menu.uncheckItem('win-float')).catch(() => {})
+}
+
+async function printScreen(): Promise<void> {
+  if (inDashboard({ action: 'print' })) return
+  try {
+    await printing.print()
+  }
+  catch {
+    window.print()
+  }
 }
 
 function goForward(): void {
@@ -202,13 +225,46 @@ function installMenu(hasTray: boolean): void {
           })),
           { separator: true },
           { label: 'Enter Full Screen', role: 'fullscreen' as const },
+          { separator: true },
+          { label: 'Print…', shortcut: 'cmd+p', onClick: () => { void printScreen() } },
         ],
       },
-      standardMenus.window(),
+      {
+        ...standardMenus.window(),
+        items: [
+          ...standardMenus.window().items,
+          { separator: true },
+          { id: 'win-float', label: 'Float on Top', shortcut: 'cmd+shift+t', onClick: toggleFloatOnTop },
+        ],
+      },
     ],
   }).catch((error: unknown) => {
     console.warn('[app-menu] could not set the application menu:', error)
   })
+}
+
+function installTouchBar(): void {
+  if (!nativeWindow.available || isTray) return
+  void (async () => {
+    try {
+      await touchbar.clear()
+      await touchbar.addItem({ id: 'tb-clean', type: 'button', label: 'Quick Clean', icon: 'sparkles' })
+      await touchbar.addItem({ id: 'tb-disk', type: 'button', label: 'Disk Usage', icon: 'chart.pie' })
+      await touchbar.addItem({ id: 'tb-rescan', type: 'button', label: 'Rescan', icon: 'arrow.clockwise' })
+      await touchbar.addItem({ id: 'tb-updates', type: 'button', label: 'Updates', icon: 'arrow.down.circle' })
+      await touchbar.addItem({ id: 'tb-settings', type: 'button', label: 'Settings', icon: 'gear' })
+      touchbar.onAction(({ id }) => {
+        if (id === 'tb-clean') openScreen('/app/cleanup')
+        else if (id === 'tb-disk') openScreen('/app/disk')
+        else if (id === 'tb-rescan') rescan()
+        else if (id === 'tb-updates') openScreen('/app/updates')
+        else if (id === 'tb-settings') void openSettings()
+      })
+    }
+    catch {
+      // No Touch Bar on this Mac; ignore silently.
+    }
+  })()
 }
 
 function indexInSpotlight(): void {
@@ -239,5 +295,6 @@ void fetch('/api/platform', { method: 'POST', cache: 'no-store' })
       installMenu(hasTray)
       if (info.platform === 'macos') indexInSpotlight()
     }
+    if (!isTray && info.platform === 'macos') installTouchBar()
   })
   .catch(() => installMenu(false))

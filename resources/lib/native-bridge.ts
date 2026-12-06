@@ -35,6 +35,10 @@ interface CraftExtendedHost {
       reduceTransparency?: () => Promise<boolean>
       increaseContrast?: () => Promise<boolean>
     }
+    window?: {
+      setAlwaysOnTop?: (enabled: boolean) => Promise<unknown>
+      isAlwaysOnTop?: () => Promise<boolean>
+    }
   }
 }
 
@@ -146,6 +150,12 @@ export async function getSystemAppearanceTraits(): Promise<{ accentColor: string
     reduceTransparency: Boolean(reduceTransparency),
     increaseContrast: Boolean(increaseContrast),
   }
+}
+
+export function setWindowAlwaysOnTop(enabled: boolean): void {
+  const fn = craftHost()?.window?.setAlwaysOnTop
+  if (typeof fn === 'function')
+    void Promise.resolve(fn(enabled)).catch(() => {})
 }
 
 export function onFileDrop(callback: (paths: string[]) => void): () => void {
