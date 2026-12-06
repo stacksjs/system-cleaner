@@ -13,7 +13,7 @@
  * - Clickable Notification Center banners (`craft:notification:click`) that
  *   bring the right screen forward.
  */
-import { contextMenu, dragOut, isDragOutAvailable, nativeWindow, printing } from '@stacksjs/desktop/browser'
+import { contextMenu, dragOut, isDragOutAvailable, nativeWindow, printing, shell } from '@stacksjs/desktop/browser'
 import type { ContextMenuItem } from '@stacksjs/desktop/browser'
 import { openSettings } from '../lib/app-windows'
 import { resolveNotificationRoute } from '../lib/cleanup-notifications'
@@ -186,6 +186,67 @@ async function openProcessContextMenu(el: HTMLElement, x: number, y: number): Pr
   return true
 }
 
+async function openUpdateContextMenu(el: HTMLElement, x: number, y: number): Promise<boolean> {
+  if (!contextMenu.available()) return false
+  const name = el.getAttribute('data-update-name') || ''
+  const cmd = el.getAttribute('data-update-cmd') || ''
+  const trigger = el.querySelector<HTMLButtonElement>('[data-native-update-trigger]')
+  if (!name && !cmd) return false
+
+  const items: ContextMenuItem[] = []
+  if (trigger && !trigger.disabled)
+    items.push({ id: 'update', title: `Update ${name}`, icon: 'arrow.down.circle' })
+  if (cmd)
+    items.push({ id: 'copy-cmd', title: 'Copy Upgrade Command', icon: 'terminal' })
+  if (name)
+    items.push({ id: 'copy-name', title: 'Copy Package Name', icon: 'doc.on.doc' })
+
+  const picked = await contextMenu.pick({ targetId: `upd:${name}`, x, y, items })
+  if (!picked) return true
+  if (picked === 'update') {
+    trigger?.click()
+  }
+  else if (picked === 'copy-cmd' && cmd) {
+    const ok = await window.nativeCopy(cmd)
+    if (ok) void window.nativeNotify(`Copied "${cmd}"`, { type: 'info', subtitle: 'Clipboard', sound: 'silent' })
+  }
+  else if (picked === 'copy-name' && name) {
+    const ok = await window.nativeCopy(name)
+    if (ok) void window.nativeNotify(`Copied ${name}`, { type: 'info', subtitle: 'Clipboard', sound: 'silent' })
+  }
+  return true
+}
+
+async function openDomainContextMenu(el: HTMLElement, x: number, y: number): Promise<boolean> {
+  if (!contextMenu.available()) return false
+  const domain = el.getAttribute('data-native-domain') || ''
+  const removeBtn = el.querySelector<HTMLButtonElement>('[data-native-remove-domain]')
+  if (!domain) return false
+
+  const items: ContextMenuItem[] = [
+    { id: 'copy-domain', title: 'Copy Domain', icon: 'doc.on.doc' },
+    { id: 'open-site', title: `Open https://${domain}`, icon: 'safari' },
+  ]
+  if (removeBtn) {
+    items.push({ separator: true })
+    items.push({ id: 'remove-domain', title: `Stop Keeping ${domain}`, icon: 'trash' })
+  }
+
+  const picked = await contextMenu.pick({ targetId: `domain:${domain}`, x, y, items })
+  if (!picked) return true
+  if (picked === 'copy-domain') {
+    const ok = await window.nativeCopy(domain)
+    if (ok) void window.nativeNotify(`Copied ${domain}`, { type: 'info', subtitle: 'Clipboard', sound: 'silent' })
+  }
+  else if (picked === 'open-site') {
+    void shell.openExternal(`https://${domain}`).catch(() => {})
+  }
+  else if (picked === 'remove-domain') {
+    removeBtn?.click()
+  }
+  return true
+}
+
 function handleDroppedPaths(paths: string[]): void {
   if (!paths.length) return
   const first = paths[0]
@@ -287,6 +348,20 @@ function wire(): void {
     if (processRow && contextMenu.available()) {
       event.preventDefault()
       void openProcessContextMenu(processRow, event.clientX, event.clientY)
+      return
+    }
+
+    const updateRow = target.closest<HTMLElement>('[data-native-update]')
+    if (updateRow && contextMenu.available()) {
+      event.preventDefault()
+      void openUpdateContextMenu(updateRow, event.clientX, event.clientY)
+      return
+    }
+
+    const domainChip = target.closest<HTMLElement>('[data-native-domain]')
+    if (domainChip && contextMenu.available()) {
+      event.preventDefault()
+      void openDomainContextMenu(domainChip, event.clientX, event.clientY)
       return
     }
 

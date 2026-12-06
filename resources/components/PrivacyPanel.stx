@@ -109,9 +109,9 @@
 
     <div class='pv-chips' x-show='keptDomains.length > 0' x-cloak>
       <template x-for='domain in keptDomains' :key='domain'>
-        <span class='pv-chip'>
+        <span class='pv-chip' :data-native-domain='domain'>
           <span x-text='domain'></span>
-          <button class='pv-chip-x' @click='removeDomain(domain)' :aria-label="'Stop keeping ' + domain">&times;</button>
+          <button class='pv-chip-x' data-native-remove-domain @click='removeDomain(domain)' :aria-label="'Stop keeping ' + domain">&times;</button>
         </span>
       </template>
     </div>

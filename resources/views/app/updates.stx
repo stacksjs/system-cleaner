@@ -186,7 +186,7 @@
     </thead>
     <tbody>
       <template x-for='pkg in brewCasks' :key="'cask:' + pkg.name">
-        <tr x-show="!isUpdated('cask:' + pkg.name)">
+        <tr x-show="!isUpdated('cask:' + pkg.name)" data-native-update='1' :data-update-name='pkg.name' :data-update-cmd="'brew upgrade --cask ' + pkg.name">
           <td><input type='checkbox' class='check' :checked="isOn('cask:' + pkg.name)" @click="toggle('cask:' + pkg.name)" /></td>
           <td><span class='item-name'>{{ pkg.name }}</span></td>
           <td><span class='badge badge-purple'>Cask</span></td>
@@ -197,13 +197,13 @@
               <span class='updating-label'>Updating…</span>
             </template>
             <template x-if="!isUpdating('cask:' + pkg.name)">
-              <button class='btn btn-sm' @click="doUpdate(pkg.name, 'cask')">Update</button>
+              <button class='btn btn-sm' data-native-update-trigger @click="doUpdate(pkg.name, 'cask')">Update</button>
             </template>
           </td>
         </tr>
       </template>
       <template x-for='pkg in brewFormulae' :key='pkg.name'>
-        <tr x-show='!isUpdated(pkg.name)'>
+        <tr x-show='!isUpdated(pkg.name)' data-native-update='1' :data-update-name='pkg.name' :data-update-cmd="'brew upgrade ' + pkg.name">
           <td><input type='checkbox' class='check' :checked='isOn(pkg.name)' :disabled='pkg.pinned' @click='if (!pkg.pinned) toggle(pkg.name)' /></td>
           <td>
             <span class='item-name'>{{ pkg.name }}</span>
@@ -222,7 +222,7 @@
                   <span class='updating-label'>Updating…</span>
                 </template>
                 <template x-if="!isUpdating(pkg.name)">
-                  <button class='btn btn-sm' @click="doUpdate(pkg.name, 'formula')">Update</button>
+                  <button class='btn btn-sm' data-native-update-trigger @click="doUpdate(pkg.name, 'formula')">Update</button>
                 </template>
               </span>
             </template>
@@ -254,7 +254,7 @@
       </thead>
       <tbody>
         <template x-for='pkg in pantryOutdated' :key='pkg.name'>
-          <tr x-show="!isUpdated('pantry:' + pkg.name)">
+          <tr x-show="!isUpdated('pantry:' + pkg.name)" data-native-update='1' :data-update-name='pkg.name' :data-update-cmd="'pantry update ' + pkg.name">
             <td><span class='item-name'>{{ pkg.name }}</span></td>
             <td class='dim mono' style='font-size: 11px;'>{{ pkg.current }}</td>
             <td class='dim mono' style='font-size: 11px;'>{{ pkg.wanted }}</td>
@@ -264,7 +264,7 @@
                 <span class='updating-label'>Updating…</span>
               </template>
               <template x-if="!isUpdating('pantry:' + pkg.name)">
-                <button class='btn btn-sm' @click='doPantryUpdate(pkg.name)'>Update</button>
+                <button class='btn btn-sm' data-native-update-trigger @click='doPantryUpdate(pkg.name)'>Update</button>
               </template>
             </td>
           </tr>
@@ -307,7 +307,7 @@
     </thead>
     <tbody>
       <template x-for='app in filteredDesktopApps()' :key='app.name'>
-        <tr x-show="!isUpdated('app:' + app.name)">
+        <tr x-show="!isUpdated('app:' + app.name)" :data-native-path="app.path || ''">
           <td>
             <div class='item-row'>
               <img class='app-icon' loading='lazy' alt=''
