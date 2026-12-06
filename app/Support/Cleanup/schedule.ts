@@ -18,8 +18,8 @@ import {
   scanPrivacyItemsAsync,
   scheduleStatus,
 } from '@system-cleaner/clean'
-import CleanSchedule from '../../Models/CleanSchedule'
-import KeptCookie from '../../Models/KeptCookie'
+import { getCleanScheduleRow, listKeptCookieRows, saveCleanScheduleRow, updateCleanScheduleRun } from '../Database/store'
+import type { CleanScheduleRow as ScheduleRow } from '../Database/store'
 import { protectedPathSet } from './bulk-delete'
 import { overlapsProtectedPath } from './disk-worktrees'
 import { recordRemoval } from './history'
@@ -51,24 +51,8 @@ export interface SchedulePayload {
   log: string
 }
 
-type ScheduleRow = {
-  id: number
-  enabled: number | boolean
-  frequency: string
-  hour: number
-  minute: number
-  weekday: number
-  day: number
-  target_ids: string | null
-  include_privacy: number | boolean
-  empty_trash: number | boolean
-  last_run_at: string | null
-  last_freed_bytes: number | null
-  last_status: string | null
-}
-
 async function currentRow(): Promise<ScheduleRow | undefined> {
-  return await CleanSchedule.first() as ScheduleRow | undefined
+  return getCleanScheduleRow()
 }
 
 function parseTargetIds(raw: string | null): string[] {
@@ -175,8 +159,7 @@ export async function saveSchedule(input: SaveScheduleInput): Promise<SchedulePa
   const targetIds = input.targetIds.filter(id => CLEAN_TARGETS.some(target => target.id === id))
   const hasWork = targetIds.length > 0 || input.includePrivacy || input.emptyTrash
 
-  const row = await currentRow()
-  const values = {
+  saveCleanScheduleRow({
     enabled: spec.enabled && hasWork,
     frequency: spec.frequency,
     hour: spec.hour,
@@ -186,12 +169,7 @@ export async function saveSchedule(input: SaveScheduleInput): Promise<SchedulePa
     targetIds: JSON.stringify(targetIds),
     includePrivacy: input.includePrivacy,
     emptyTrash: input.emptyTrash,
-  }
-
-  if (row)
-    await CleanSchedule.update(row.id, values)
-  else
-    await CleanSchedule.create(values)
+  })
 
   let error: string | undefined
   if (spec.enabled && hasWork) {
@@ -260,7 +238,7 @@ export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
 
   if (config.includePrivacy) {
     try {
-      const keep = (await KeptCookie.all() as Array<{ domain: string }>).map(entry => entry.domain)
+      const keep = listKeptCookieRows().map(entry => entry.domain)
       // Only the kinds nothing is lost to. A scheduled clean that closed your
       // tabs and signed you out of every site while you slept would be
       // uninstalled the same morning.
@@ -306,7 +284,7 @@ export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
 
   const row = await currentRow()
   if (row)
-    await CleanSchedule.update(row.id, { lastRunAt: ranAt, lastFreedBytes: freedBytes, lastStatus: status })
+    updateCleanScheduleRun(row.id, { lastRunAt: ranAt, lastFreedBytes: freedBytes, lastStatus: status })
 
   if (freedBytes > 0 || cleaned > 0) {
     await recordRemoval({

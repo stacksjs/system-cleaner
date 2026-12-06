@@ -1,6 +1,5 @@
 import process from 'node:process'
-import { db } from '@stacksjs/database/runtime'
-import ActivityEvent from '../../Models/ActivityEvent'
+import { insertActivityEvent, sqlite } from '../Database/store'
 import { scanJobs } from '../../Workers/scan-pool'
 import { cleanupStats, historyEnabled } from '../Cleanup/history'
 import { SECTIONS } from '../../../resources/lib/sections'
@@ -21,11 +20,15 @@ async function start(kind: Kind, action: string, source: Source, completed = fal
   try {
     if (!await historyEnabled()) return
     const now = Date.now()
-    const event = await ActivityEvent.create({
-      kind, action, source, status: completed ? 'completed' : 'running',
-      startedAt: now, finishedAt: completed ? now : 0, ownerPid: process.pid,
+    return insertActivityEvent({
+      kind,
+      action,
+      source,
+      status: completed ? 'completed' : 'running',
+      startedAt: now,
+      finishedAt: completed ? now : 0,
+      ownerPid: process.pid,
     })
-    return Number(event.id)
   }
   catch { /* History must never block the app or the action. */ }
 }
@@ -33,8 +36,9 @@ async function start(kind: Kind, action: string, source: Source, completed = fal
 export async function finishActivity(id: number | undefined, status: Status): Promise<void> {
   if (!id) return
   try {
-    await db.updateTable('activity_events').set({ status, finished_at: Date.now() })
-      .where('id', '=', id).where('status', '=', 'running').execute()
+    sqlite().query(
+      'UPDATE activity_events SET status = ?, finished_at = ? WHERE id = ? AND status = ?',
+    ).run(status, Date.now(), id, 'running')
   }
   catch { /* A later launch can recover an unfinished event. */ }
 }
@@ -51,12 +55,11 @@ function alive(pid: number): boolean {
 
 export async function recoverInterruptedActivity(): Promise<void> {
   try {
-    const owners = await db.selectFrom('activity_events').select('owner_pid')
-      .where('status', '=', 'running').distinct().get() as { owner_pid: number }[]
+    const db = sqlite()
+    const owners = db.query('SELECT DISTINCT owner_pid FROM activity_events WHERE status = ?').all('running') as { owner_pid: number }[]
     for (const { owner_pid: pid } of owners) {
       if (alive(pid)) continue
-      await db.updateTable('activity_events').set({ status: 'interrupted' })
-        .where('owner_pid', '=', pid).where('status', '=', 'running').execute()
+      db.query('UPDATE activity_events SET status = ? WHERE owner_pid = ? AND status = ?').run('interrupted', pid, 'running')
     }
   }
   catch { /* An unavailable history database must not delay startup. */ }
@@ -68,8 +71,9 @@ export const startScheduledActivity = () => start('action', 'schedule-run', 'sch
 export async function closeDesktopActivity(sessionId: number | undefined): Promise<void> {
   await finishActivity(sessionId, 'completed')
   try {
-    await db.updateTable('activity_events').set({ status: 'interrupted' })
-      .where('owner_pid', '=', process.pid).where('status', '=', 'running').execute()
+    sqlite().query(
+      'UPDATE activity_events SET status = ? WHERE owner_pid = ? AND status = ?',
+    ).run('interrupted', process.pid, 'running')
   }
   catch { /* Interrupted rows can be recovered on the next launch. */ }
 }
@@ -198,9 +202,10 @@ const PAGE_SIZE = 35
 
 export async function activityReport(year: number, kind: 'all' | Kind, page: number) {
   const cleanups = await cleanupStats()
-  const bounds = (await db.unsafe(
-    'SELECT min(started_at) AS earliest, max(max(started_at, finished_at)) AS latest FROM activity_events', [],
-  ).execute())[0]
+  const db = sqlite()
+  const bounds = db.query(
+    'SELECT min(started_at) AS earliest, max(max(started_at, finished_at)) AS latest FROM activity_events',
+  ).get() as { earliest?: number | null, latest?: number | null } | undefined
   const currentYear = new Date().getFullYear()
   const firstYear = bounds?.earliest ? new Date(Number(bounds.earliest)).getFullYear() : currentYear
   const lastYear = bounds?.latest ? new Date(Number(bounds.latest)).getFullYear() : currentYear
@@ -210,7 +215,7 @@ export async function activityReport(year: number, kind: 'all' | Kind, page: num
   }
   // Compute the boundaries in the same time zone as the rest of the report.
   // SQLite's localtime comes from the OS, while the runtime can override it.
-  const rows = await db.unsafe(`
+  const rows = db.query(`
     WITH periods AS (
       SELECT json_extract(value, '$[0]') AS year,
         json_extract(value, '$[1]') AS start_at, json_extract(value, '$[2]') AS end_at
@@ -222,7 +227,7 @@ export async function activityReport(year: number, kind: 'all' | Kind, page: num
     LEFT JOIN periods AS closed ON kind = 'session' AND status = 'completed'
       AND finished_at >= closed.start_at AND finished_at < closed.end_at
     GROUP BY opened.year, closed.year, kind, action, source, status
-  `, [JSON.stringify(calendar)]).execute() as unknown as SummaryRow[]
+  `).all(JSON.stringify(calendar)) as SummaryRow[]
   const calendarYears = new Set(cleanups.years.map(period => period.year))
   for (const row of rows) {
     if (row.year) calendarYears.add(row.year)
@@ -231,7 +236,7 @@ export async function activityReport(year: number, kind: 'all' | Kind, page: num
   const years = [...calendarYears].sort((a, b) => b - a)
   const startOfYear = new Date(year, 0, 1).getTime()
   const endOfYear = new Date(year + 1, 0, 1).getTime()
-  const timeline = await db.unsafe(`
+  const timeline = db.query(`
     SELECT id, kind, action, source, status, started_at, finished_at
     FROM activity_events
     WHERE ((started_at >= ? AND started_at < ?)
@@ -239,8 +244,7 @@ export async function activityReport(year: number, kind: 'all' | Kind, page: num
       AND (? = 'all' OR kind = ?)
     ORDER BY CASE WHEN started_at < ? THEN finished_at ELSE started_at END DESC, id DESC
     LIMIT ? OFFSET ?
-  `, [startOfYear, endOfYear, startOfYear, endOfYear, kind, kind, startOfYear, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE])
-    .execute() as unknown as TimelineRow[]
+  `).all(startOfYear, endOfYear, startOfYear, endOfYear, kind, kind, startOfYear, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE) as TimelineRow[]
   const period = summarize(rows.filter(row => row.year === year))
   period.exits = rows.reduce((count, row) => count + (row.exit_year === year ? row.count : 0), 0)
   return {

@@ -131,7 +131,7 @@ import {
 } from '../app/Support/Update/self-update';
 import { bugReportsEnabled, cleanupStats, historyEnabled, recordRemoval, setBugReportsEnabled, setHistoryEnabled } from '../app/Support/Cleanup/history';
 import { bugHQStatus, captureBugHQError, startBugHQSession, submitBugHQReport } from '../app/Support/BugHQ/client';
-import KeptCookie from '../app/Models/KeptCookie';
+import { deleteKeptCookie, ensureKeptCookie, listKeptCookieRows } from '../app/Support/Database/store';
 
 /**
  * Safely parse a JSON request body. Returns the parsed object or `null`
@@ -2530,11 +2530,11 @@ export default async function (router: Router) {
   await router.post('/privacy-scan', async () => {
     const waiting = awaitHomeGrant();
     if (waiting) return waiting;
-    const [items, running, kept] = await Promise.all([
+    const [items, running] = await Promise.all([
       scanPrivacyItemsAsync(),
       runningBrowsers(),
-      KeptCookie.all() as Array<{ id: number, domain: string }>,
     ]);
+    const kept = listKeptCookieRows();
 
     const keepDomains = kept.map(row => row.domain);
 
@@ -2558,7 +2558,7 @@ export default async function (router: Router) {
     const ids = sanitizeStringArray(body.ids, 200);
     if (ids === null) return badRequest('ids must be a non-empty string array');
 
-    const kept = await KeptCookie.all() as Array<{ domain: string }>;
+    const kept = listKeptCookieRows();
     const outcome = await cleanPrivacyItems(ids, { keepDomains: kept.map(row => row.domain) });
 
     // The browser cache and service-worker directories this removes are the
@@ -2581,7 +2581,7 @@ export default async function (router: Router) {
   });
 
   await router.post('/kept-cookies', async () => {
-    const rows = await KeptCookie.orderByDesc('id').get() as Array<{ id: number, domain: string }>;
+    const rows = listKeptCookieRows();
     const domains = rows.map(row => row.domain);
     return Response.json({ success: true, domains, keptCookieCount: previewKeptCookies(domains) });
   });
@@ -2604,7 +2604,7 @@ export default async function (router: Router) {
     if (!/^[a-z0-9.-]{3,255}$/.test(cleaned) || !cleaned.includes('.') || cleaned.includes('..'))
       return badRequest('That does not look like a domain');
 
-    await KeptCookie.firstOrCreate({ domain: cleaned }, {});
+    ensureKeptCookie(cleaned);
     return Response.json({ success: true, domain: cleaned });
   });
 
@@ -2613,10 +2613,9 @@ export default async function (router: Router) {
     if (body === null) return badJson();
     if (typeof body.domain !== 'string' || !body.domain) return badRequest('No domain provided');
 
-    const existing = await KeptCookie.where('domain', body.domain.trim().toLowerCase()).first() as { id: number } | undefined;
-    if (existing) await KeptCookie.remove(existing.id);
+    const removed = deleteKeptCookie(body.domain.trim().toLowerCase());
 
-    return Response.json({ success: true, removed: Boolean(existing) });
+    return Response.json({ success: true, removed });
   });
 
   // ── Orphaned app data & leftover junk ───────────────────────

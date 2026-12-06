@@ -2,8 +2,13 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { formatBytes, getDirSize, isPathSafe, classifyByGit, refusesDeletion } from '@system-cleaner/core'
 import { moveManyToTrash } from '@system-cleaner/disk'
-import CleanupRun from '../../Models/CleanupRun'
-import ProtectedPath from '../../Models/ProtectedPath'
+import {
+  deleteProtectedPath,
+  ensureProtectedPath,
+  getCleanupRunTotals,
+  listProtectedPathRows,
+  listRecentCleanupRuns,
+} from '../Database/store'
 import { overlapsProtectedPath } from './disk-worktrees'
 import { recordRemoval } from './history'
 
@@ -26,16 +31,12 @@ export interface BulkDeleteOutcome {
 
 /** Every path the user has marked as never-delete, as absolute paths. */
 export async function protectedPathSet(): Promise<Set<string>> {
-  const rows = await ProtectedPath.all() as Array<{ path: string }>
+  const rows = listProtectedPathRows()
   return new Set(rows.map(row => path.resolve(row.path)))
 }
 
 export async function listProtectedPaths(): Promise<Array<{ id: number, path: string, reason: string | null }>> {
-  const rows = await ProtectedPath.orderByDesc('id').get() as Array<{
-    id: number
-    path: string
-    reason: string | null
-  }>
+  const rows = listProtectedPathRows()
   return rows.map(row => ({ id: row.id, path: row.path, reason: row.reason ?? null }))
 }
 
@@ -43,17 +44,13 @@ export async function protectPath(target: string, reason?: string): Promise<{ pa
   const resolved = path.resolve(target)
   // Idempotent: protecting an already-protected path is a no-op, not a
   // unique-constraint error the UI would have to special-case.
-  await ProtectedPath.firstOrCreate({ path: resolved }, { reason: reason ?? null })
+  ensureProtectedPath(resolved, reason ?? null)
   return { path: resolved }
 }
 
 export async function unprotectPath(target: string): Promise<{ removed: boolean }> {
   const resolved = path.resolve(target)
-  const existing = await ProtectedPath.where('path', resolved).first() as { id: number } | undefined
-  if (!existing)
-    return { removed: false }
-  await ProtectedPath.remove(existing.id)
-  return { removed: true }
+  return { removed: deleteProtectedPath(resolved) }
 }
 
 export interface CleanupHistory {
@@ -73,22 +70,13 @@ export interface CleanupHistory {
 }
 
 export async function cleanupHistory(limit = 20): Promise<CleanupHistory> {
-  const rows = await CleanupRun.orderByDesc('id').limit(limit).get() as Array<{
-    id: number
-    source: string
-    mode: string
-    item_count: number
-    failed_count: number
-    freed_bytes: number
-    created_at: string
-  }>
-
-  const lifetime = Number(await CleanupRun.sum('freedBytes')) || 0
+  const rows = listRecentCleanupRuns(limit)
+  const { lifetimeBytes, runCount } = getCleanupRunTotals()
 
   return {
-    lifetimeFreedBytes: lifetime,
-    lifetimeFreedFormatted: formatBytes(lifetime),
-    runCount: Number(await CleanupRun.count()) || 0,
+    lifetimeFreedBytes: lifetimeBytes,
+    lifetimeFreedFormatted: formatBytes(lifetimeBytes),
+    runCount,
     runs: rows.map(row => ({
       id: row.id,
       source: row.source,

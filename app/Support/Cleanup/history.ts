@@ -1,5 +1,5 @@
-import AppPreference from '../../Models/AppPreference'
-import CleanupRun from '../../Models/CleanupRun'
+import { getPreferenceRow, insertCleanupRun, listAllCleanupRuns, savePreference } from '../Database/store'
+import type { CleanupRunRow, PreferenceRow } from '../Database/store'
 
 /**
  * Whether cleans are written down, and the one place that writes them.
@@ -20,14 +20,8 @@ export interface CleanupRunRecord {
   freedBytes: number
 }
 
-type PreferenceRow = {
-  id: number
-  record_history: number | boolean | null
-  share_bug_reports?: number | boolean | null
-}
-
 async function preferenceRow(): Promise<PreferenceRow | undefined> {
-  return await AppPreference.first() as PreferenceRow | undefined
+  return getPreferenceRow()
 }
 
 /**
@@ -50,11 +44,7 @@ export async function historyEnabled(): Promise<boolean> {
 }
 
 export async function setHistoryEnabled(on: boolean): Promise<boolean> {
-  const row = await preferenceRow()
-  if (row)
-    await AppPreference.update(row.id, { recordHistory: on })
-  else
-    await AppPreference.create({ recordHistory: on, shareBugReports: false })
+  savePreference({ recordHistory: on })
   return historyEnabled()
 }
 
@@ -74,11 +64,7 @@ export async function bugReportsEnabled(): Promise<boolean> {
 }
 
 export async function setBugReportsEnabled(on: boolean): Promise<boolean> {
-  const row = await preferenceRow()
-  if (row)
-    await AppPreference.update(row.id, { shareBugReports: on })
-  else
-    await AppPreference.create({ recordHistory: true, shareBugReports: on })
+  savePreference({ shareBugReports: on })
   return bugReportsEnabled()
 }
 
@@ -86,7 +72,7 @@ export async function setBugReportsEnabled(on: boolean): Promise<boolean> {
 export async function recordCleanupRun(run: CleanupRunRecord): Promise<boolean> {
   if (!await historyEnabled())
     return false
-  await CleanupRun.create(run)
+  insertCleanupRun(run)
   return true
 }
 
@@ -102,7 +88,7 @@ function emptyTotals(): CleanupTotals {
   return { permanentBytes: 0, trashedBytes: 0, permanentItems: 0, trashedItems: 0, worktrees: 0 }
 }
 
-type SummaryRow = { source: string, mode: string, item_count: number, freed_bytes: number, created_at: string }
+type SummaryRow = Pick<CleanupRunRow, 'source' | 'mode' | 'item_count' | 'freed_bytes' | 'created_at'>
 
 function addRemoval(totals: CleanupTotals, row: SummaryRow): void {
   if (row.mode === 'trash') {
@@ -117,7 +103,7 @@ function addRemoval(totals: CleanupTotals, row: SummaryRow): void {
 }
 
 export async function cleanupStats() {
-  const rows = await CleanupRun.all() as SummaryRow[]
+  const rows = listAllCleanupRuns()
   const lifetime = emptyTotals()
   const years = new Map<number, { totals: CleanupTotals, sources: Map<string, CleanupTotals> }>()
   years.set(new Date().getFullYear(), { totals: emptyTotals(), sources: new Map() })
