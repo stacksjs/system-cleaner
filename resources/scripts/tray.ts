@@ -4,7 +4,7 @@ import { openDashboard, openSettings } from '../lib/app-windows'
 import { watchAppearance } from '../lib/appearance'
 import { postCleanupNotice, resolveNotificationRoute, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { shouldAlertLowDisk } from '../lib/interruptions'
-import { clearNativeClipboard, formatPowerNotice, getMacPowerState, onNotificationClick } from '../lib/native-bridge'
+import { clearNativeClipboard, formatPowerNotice, getMacPowerState, onNotificationClick, syncDockBadge } from '../lib/native-bridge'
 import { formatMenuBarStat, PREFS_KEY, readMenuBarStat, readPref } from '../lib/preferences'
 import type { MenuBarReading } from '../lib/preferences'
 
@@ -64,6 +64,24 @@ async function syncGlobalHotkey(): Promise<void> {
 function syncTrayTitle(): void {
   if (!host?.tray) return
   void host.tray.setTitle(formatMenuBarStat(readMenuBarStat(), lastReading)).catch(() => {})
+}
+
+let lastPendingUpdates = 0
+
+async function refreshTrayDockBadge(): Promise<void> {
+  if (!readPref('dockBadge')) {
+    syncDockBadge(0)
+    return
+  }
+  try {
+    const res = await fetch('/api/updates-summary', { method: 'POST', cache: 'no-store' })
+    const data = await res.json() as { success?: boolean, total?: number }
+    if (data?.success && typeof data.total === 'number') {
+      lastPendingUpdates = data.total
+      syncDockBadge(lastPendingUpdates)
+    }
+  }
+  catch {}
 }
 
 const LOW_DISK_KEY = 'systemcleaner-low-disk-alert-at'
@@ -133,9 +151,12 @@ async function install(): Promise<void> {
     if (id === HOTKEY_ID) void openApp('/app')
   })
   void syncGlobalHotkey()
+  void refreshTrayDockBadge()
+  window.setInterval(() => { void refreshTrayDockBadge() }, 10 * 60_000)
   window.addEventListener('storage', (event) => {
     if (event.key === PREFS_KEY || event.key === null) {
       syncTrayTitle()
+      syncDockBadge(readPref('dockBadge') ? lastPendingUpdates : 0)
       void syncGlobalHotkey()
     }
   })

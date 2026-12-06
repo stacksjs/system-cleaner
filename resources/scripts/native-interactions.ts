@@ -313,15 +313,16 @@ function handleDroppedPaths(paths: string[]): void {
 }
 
 function wire(): void {
-  // Double-clicking a photo thumbnail on Similar Images opens macOS Quick Look
-  // across the whole group so arrow keys compare copies at full resolution.
+  // Double-clicking a photo thumbnail or file row opens macOS Quick Look
+  // (and compares the whole group on Similar Images and Duplicates).
   document.addEventListener('dblclick', (event) => {
     if (!isQuickLookAvailable()) return
-    const shot = event.target instanceof Element
-      ? event.target.closest<HTMLElement>('.si-shot[data-native-path][data-native-quicklook]')
+    if (isInteractiveControl(event.target)) return
+    const target = event.target instanceof Element
+      ? event.target.closest<HTMLElement>('[data-native-path][data-native-quicklook]')
       : null
-    if (!shot) return
-    const { paths, index } = collectQuickLookTargets(shot)
+    if (!target) return
+    const { paths, index } = collectQuickLookTargets(target)
     if (paths.length) {
       event.preventDefault()
       previewWithQuickLook(paths, index, false)
