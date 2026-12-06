@@ -101,7 +101,14 @@ jobs:
           path: |
             storage/framework/desktop-dmg/*.dmg
             storage/framework/desktop-dmg/update.json
-            packages/cli/bin/system-cleaner-darwin-arm64.zip
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Stage macOS CLI release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-cli-macos
+          path: packages/cli/bin/system-cleaner-darwin-arm64.zip
           if-no-files-found: error
           retention-days: 1
 
