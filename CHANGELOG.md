@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.2...v1.2.3)
+
+## ⚡ Performance Improvements
+
+- **desktop**: package macOS desktop launcher with slim zig-js-runtime v0.1.0 ([9646797](https://github.com/stacksjs/system-cleaner/commit/9646797)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.1...v1.2.2)
 
 ## ⚡ Performance Improvements
