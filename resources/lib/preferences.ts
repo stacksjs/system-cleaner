@@ -31,6 +31,7 @@ export const PREF_DEFAULTS: Record<string, boolean> = {
   soundEffects: true,
   matchSystemAccent: true,
   requireTouchId: false,
+  globalShortcut: false,
 }
 
 export function readPrefs(): Record<string, unknown> {

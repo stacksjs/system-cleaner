@@ -107,7 +107,7 @@
       <strong x-text='chosen.length'>0</strong> selected ·
       <strong x-text='fmtBytes(chosenBytes())'>0 B</strong>
     </div>
-    <button class='btn btn-icon btn-warning' @click="remove('trash')" :aria-busy='removing' :disabled='removing || chosen.length === 0'>
+    <button class='btn btn-icon btn-warning' data-native-delete-action @click="remove('trash')" :aria-busy='removing' :disabled='removing || chosen.length === 0'>
       <span :class="removing ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
       <span x-text="removing ? 'Moving…' : 'Move to Trash'">Move to Trash</span>
     </button>
@@ -284,7 +284,7 @@
       <strong x-text='orphanSelected.length'>0</strong> selected ·
       <strong x-text='fmtBytes(orphanSelectedBytes())'>0 B</strong>
     </div>
-    <button class='btn btn-icon btn-sm btn-warning' @click="removeOrphans('trash')" :aria-busy='orphanBusy' :disabled='orphanBusy'>
+    <button class='btn btn-icon btn-sm btn-warning' data-native-delete-action @click="removeOrphans('trash')" :aria-busy='orphanBusy' :disabled='orphanBusy'>
       <span :class="orphanBusy ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
       <span x-text="orphanBusy ? 'Moving…' : 'Move to Trash'">Move to Trash</span>
     </button>

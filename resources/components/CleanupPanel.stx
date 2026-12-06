@@ -44,7 +44,7 @@
     <button class='btn' @click='toggleAllSafe()'>
       <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Safe'">Select All Safe</span>
     </button>
-    <button class='btn btn-danger btn-icon' x-cloak x-show='selected.length > 0' :aria-busy='cleaningBatch' :disabled='cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
+    <button class='btn btn-danger btn-icon' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='cleaningBatch' :disabled='cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
       <span :class="cleaningBatch ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-xmark-circle-fill'" aria-hidden='true'></span>
       <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>)</span>
       <span x-cloak x-show='cleaningBatch'>Cleaning&hellip;</span>

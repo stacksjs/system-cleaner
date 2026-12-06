@@ -87,7 +87,7 @@
     <strong x-text='fmtBytes(selectedBytes())'>0 B</strong>
   </div>
   <button class='btn btn-sm' @click='selected = []'>Clear</button>
-  <button class='btn btn-icon btn-sm btn-warning' @click="remove('trash')" :aria-busy='deleting' :disabled='deleting || scanning'>
+  <button class='btn btn-icon btn-sm btn-warning' data-native-delete-action @click="remove('trash')" :aria-busy='deleting' :disabled='deleting || scanning'>
     <span :class="deleting ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
     <span x-text="deleting ? 'Moving…' : 'Move to Trash'">Move to Trash</span>
   </button>

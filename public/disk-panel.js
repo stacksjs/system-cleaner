@@ -577,13 +577,28 @@
     renderSegments(target);
   };
 
-  // Escape goes up one folder, as it backs out of a folder view elsewhere.
+  // Escape goes up one folder, Space previews the hovered segment in Quick Look,
+  // and Cmd+Backspace deletes the hovered segment (with native confirmation).
   if (window._diskKey) window.removeEventListener('keydown', window._diskKey);
   window._diskKey = function(e) {
-    if (e.key !== 'Escape' || menuEl || !document.querySelector('.disk-layout') || !viewStack.length) return;
+    if (menuEl || !document.querySelector('.disk-layout')) return;
     var tag = (e.target && e.target.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    window.diskUpTo(viewStack.length - 1);
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.key === 'Escape' && viewStack.length) {
+      window.diskUpTo(viewStack.length - 1);
+      return;
+    }
+    var hovered = window.__diskHovered;
+    if (!hovered || hovered.aggregate || !hovered.fullPath) return;
+    if (e.key === ' ' && !e.metaKey && !e.ctrlKey && !e.altKey && tag !== 'BUTTON' && tag !== 'A') {
+      if (typeof window.quickLookPath === 'function' && window.quickLookPath(hovered.fullPath, 0, true))
+        e.preventDefault();
+      return;
+    }
+    if (e.key === 'Backspace' && e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && !window.__diskLiveScanning) {
+      e.preventDefault();
+      window.diskDeletePath(hovered.fullPath, hovered.name, hovered.size);
+    }
   };
   window.addEventListener('keydown', window._diskKey);
 

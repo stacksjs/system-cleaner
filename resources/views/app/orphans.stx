@@ -102,7 +102,7 @@
       <button class='btn' @click='toggleAllSafe()'>
         <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Rebuildable'">Select All Rebuildable</span>
       </button>
-      <button class='btn btn-icon btn-warning' x-cloak x-show='selected.length > 0' :aria-busy='Object.keys(cleaning).length > 0' :disabled='Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
+      <button class='btn btn-icon btn-warning' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='Object.keys(cleaning).length > 0' :disabled='Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
         <span :class="Object.keys(cleaning).length > 0 ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
         <span x-show='Object.keys(cleaning).length === 0'>Move to Trash (<span x-text='selected.length'>0</span>) &middot; <span x-text='selectedFormatted()'>0 B</span></span>
         <span x-cloak x-show='Object.keys(cleaning).length > 0'>Moving to Trash&hellip;</span>

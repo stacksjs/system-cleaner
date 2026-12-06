@@ -214,6 +214,22 @@ function handleDroppedPaths(paths: string[]): void {
 }
 
 function wire(): void {
+  // Double-clicking a photo thumbnail on Similar Images opens macOS Quick Look
+  // across the whole group so arrow keys compare copies at full resolution.
+  document.addEventListener('dblclick', (event) => {
+    if (!isQuickLookAvailable()) return
+    const shot = event.target instanceof Element
+      ? event.target.closest<HTMLElement>('.si-shot[data-native-path][data-native-quicklook]')
+      : null
+    if (!shot) return
+    const { paths, index } = collectQuickLookTargets(shot)
+    if (paths.length) {
+      event.preventDefault()
+      previewWithQuickLook(paths, index, false)
+      hapticSelection()
+    }
+  })
+
   // Track hovered Quick Look row so Spacebar previews immediately like Finder.
   document.addEventListener('pointerover', (event) => {
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-native-path][data-native-quicklook]') : null
@@ -270,6 +286,15 @@ function wire(): void {
         hapticSelection()
         history.forward()
         return
+      }
+      if (event.key === 'Backspace' && !isEditable(event.target)) {
+        const trigger = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-native-delete-action]'))
+          .find(btn => !btn.disabled && btn.offsetParent !== null)
+        if (trigger) {
+          event.preventDefault()
+          trigger.click()
+          return
+        }
       }
       if (event.key === 'f' || event.key === 'F') {
         const search = document.querySelector<HTMLInputElement>(

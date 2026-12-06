@@ -40,6 +40,16 @@
         <option value='none'>Icon only</option>
       </select>
     </div>
+    <div class='set-card-row'>
+      <span class='set-card-row-text'>
+        <span class='set-card-label'>Global shortcut (⌥⇧⌘S)</span>
+        <span class='set-card-hint'>Bring SystemCleaner to the front from any app on your Mac.</span>
+      </span>
+      <button class='set-switch' type='button' role='switch' aria-checked='false'
+              aria-label='Global shortcut Option Shift Command S' data-switch='globalShortcut'>
+        <span class='set-knob' aria-hidden='true'></span>
+      </button>
+    </div>
     <div class='set-card-row' data-sandbox-limit='selfUpdate'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Check for updates automatically</span>

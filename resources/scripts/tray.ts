@@ -1,10 +1,10 @@
 /** The dedicated native tray page owns the status item and its popover. */
-import { app, nativeWindow } from '@stacksjs/desktop/browser'
+import { app, globalShortcuts, nativeWindow } from '@stacksjs/desktop/browser'
 import { openDashboard, openSettings } from '../lib/app-windows'
 import { watchAppearance } from '../lib/appearance'
 import { postCleanupNotice, resolveNotificationRoute, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { onNotificationClick } from '../lib/native-bridge'
-import { formatMenuBarStat, PREFS_KEY, readMenuBarStat } from '../lib/preferences'
+import { formatMenuBarStat, PREFS_KEY, readMenuBarStat, readPref } from '../lib/preferences'
 import type { MenuBarReading } from '../lib/preferences'
 
 // The published SystemTray wrapper does not expose setTitle, and sends object
@@ -45,6 +45,21 @@ async function settings(pane?: 'software-update'): Promise<void> {
 
 let lastReading: MenuBarReading | null = null
 
+const HOTKEY_ID = 'open-systemcleaner'
+const HOTKEY_ACCEL = 'CommandOrControl+Shift+Option+S'
+
+async function syncGlobalHotkey(): Promise<void> {
+  try {
+    if (readPref('globalShortcut'))
+      await globalShortcuts.register(HOTKEY_ID, HOTKEY_ACCEL)
+    else
+      await globalShortcuts.unregister(HOTKEY_ID)
+  }
+  catch {
+    // Hotkey registration is optional; another app may own the accelerator.
+  }
+}
+
 function syncTrayTitle(): void {
   if (!host?.tray) return
   void host.tray.setTitle(formatMenuBarStat(readMenuBarStat(), lastReading)).catch(() => {})
@@ -77,9 +92,15 @@ async function install(): Promise<void> {
   await tray.setIcon(`data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`)
   await tray.setTitle('')
   await tray.setTooltip('SystemCleaner: live system stats')
+  globalShortcuts.on(({ id }) => {
+    if (id === HOTKEY_ID) void openApp('/app')
+  })
+  void syncGlobalHotkey()
   window.addEventListener('storage', (event) => {
-    if (event.key === PREFS_KEY || event.key === null)
+    if (event.key === PREFS_KEY || event.key === null) {
       syncTrayTitle()
+      void syncGlobalHotkey()
+    }
   })
   const item = (title: string, action: string): TrayMenuItem => ({ title, label: title, action })
   const channel = new BroadcastChannel(TRAY_CHANNEL)
