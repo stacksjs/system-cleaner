@@ -16,13 +16,13 @@
  * there is no bridge at all: the login item reads false, the window
  * appearance call is skipped, and Cmd+W does nothing.
  */
-import { biometric, nativeAutoLaunch, nativeWindow } from '@stacksjs/desktop/browser'
+import { biometric, nativeAutoLaunch, nativeWindow, shell } from '@stacksjs/desktop/browser'
 
 import { COLOR_MODES, currentColorMode, setColorMode, syncSystemAppearanceTraits, watchAppearance } from '../lib/appearance'
 import type { ColorMode } from '../lib/appearance'
 import { SETTINGS_CHANNEL } from '../lib/app-windows'
 import { sendNativeNotice } from '../lib/cleanup-notifications'
-import { hapticSelection, syncDockBadge } from '../lib/native-bridge'
+import { formatNotificationPermissionStatus, getNotificationPermissionStatus, hapticSelection, syncDockBadge } from '../lib/native-bridge'
 import { PREF_DEFAULTS, PREFS_KEY, readMenuBarStat, readPref } from '../lib/preferences'
 
 /** Which pane was open when Settings was last closed. */
@@ -582,8 +582,14 @@ async function syncBiometricRow(): Promise<void> {
   }
 }
 
+async function syncNotificationPermission(): Promise<void> {
+  const status = await getNotificationPermissionStatus()
+  setValue('notificationPermission', formatNotificationPermissionStatus(status))
+}
+
 function loadPane(id: string): void {
   if (id === 'general') void syncOpenAtLogin()
+  if (id === 'notifications') void syncNotificationPermission()
   if (id === 'cleaning') {
     loadAppPreferences()
     loadCleaningCounts()
@@ -615,6 +621,11 @@ function handleAction(action: string): void {
     void post('/reveal-app-data')
     return
   }
+  if (action === 'openNotificationSettings') {
+    hapticSelection()
+    void shell.openExternal('x-apple.systempreferences:com.apple.Notifications-Settings.extension').catch(() => {})
+    return
+  }
   if (action === 'test-notification') {
     const button = document.querySelector<HTMLButtonElement>('[data-action="test-notification"]')
     const hint = document.querySelector<HTMLElement>('[data-test-notification-status]')
@@ -628,6 +639,7 @@ function handleAction(action: string): void {
             ? 'Notification sent. Check Notification Center if banners are silenced.'
             : 'macOS did not deliver the banner. Check System Settings › Notifications.'
         }
+        void syncNotificationPermission()
       })
       .finally(() => {
         if (button) button.disabled = false

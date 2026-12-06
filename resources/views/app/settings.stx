@@ -192,6 +192,13 @@
     </div>
     <div class='set-card-row'>
       <span class='set-card-row-text'>
+        <span class='set-card-label'>macOS Notification Center</span>
+        <span class='set-card-hint' data-value='notificationPermission'>Checking authorization…</span>
+      </span>
+      <button class='set-btn' type='button' data-action='openNotificationSettings'>System Settings&hellip;</button>
+    </div>
+    <div class='set-card-row'>
+      <span class='set-card-row-text'>
         <span class='set-card-label'>Test macOS notification</span>
         <span class='set-card-hint' data-test-notification-status>Send a sample banner to verify Notification Center delivery.</span>
       </span>

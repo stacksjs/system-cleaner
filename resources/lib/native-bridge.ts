@@ -58,6 +58,9 @@ interface CraftExtendedHost {
     clipboard?: {
       clear?: () => Promise<unknown>
     }
+    notifications?: {
+      getPermissionStatus?: () => Promise<string>
+    }
   }
 }
 
@@ -261,6 +264,27 @@ export function openMacNetworkSettings(): boolean {
   if (typeof fn !== 'function') return false
   void Promise.resolve(fn()).catch(() => {})
   return true
+}
+
+export async function getNotificationPermissionStatus(): Promise<string> {
+  const fn = craftHost()?.notifications?.getPermissionStatus
+  if (typeof fn !== 'function') return 'unknown'
+  try {
+    const status = await fn()
+    return typeof status === 'string' ? status : 'unknown'
+  }
+  catch {
+    return 'unknown'
+  }
+}
+
+export function formatNotificationPermissionStatus(status: string): string {
+  const normalized = status.trim().toLowerCase()
+  if (normalized === 'granted' || normalized === 'authorized') return 'Allowed'
+  if (normalized === 'denied') return 'Blocked in System Settings'
+  if (normalized === 'provisional') return 'Deliver Quietly'
+  if (normalized === 'notdetermined' || normalized === 'prompt' || normalized === 'default') return 'Not requested yet'
+  return 'Managed by macOS'
 }
 
 export interface DropTargetCopy {
