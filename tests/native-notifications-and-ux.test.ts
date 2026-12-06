@@ -2,7 +2,8 @@ import { describe, expect, it } from 'bun:test'
 import { runInNewContext } from 'node:vm'
 import { rememberNotificationRoute, resolveNotificationRoute } from '../resources/lib/cleanup-notifications'
 import { shouldAlertLowDisk } from '../resources/lib/interruptions'
-import { describeDropTarget, formatPowerNotice } from '../resources/lib/native-bridge'
+import { createSwipeNavigator, describeDropTarget, formatCsv, formatNotificationPermissionStatus, formatPowerNotice } from '../resources/lib/native-bridge'
+import { filterPaletteItems, PALETTE_ITEMS, SHORTCUT_GROUPS } from '../resources/lib/native-palette'
 import { formatMenuBarStat, PREFS_KEY } from '../resources/lib/preferences'
 
 describe('native macOS notifications across the app', () => {
@@ -267,5 +268,86 @@ describe('native macOS notifications across the app', () => {
     const activity = await Bun.file('resources/views/app/activity.stx').text()
     expect(activity).toContain('exportReport()')
     expect(activity).toContain('exportPdf()')
+  })
+
+  it('ranks Spotlight Command Palette screens and native actions by fuzzy query', () => {
+    expect(PALETTE_ITEMS.length).toBeGreaterThan(20)
+    expect(SHORTCUT_GROUPS.length).toBeGreaterThanOrEqual(4)
+
+    expect(filterPaletteItems('quick clean')[0]?.href).toBe('/app/cleanup')
+    expect(filterPaletteItems('pdf')[0]?.action).toBe('export-pdf')
+    expect(filterPaletteItems('clipboard')[0]?.action).toBe('clear-clipboard')
+    expect(filterPaletteItems('relaunch')[0]?.action).toBe('relaunch')
+    expect(filterPaletteItems('zzzz-no-match')).toEqual([])
+  })
+
+  it('accumulates horizontal trackpad swipes into single back/forward navigations', () => {
+    const fired: string[] = []
+    let clock = 1000
+    const nav = createSwipeNavigator(dir => fired.push(dir), { threshold: 100, cooldownMs: 400, now: () => clock })
+
+    // Vertical and momentum events are ignored.
+    expect(nav({ axis: 'vertical', phase: 'changed', deltaX: 200 })).toBeNull()
+    expect(nav({ axis: 'horizontal', phase: 'changed', deltaX: 200, momentum: true })).toBeNull()
+
+    // Rightward two-finger swipe triggers back once per gesture.
+    nav({ axis: 'horizontal', phase: 'began', deltaX: 0 })
+    expect(nav({ axis: 'horizontal', phase: 'changed', deltaX: 60 })).toBeNull()
+    expect(nav({ axis: 'horizontal', phase: 'changed', deltaX: 55 })).toBe('back')
+    expect(nav({ axis: 'horizontal', phase: 'changed', deltaX: 120 })).toBeNull()
+    nav({ axis: 'horizontal', phase: 'ended', deltaX: 0 })
+
+    // Cooldown suppresses immediate rebound; after cooldown, leftward swipe triggers forward.
+    clock += 100
+    nav({ axis: 'horizontal', phase: 'began', deltaX: 0 })
+    expect(nav({ axis: 'horizontal', phase: 'changed', deltaX: -140 })).toBeNull()
+    clock += 500
+    nav({ axis: 'horizontal', phase: 'began', deltaX: 0 })
+    expect(nav({ axis: 'horizontal', phase: 'changed', deltaX: -120 })).toBe('forward')
+
+    expect(fired).toEqual(['back', 'forward'])
+  })
+
+  it('formats RFC-4180 CSV and macOS Notification Center permission statuses cleanly', () => {
+    const csv = formatCsv(
+      ['Name', 'Path'],
+      [['Movie, "Cut".mov', '/Users/chris/Movies/Movie.mov'], ['Plain.zip', '/tmp/a\nb']],
+    )
+    expect(csv).toBe('Name,Path\n"Movie, ""Cut"".mov",/Users/chris/Movies/Movie.mov\nPlain.zip,"/tmp/a\nb"')
+
+    expect(formatNotificationPermissionStatus('authorized')).toBe('Allowed')
+    expect(formatNotificationPermissionStatus('granted')).toBe('Allowed')
+    expect(formatNotificationPermissionStatus('denied')).toBe('Blocked in System Settings')
+    expect(formatNotificationPermissionStatus('provisional')).toBe('Deliver Quietly')
+    expect(formatNotificationPermissionStatus('notDetermined')).toBe('Not requested yet')
+    expect(formatNotificationPermissionStatus('unknown')).toBe('Managed by macOS')
+  })
+
+  it('wires Wave 3 palette, shortcuts sheet, clipboard clear, CSV export, relaunch, and context menus', async () => {
+    const layout = await Bun.file('resources/layouts/app.stx').text()
+    expect(layout).toContain('data-native-palette-input')
+    expect(layout).toContain('data-native-shortcuts-grid')
+
+    const privacy = await Bun.file('resources/components/PrivacyPanel.stx').text()
+    expect(privacy).toContain('clearClipboard()')
+    expect(privacy).toContain('data-native-domain')
+
+    const permissions = await Bun.file('resources/components/PermissionsPanel.stx').text()
+    expect(permissions).toContain('relaunchNativeApp')
+
+    const vpn = await Bun.file('resources/components/VpnPanel.stx').text()
+    expect(vpn).toContain('openMacNetworkSettings')
+
+    const updates = await Bun.file('resources/views/app/updates.stx').text()
+    expect(updates).toContain('data-native-update')
+
+    const maintenance = await Bun.file('resources/components/MaintenancePanel.stx').text()
+    expect(maintenance).toContain(':data-native-path=\'target\'')
+
+    const largeFiles = await Bun.file('resources/components/LargeFilesPanel.stx').text()
+    expect(largeFiles).toContain('exportCsv()')
+
+    const apps = await Bun.file('resources/components/UninstallPanel.stx').text()
+    expect(apps).toContain('exportCsv()')
   })
 })
