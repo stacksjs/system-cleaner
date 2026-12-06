@@ -165,7 +165,7 @@
     </thead>
     <tbody>
       <template x-for='file in visible()' :key='file.path'>
-        <tr :class="isOn(file.path) ? 'lf-row-on' : ''">
+        <tr :class="isOn(file.path) ? 'lf-row-on' : ''" :data-native-path='file.path' :data-native-protected="file.protected ? 'true' : 'false'" data-native-quicklook='1' data-native-draggable='1' draggable='true'>
           <td>
             <input type='checkbox' class='check' :checked='isOn(file.path)' @click='toggle(file.path)'
               :disabled='file.protected' :aria-label="'Select ' + file.name" />
@@ -183,7 +183,7 @@
           <td class='dim' x-text='fmtDate(file.modifiedAt)'></td>
           <td class='action-cell'>
             <button class='btn btn-sm' @click='reveal(file.path)'>Reveal</button>
-            <button class='btn btn-sm' @click='toggleProtect(file)'
+            <button class='btn btn-sm' data-native-protect-trigger @click='toggleProtect(file)'
               x-text="file.protected ? 'Unprotect' : 'Protect'">Protect</button>
           </td>
         </tr>

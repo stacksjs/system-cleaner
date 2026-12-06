@@ -79,7 +79,7 @@
       </thead>
       <tbody id='cleanup-tbody'>
         <template x-for="cat in cleanCategories" :key="cat.id">
-          <tr :class="cleaning[cat.id] ? 'is-cleaning-row' : ''" :data-clean-id="cat.id" :data-clean-path="cat.path" :data-clean-category="cat.category" :data-clean-risk="cat.risk">
+          <tr :class="cleaning[cat.id] ? 'is-cleaning-row' : ''" :data-clean-id="cat.id" :data-clean-path="cat.path" :data-native-path="cat.path" data-native-open="0" :data-clean-category="cat.category" :data-clean-risk="cat.risk">
             <td><input type='checkbox' class='check' :checked="isOn(cat.id)" :disabled="cleaningBatch || cleaning[cat.id]" @click="toggle(cat.id)" /></td>
             <td>
               <div class='item-row'>

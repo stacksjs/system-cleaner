@@ -986,7 +986,6 @@ const localAgent = isLocalAgent()
       [aria-busy='true'] > .rescan-icon,
       [aria-busy='true'] > .busy-spin { animation: none; }
     }
-    .toast-glyph { width: 14px; height: 14px; flex-shrink: 0; }
     .view-link { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent); font-size: 13px; }
     .view-link > span { width: 13px; height: 13px; }
     .btn-active { border-color: color-mix(in srgb, var(--accent) 32%, transparent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
@@ -1060,11 +1059,6 @@ const localAgent = isLocalAgent()
     .tab:hover:not(.active) { background: var(--hover); color: var(--ink); }
     .panel { display: none; }
     .panel.active { display: block; }
-
-    .toast-area { position: fixed; inset: auto 20px 20px auto; z-index: 100; display: flex; flex-direction: column; gap: var(--space-tight); max-width: min(380px, calc(100vw - 40px)); pointer-events: none; }
-    .toast { display: flex; align-items: center; gap: var(--space-tight); padding: var(--space-3) var(--space-4); border: .5px solid var(--line); border-radius: 9px; background: color-mix(in srgb, var(--surface) 90%, transparent); box-shadow: var(--shadow); backdrop-filter: blur(20px); font-size: 12px; font-weight: 500; animation: toastIn .25s ease, toastOut .25s ease 2.5s forwards; }
-    @keyframes toastIn { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: translateX(0); } }
-    @keyframes toastOut { to { opacity: 0; transform: translateX(30px); } }
 
     .health-ring { position: relative; width: 88px; height: 88px; flex-shrink: 0; }
     .health-ring svg { width: 88px; height: 88px; transform: rotate(-90deg); }
@@ -1383,12 +1377,22 @@ const localAgent = isLocalAgent()
  * and this does nothing.
  */
 interface CraftWindowDrag {
-  window?: { startDrag?: () => void }
+  window?: { startDrag?: () => void, maximize?: () => void }
+}
+
+function isWindowChromeTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element))
+    return false
+  if (!target.closest('.rail, .topnav, .main-header'))
+    return false
+  if (target.closest('a, button, summary, input, select, textarea, [role="button"], [data-rail-item]'))
+    return false
+  return true
 }
 
 function moveWindowFrom(event: Event): void {
   const press = event as MouseEvent
-  if (press.button !== 0)
+  if (press.button !== 0 || !isWindowChromeTarget(press.target))
     return
 
   const craft = (globalThis as { craft?: CraftWindowDrag }).craft
@@ -1396,18 +1400,24 @@ function moveWindowFrom(event: Event): void {
   if (typeof drag !== 'function')
     return
 
-  const target = press.target
-  if (!(target instanceof Element))
-    return
-  if (!target.closest('.rail, .topnav, .main-header'))
-    return
-  if (target.closest('a, button, summary, input, select, textarea, [role="button"], [data-rail-item]'))
-    return
-
   drag.call(craft.window)
 }
 
+function zoomWindowFrom(event: Event): void {
+  if (!isWindowChromeTarget(event.target))
+    return
+  const target = event.target as Element
+  if (!target.closest('.topnav, .main-header'))
+    return
+
+  const craft = (globalThis as { craft?: CraftWindowDrag }).craft
+  const maximize = craft?.window?.maximize
+  if (typeof maximize === 'function')
+    maximize.call(craft.window)
+}
+
 useEventListener('mousedown', moveWindowFrom, { target: document })
+useEventListener('dblclick', zoomWindowFrom, { target: document })
 
 /*
  * Whether this window is the one in front is Craft's answer now.
@@ -1430,6 +1440,7 @@ useEventListener('mousedown', moveWindowFrom, { target: document })
      web dialogs on the destructive actions, and every screen has one. -->
 <script src="/platform-gate.js"></script>
 <script src="/native-dialog.js"></script>
+<script src="/native-interactions.js"></script>
 <script src="/scan-updates.js"></script>
 <script src="/disk-chart.js"></script>
 <script src="/disk-panel.js"></script>

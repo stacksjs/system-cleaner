@@ -540,7 +540,9 @@
     var s = pendingMenuTarget;
     if (!id || !s || e.detail.targetId !== s.fullPath) return;
     pendingMenuTarget = null;
-    if (id === 'sc.reveal') window.diskRevealInFinder(s.fullPath);
+    if (id === 'sc.ql' && typeof window.quickLookPath === 'function') window.quickLookPath(s.fullPath);
+    else if (id === 'sc.reveal') window.diskRevealInFinder(s.fullPath);
+    else if (id === 'sc.open' && typeof window.openNativePath === 'function') window.openNativePath(s.fullPath);
     else if (id === 'sc.copy') window.nativeCopy(s.fullPath);
     else if (id === 'sc.drill') drillInto(s);
     else if (id === 'sc.trash' && !window.__diskLiveScanning) window.diskDeletePath(s.fullPath, s.name, s.size);
@@ -627,7 +629,9 @@
       // app does not honour is a promise it breaks. `cmd+delete` also rendered
       // as ⌘D, which means something else entirely.
       var items = [
+        { id: 'sc.ql', title: 'Quick Look', icon: 'eye' },
         { id: 'sc.reveal', title: 'Reveal in Finder', icon: 'folder' },
+        { id: 'sc.open', title: 'Open', icon: 'arrow.up.forward.app' },
         { id: 'sc.copy', title: 'Copy Path', icon: 'doc.on.doc' },
       ];
       if (s.isDir && s.childCount)

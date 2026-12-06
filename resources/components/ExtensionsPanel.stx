@@ -72,7 +72,7 @@
       </thead>
       <tbody>
         <template x-for='ext in browserExtensions' :key='ext.id'>
-          <tr :class="isOn(ext.id) ? 'ex-row-on' : ''">
+          <tr :class="isOn(ext.id) ? 'ex-row-on' : ''" :data-native-path='ext.path' data-native-open='0'>
             <td>
               <input type='checkbox' class='check' :checked='isOn(ext.id)' @click='toggle(ext.id)'
                 :disabled='isBusy(ext)' :aria-label="'Select ' + ext.name" />

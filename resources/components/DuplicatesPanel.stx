@@ -144,9 +144,9 @@
             <th style='width: 92px;'>Actions</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody data-native-quicklook-group='1'>
           <template x-for='file in group.files' :key='file.path'>
-            <tr :class="isOn(file.path) ? 'dp-row-on' : ''">
+            <tr :class="isOn(file.path) ? 'dp-row-on' : ''" :data-native-path='file.path' data-native-quicklook='1' data-native-draggable='1' draggable='true'>
               <td>
                 <input type='checkbox' class='check' :checked='isOn(file.path)' :disabled='isLastUnselected(group, file)' @click='toggle(file.path)'
                   :aria-label="'Select ' + file.path" />

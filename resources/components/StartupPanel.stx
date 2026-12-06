@@ -81,7 +81,7 @@
     </thead>
     <tbody>
       <template x-for="item in startupItems" :key="item.id">
-        <tr x-show="!isRemoved(item.id) && rowVisible(item)" :data-item-id="item.id">
+        <tr x-show="!isRemoved(item.id) && rowVisible(item)" :data-item-id="item.id" :data-native-path="item.filepath" data-native-quicklook="1">
           <td><input type="checkbox" class="check" :checked="isOn(item.id)" @click="toggle(item.id)" /></td>
           <td>
             <div class='item-row'><span class='item-glyph' :class="item.icon" aria-hidden="true"></span><span class='item-name' x-text="item.name"></span></div>

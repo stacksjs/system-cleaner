@@ -64,7 +64,7 @@
         <tr><td colspan="7" class="empty-state">Nothing is using a noticeable share of the CPU or memory right now.</td></tr>
       </template>
       <template x-for="p in processes.filter(p => !killedPids.includes(p.pid))" :key="p.pid">
-        <tr>
+        <tr data-native-process="1" :data-pid="p.pid" :data-name="p.name" :data-command="p.fullCommand" :data-system="p.isSystem ? 'true' : 'false'">
           <td>
             <input type="checkbox" class="check"
               :checked="selected.includes(p.id)"
@@ -94,7 +94,7 @@
               <span class="dim" style="font-size: 10px;">Protected</span>
             </template>
             <template x-if="!p.isSystem">
-              <button class="btn btn-danger btn-sm" data-sandbox-limit="processControl" data-sandbox-note="none" @click="confirmKill(p)">Kill</button>
+              <button class="btn btn-danger btn-sm" data-native-kill-trigger data-sandbox-limit="processControl" data-sandbox-note="none" @click="confirmKill(p)">Kill</button>
             </template>
           </td>
         </tr>

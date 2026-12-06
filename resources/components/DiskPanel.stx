@@ -230,7 +230,7 @@
     </p>
     <div class='disk-cleanup-list'>
       <template x-for='item in suggestionMatches.slice(0, visibleSuggestions)' :key='item.path'>
-        <div class='disk-cleanup-row'>
+        <div class='disk-cleanup-row' :data-native-path='item.path' data-native-open='0'>
           <div class='disk-cleanup-pick'>
             <input type='checkbox' x-show="item.category === 'worktrees' && !item.blocked"
               :aria-label="'Select ' + (item.project || item.name) + ' at ' + item.path" :checked='selectedSuggestions.includes(item.path)'
@@ -383,6 +383,8 @@
     <div class='folder-list'>
       <template x-for="item in topItems" :key="item.idx">
         <button type='button' class="folder-item"
+            :data-native-path="item.fullPath"
+            data-native-quicklook="1"
             @mouseover="diskHover(item.idx)"
             @focus="diskHover(item.idx)"
             @click="diskOpen(item.idx)">

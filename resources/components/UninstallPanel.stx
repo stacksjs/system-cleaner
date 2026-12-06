@@ -55,7 +55,7 @@
     <tbody>
       <!-- The bundle itself, always first and never sorted away from the top:
            it is the one row whose meaning differs from all the others. -->
-      <tr x-show='scan' :class="scan && isChosen(scan.app.path) ? 'un-row-on' : ''">
+      <tr x-show='scan' :class="scan && isChosen(scan.app.path) ? 'un-row-on' : ''" :data-native-path="scan ? scan.app.path : ''" :data-native-bundle-id="scan ? scan.app.bundleId : ''" data-native-quicklook='1'>
         <td>
           <input type='checkbox' class='check' :checked='scan && isChosen(scan.app.path)'
             @click='scan && toggleRow(scan.app.path)' aria-label='Select the application bundle' />
@@ -78,7 +78,7 @@
       </tr>
 
       <template x-for='row in (scan ? scan.remnants : [])' :key='row.path'>
-        <tr :class="isChosen(row.path) ? 'un-row-on' : ''">
+        <tr :class="isChosen(row.path) ? 'un-row-on' : ''" :data-native-path='row.path' data-native-quicklook='1'>
           <td>
             <input type='checkbox' class='check' :checked='isChosen(row.path)' @click='toggleRow(row.path)'
               :disabled='row.protected || row.needsAdmin' :aria-label="'Select ' + row.displayPath" />
@@ -172,7 +172,7 @@
     </thead>
     <tbody>
       <template x-for='app in visible()' :key='app.path'>
-        <tr :class="scan && scan.app.path === app.path ? 'un-row-on' : ''">
+        <tr :class="scan && scan.app.path === app.path ? 'un-row-on' : ''" :data-native-path='app.path' :data-native-bundle-id='app.bundleId' data-native-quicklook='1'>
           <td>
             <div class='item-row'>
               <img class='app-icon' loading='lazy' alt=''
@@ -259,7 +259,7 @@
     </thead>
     <tbody>
       <template x-for='row in orphans' :key='row.path'>
-        <tr :class="isOrphanOn(row.path) ? 'un-row-on' : ''">
+        <tr :class="isOrphanOn(row.path) ? 'un-row-on' : ''" :data-native-path='row.path' :data-native-bundle-id='row.bundleId' data-native-open='0'>
           <td>
             <input type='checkbox' class='check' :checked='isOrphanOn(row.path)' @click='toggleOrphan(row.path)'
               :disabled='row.protected' :aria-label="'Select ' + row.displayPath" />

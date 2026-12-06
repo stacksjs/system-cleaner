@@ -1,0 +1,342 @@
+/**
+ * Native macOS desktop interactions across every screen in SystemCleaner:
+ *
+ * - Right-click NSMenu context menus on files, folders, apps, startup items,
+ *   browser extensions, and running processes (`contextMenu.pick`).
+ * - Spacebar Quick Look (`QLPreviewPanel`), including multi-item group
+ *   navigation on Similar Images and Duplicates.
+ * - Finder drag-in (`craft:fileDrop`) to scan dropped folders, queue files
+ *   for Secure Erase, or inspect dropped `.app` bundles, plus native drag-out
+ *   (`dragOut`) to drag files straight into Finder or other Mac apps.
+ * - Standard macOS shortcuts: ⌘[ / ⌘] for Back/Forward and ⌘F to focus the
+ *   active screen's filter/search field.
+ * - Clickable Notification Center banners (`craft:notification:click`) that
+ *   bring the right screen forward.
+ */
+import { contextMenu, dragOut, isDragOutAvailable, nativeWindow } from '@stacksjs/desktop/browser'
+import type { ContextMenuItem } from '@stacksjs/desktop/browser'
+import { openSettings } from '../lib/app-windows'
+import { resolveNotificationRoute } from '../lib/cleanup-notifications'
+import { closeQuickLook, hapticSelection, isQuickLookAvailable, onFileDrop, onNotificationClick, previewWithQuickLook } from '../lib/native-bridge'
+
+let lastHoveredPathEl: HTMLElement | null = null
+
+function navigateTo(href: string): void {
+  if (!href) return
+  if (href === 'settings:software-update') {
+    void openSettings('software-update')
+    return
+  }
+  if (location.pathname.replace(/\/$/, '') === href) return
+  const router = (window as { stxRouter?: { navigate?: (url: string) => unknown } }).stxRouter
+  if (typeof router?.navigate === 'function') {
+    void router.navigate(href)
+    return
+  }
+  const link = document.querySelector<HTMLAnchorElement>(`[data-rail-item][href="${href}"], a[data-stx-link][href="${href}"]`)
+  if (link) link.click()
+  else location.href = href
+}
+
+function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
+}
+
+function isInteractiveControl(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return Boolean(target.closest('button, a, input, textarea, select, summary, [role="button"], [contenteditable="true"]'))
+}
+
+function collectQuickLookTargets(el: HTMLElement): { paths: string[], index: number } {
+  const path = el.getAttribute('data-native-path') || ''
+  if (!path) return { paths: [], index: 0 }
+  const group = el.closest('[data-native-quicklook-group]')
+  if (!group) return { paths: [path], index: 0 }
+  const nodes = Array.from(group.querySelectorAll<HTMLElement>('[data-native-path][data-native-quicklook]'))
+  const paths = nodes.map(node => node.getAttribute('data-native-path') || '').filter(Boolean)
+  const index = Math.max(0, paths.indexOf(path))
+  return paths.length ? { paths, index } : { paths: [path], index: 0 }
+}
+
+async function openPathContextMenu(el: HTMLElement, x: number, y: number): Promise<boolean> {
+  if (!contextMenu.available()) return false
+  const targetPath = el.getAttribute('data-native-path') || ''
+  if (!targetPath) return false
+
+  const allowQuickLook = el.hasAttribute('data-native-quicklook') && isQuickLookAvailable()
+  const allowOpen = el.getAttribute('data-native-open') !== '0'
+  const bundleId = el.getAttribute('data-native-bundle-id') || ''
+  const protectBtn = el.querySelector<HTMLButtonElement>('[data-native-protect-trigger]')
+  const isProtected = el.getAttribute('data-native-protected') === 'true'
+
+  const items: ContextMenuItem[] = []
+  if (allowQuickLook)
+    items.push({ id: 'ql', title: 'Quick Look', icon: 'eye' })
+  items.push({ id: 'reveal', title: 'Reveal in Finder', icon: 'folder' })
+  if (allowOpen)
+    items.push({ id: 'open', title: targetPath.endsWith('.app') ? 'Open Application' : 'Open', icon: 'arrow.up.forward.app' })
+  items.push({ separator: true })
+  items.push({ id: 'copy-path', title: 'Copy Path', icon: 'doc.on.doc' })
+  if (bundleId)
+    items.push({ id: 'copy-bundle', title: 'Copy Bundle ID', icon: 'tag' })
+  if (protectBtn) {
+    items.push({ separator: true })
+    items.push({
+      id: 'toggle-protect',
+      title: isProtected ? 'Remove Protection' : 'Protect from Cleaning',
+      icon: isProtected ? 'lock.open' : 'lock',
+    })
+  }
+
+  const picked = await contextMenu.pick({ targetId: targetPath, x, y, items })
+  if (!picked) return true
+
+  if (picked === 'ql') {
+    const { paths, index } = collectQuickLookTargets(el)
+    previewWithQuickLook(paths, index, false)
+  }
+  else if (picked === 'reveal') {
+    void window.revealPath(targetPath)
+  }
+  else if (picked === 'open') {
+    void window.openNativePath(targetPath)
+  }
+  else if (picked === 'copy-path') {
+    const ok = await window.nativeCopy(targetPath)
+    if (ok) void window.nativeNotify('Path copied to clipboard', { type: 'info', subtitle: 'Clipboard', sound: 'silent' })
+  }
+  else if (picked === 'copy-bundle' && bundleId) {
+    const ok = await window.nativeCopy(bundleId)
+    if (ok) void window.nativeNotify(`Copied ${bundleId}`, { type: 'info', subtitle: 'Clipboard', sound: 'silent' })
+  }
+  else if (picked === 'toggle-protect') {
+    protectBtn?.click()
+  }
+  return true
+}
+
+async function openProcessContextMenu(el: HTMLElement, x: number, y: number): Promise<boolean> {
+  if (!contextMenu.available()) return false
+  const pid = el.getAttribute('data-pid') || ''
+  const name = el.getAttribute('data-name') || 'Process'
+  const command = el.getAttribute('data-command') || ''
+  const isSystem = el.getAttribute('data-system') === 'true'
+  const killBtn = el.querySelector<HTMLButtonElement>('[data-native-kill-trigger]')
+
+  const items: ContextMenuItem[] = [
+    { id: 'copy-cmd', title: 'Copy Command', icon: 'doc.on.doc', disabled: !command },
+    { id: 'copy-pid', title: `Copy PID (${pid})`, icon: 'number', disabled: !pid },
+  ]
+  if (!isSystem && killBtn) {
+    items.push({ separator: true })
+    items.push({ id: 'kill', title: `Force Quit ${name}…`, icon: 'xmark.circle' })
+  }
+
+  const picked = await contextMenu.pick({ targetId: `pid:${pid}`, x, y, items })
+  if (!picked) return true
+
+  if (picked === 'copy-cmd' && command) {
+    await window.nativeCopy(command)
+  }
+  else if (picked === 'copy-pid' && pid) {
+    await window.nativeCopy(pid)
+  }
+  else if (picked === 'kill') {
+    killBtn?.click()
+  }
+  return true
+}
+
+function handleDroppedPaths(paths: string[]): void {
+  if (!paths.length) return
+  const first = paths[0]
+  const route = location.pathname.replace(/\/$/, '')
+
+  if (route === '/app/disk') {
+    hapticSelection()
+    void window.scanSessions?.start('tree', { path: first })
+    return
+  }
+  if (route === '/app/large-files') {
+    hapticSelection()
+    void window.scanSessions?.start('large-files', { path: first })
+    return
+  }
+  if (route === '/app/duplicates') {
+    hapticSelection()
+    void window.scanSessions?.start('duplicates', { path: first })
+    return
+  }
+  if (route === '/app/similar') {
+    hapticSelection()
+    void window.scanSessions?.start('similar', { path: first })
+    return
+  }
+  if (route === '/app/maintenance') {
+    const scope = document.querySelector<HTMLElement>('[data-maintenance-page]')
+    const host = window as unknown as { __droppedShredPaths?: string[] }
+    const exec = (scope as unknown as { __stx_execute?: (stmt: string) => void } | null)?.__stx_execute
+    if (typeof exec === 'function') {
+      host.__droppedShredPaths = paths
+      exec.call(scope, 'addShredTargets(window.__droppedShredPaths)')
+      hapticSelection()
+      void window.nativeNotify(
+        paths.length === 1 ? 'Added 1 item to Secure Erase.' : `Added ${paths.length} items to Secure Erase.`,
+        { type: 'info', subtitle: 'Secure Erase', sound: 'silent' },
+      )
+      return
+    }
+  }
+  if (route === '/app/applications' && first.endsWith('.app')) {
+    const scope = document.querySelector<HTMLElement>('[data-applications-page]')
+    const host = window as unknown as { __droppedAppPath?: string }
+    const exec = (scope as unknown as { __stx_execute?: (stmt: string) => void } | null)?.__stx_execute
+    if (typeof exec === 'function') {
+      host.__droppedAppPath = first
+      exec.call(scope, 'reviewPath(window.__droppedAppPath)')
+      hapticSelection()
+      return
+    }
+  }
+
+  // Dropped onto Overview or another screen: route folders to Disk Usage so
+  // dropping any folder on the window immediately maps its size.
+  if (first.endsWith('.app')) {
+    navigateTo('/app/applications')
+  }
+  else {
+    navigateTo('/app/disk')
+    setTimeout(() => {
+      void window.scanSessions?.start('tree', { path: first })
+    }, 150)
+  }
+}
+
+function wire(): void {
+  // Track hovered Quick Look row so Spacebar previews immediately like Finder.
+  document.addEventListener('pointerover', (event) => {
+    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-native-path][data-native-quicklook]') : null
+    if (target) lastHoveredPathEl = target
+  }, { passive: true })
+
+  // Native right-click NSMenu on rows/cards across the app.
+  document.addEventListener('contextmenu', (event) => {
+    const target = event.target
+    if (!(target instanceof Element)) return
+    if (isEditable(target)) return
+
+    // Disk Usage sunburst segments manage their own context menu in disk-panel.js.
+    if (target.closest('.segment')) return
+
+    const processRow = target.closest<HTMLElement>('[data-native-process]')
+    if (processRow && contextMenu.available()) {
+      event.preventDefault()
+      void openProcessContextMenu(processRow, event.clientX, event.clientY)
+      return
+    }
+
+    const pathEl = target.closest<HTMLElement>('[data-native-path]')
+    if (pathEl && contextMenu.available()) {
+      event.preventDefault()
+      void openPathContextMenu(pathEl, event.clientX, event.clientY)
+    }
+  })
+
+  // Native Finder drag-out for file rows/cards marked draggable.
+  document.addEventListener('dragstart', (event) => {
+    if (!isDragOutAvailable()) return
+    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-native-path][data-native-draggable]') : null
+    if (!target) return
+    const filePath = target.getAttribute('data-native-path')
+    if (!filePath) return
+    event.preventDefault()
+    void dragOut(filePath, { event }).catch(() => {})
+  })
+
+  // Keyboard shortcuts: Space (Quick Look), ⌘[ / ⌘] (Back/Forward), ⌘F (Search).
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.isComposing) return
+
+    if (event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey) {
+      if (event.key === '[') {
+        event.preventDefault()
+        hapticSelection()
+        history.back()
+        return
+      }
+      if (event.key === ']') {
+        event.preventDefault()
+        hapticSelection()
+        history.forward()
+        return
+      }
+      if (event.key === 'f' || event.key === 'F') {
+        const search = document.querySelector<HTMLInputElement>(
+          'main input[type="search"], main input[placeholder*="Filter" i], main input[placeholder*="Search" i]',
+        )
+        if (search) {
+          event.preventDefault()
+          search.focus()
+          search.select()
+          return
+        }
+      }
+    }
+
+    if (event.key === 'Escape' && document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'search') {
+      if (document.activeElement.value) {
+        document.activeElement.value = ''
+        document.activeElement.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      else {
+        document.activeElement.blur()
+      }
+      return
+    }
+
+    if (event.key === ' ' && !event.metaKey && !event.ctrlKey && !event.altKey && isQuickLookAvailable()) {
+      if (isInteractiveControl(event.target)) return
+      const active = document.activeElement instanceof HTMLElement
+        ? document.activeElement.closest<HTMLElement>('[data-native-path][data-native-quicklook]')
+        : null
+      const candidate = active || (lastHoveredPathEl?.isConnected ? lastHoveredPathEl : null)
+      if (!candidate) return
+      const { paths, index } = collectQuickLookTargets(candidate)
+      if (paths.length === 0) return
+      event.preventDefault()
+      previewWithQuickLook(paths, index, true)
+      hapticSelection()
+    }
+  })
+
+  // Subtle tactile haptic feedback on native-style tabs, segmented controls, and switches.
+  document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null
+    if (!target) return
+    if (target.closest('.tab, .side-row, .hub-module, [role="switch"]'))
+      hapticSelection()
+  }, { passive: true })
+
+  // Native Finder drop onto the window.
+  onFileDrop(handleDroppedPaths)
+
+  // Clicking a Notification Center banner brings the relevant screen forward.
+  onNotificationClick((notificationId) => {
+    const route = resolveNotificationRoute(notificationId)
+    void nativeWindow.show()
+    void nativeWindow.focus()
+    if (route) navigateTo(route)
+  })
+
+  // Close floating Quick Look panel when navigating to another screen.
+  window.addEventListener('stx:navigate', () => {
+    lastHoveredPathEl = null
+    closeQuickLook()
+  })
+}
+
+if (document.readyState === 'loading')
+  document.addEventListener('DOMContentLoaded', wire, { once: true })
+else
+  wire()
