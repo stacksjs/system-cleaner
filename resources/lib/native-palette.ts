@@ -8,6 +8,7 @@ import { SECTIONS, SETTINGS_PATH, SIDEBAR_SHORTCUTS } from './sections'
 export type PaletteActionId =
   | 'rescan'
   | 'empty-trash'
+  | 'clear-clipboard'
   | 'export-pdf'
   | 'print'
   | 'toggle-float'
@@ -88,6 +89,15 @@ const actionItems: PaletteItem[] = [
     shortcut: '⌘⇧⌫',
     action: 'empty-trash',
     keywords: ['trash', 'bin', 'empty', 'delete', 'clean'],
+  },
+  {
+    id: 'action:clear-clipboard',
+    label: 'Clear Clipboard',
+    category: 'Privacy',
+    description: 'Wipe passwords, text, and images from the macOS pasteboard.',
+    icon: 'i-f7-scissors',
+    action: 'clear-clipboard',
+    keywords: ['clipboard', 'pasteboard', 'privacy', 'clear', 'wipe', 'password'],
   },
   {
     id: 'action:export-pdf',

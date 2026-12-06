@@ -8,7 +8,7 @@
  * wrapped in `@stacksjs/desktop/browser`, so their tiny typed accessors live
  * here in one place and degrade silently to no-ops outside a Craft window.
  */
-import { app, audio, nativeWindow } from '@stacksjs/desktop/browser'
+import { app, audio, clipboard, nativeWindow } from '@stacksjs/desktop/browser'
 import { readPref } from './preferences'
 
 export interface QuickLookFile {
@@ -46,6 +46,9 @@ interface CraftExtendedHost {
     }
     gestures?: {
       onSwipe?: (callback: (swipe: TrackpadSwipeEvent) => void) => (() => void) | void
+    }
+    clipboard?: {
+      clear?: () => Promise<unknown>
     }
   }
 }
@@ -86,6 +89,24 @@ export function hapticNotification(type: 'success' | 'warning' | 'error' = 'succ
 export function playNativeSound(name: string): void {
   if (!readPref('soundEffects') || !nativeWindow.available) return
   void audio.playSystemSound(name).catch(() => {})
+}
+
+export async function clearNativeClipboard(): Promise<boolean> {
+  const clearFn = craftHost()?.clipboard?.clear
+  if (typeof clearFn === 'function') {
+    try {
+      await clearFn()
+      return true
+    }
+    catch {}
+  }
+  try {
+    await clipboard.writeText('')
+    return true
+  }
+  catch {
+    return false
+  }
 }
 
 export function syncDockBadge(count: number): void {

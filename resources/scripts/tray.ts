@@ -4,7 +4,7 @@ import { openDashboard, openSettings } from '../lib/app-windows'
 import { watchAppearance } from '../lib/appearance'
 import { postCleanupNotice, resolveNotificationRoute, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { shouldAlertLowDisk } from '../lib/interruptions'
-import { formatPowerNotice, getMacPowerState, onNotificationClick } from '../lib/native-bridge'
+import { clearNativeClipboard, formatPowerNotice, getMacPowerState, onNotificationClick } from '../lib/native-bridge'
 import { formatMenuBarStat, PREFS_KEY, readMenuBarStat, readPref } from '../lib/preferences'
 import type { MenuBarReading } from '../lib/preferences'
 
@@ -173,8 +173,10 @@ async function install(): Promise<void> {
     item('Quick Clean…', 'open-cleanup'),
     item('Disk Usage…', 'open-disk'),
     item('Large Files…', 'open-large-files'),
+    item('System Monitor…', 'open-monitor'),
     item('Updates…', 'open-updates'),
     { type: 'separator', separator: true },
+    item('Clear Clipboard', 'clear-clipboard'),
     item('Refresh Stats', 'refresh-stats'),
     item('Settings…', 'settings'),
     { type: 'separator', separator: true },
@@ -185,7 +187,13 @@ async function install(): Promise<void> {
     if (action === 'open-cleanup') void openApp('/app/cleanup')
     if (action === 'open-disk') void openApp('/app/disk')
     if (action === 'open-large-files') void openApp('/app/large-files')
+    if (action === 'open-monitor') void openApp('/app/monitor')
     if (action === 'open-updates') void openApp('/app/updates')
+    if (action === 'clear-clipboard') {
+      void clearNativeClipboard().then((ok) => {
+        if (ok) void sendNativeNotice('SystemCleaner', 'Clipboard cleared.', 'Privacy', { sound: 'silent' })
+      })
+    }
     if (action === 'settings') void settings()
     if (action === 'refresh-stats') window.dispatchEvent(new Event('systemcleaner:tray-refresh'))
     if (action === 'quit') void app.quit()

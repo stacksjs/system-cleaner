@@ -26,6 +26,7 @@
   <button class='btn btn-sm' @click='selectSafe()'>Select Safe</button>
   <button class='btn btn-sm' data-native-select-all @click='selectAll()'>Select All</button>
   <button class='btn btn-sm' @click='clearSelection()' :disabled='selected.length === 0'>Clear Selection</button>
+  <button class='btn btn-icon btn-sm' @click='clearClipboard()'><span class='i-f7-scissors' aria-hidden='true'></span>Clear Clipboard</button>
   <button class='btn btn-icon btn-sm' data-rescan @click='refresh()'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Rescan</button>
   <div class='pv-spacer'></div>
   <button class='btn btn-danger btn-icon' data-native-delete-action @click='clean()' :aria-busy='cleaning' :disabled='cleaning || selected.length === 0'>

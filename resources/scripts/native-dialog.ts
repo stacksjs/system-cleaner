@@ -23,7 +23,7 @@ import { biometric, clipboard, fs, nativeWindow, printing, shell, showMessageBox
 
 import { postCleanupNotice, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { needsConfirmation, shouldNotifyAway } from '../lib/interruptions'
-import { bounceDock, formatPowerNotice, getMacPowerState, hapticImpact, hapticNotification, hapticSelection, previewWithQuickLook } from '../lib/native-bridge'
+import { bounceDock, clearNativeClipboard as wipeClipboard, formatPowerNotice, getMacPowerState, hapticImpact, hapticNotification, hapticSelection, previewWithQuickLook } from '../lib/native-bridge'
 import { readPref } from '../lib/preferences'
 
 const APP_NAME = 'SystemCleaner'
@@ -504,6 +504,16 @@ async function getMacPowerNotice(): Promise<string> {
   }
 }
 
+/** Wipe macOS NSPasteboard contents cleanly and announce via native notification. */
+async function clearNativeClipboard(): Promise<boolean> {
+  const ok = await wipeClipboard()
+  if (ok) {
+    hapticNotification('success')
+    void nativeNotify('Clipboard cleared.', { type: 'info', subtitle: 'Privacy', sound: 'silent' })
+  }
+  return ok
+}
+
 declare global {
   interface Window {
     revealPath: typeof revealPath
@@ -513,6 +523,7 @@ declare global {
     saveNativeFile: typeof saveNativeFile
     saveNativePDF: typeof saveNativePDF
     getMacPowerNotice: typeof getMacPowerNotice
+    clearNativeClipboard: typeof clearNativeClipboard
     nativeConfirm: typeof nativeConfirm
     nativeAlert: typeof nativeAlert
     nativeCopy: typeof nativeCopy
@@ -531,6 +542,7 @@ window.nativeHaptic = nativeHaptic
 window.saveNativeFile = saveNativeFile
 window.saveNativePDF = saveNativePDF
 window.getMacPowerNotice = getMacPowerNotice
+window.clearNativeClipboard = clearNativeClipboard
 window.nativeConfirm = nativeConfirm
 window.nativeAlert = nativeAlert
 window.nativeCopy = nativeCopy

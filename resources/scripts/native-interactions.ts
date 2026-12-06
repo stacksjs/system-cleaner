@@ -382,6 +382,10 @@ function wire(): void {
       }
       return
     }
+    if (item.action === 'clear-clipboard') {
+      void window.clearNativeClipboard()
+      return
+    }
     if (item.action === 'export-pdf') {
       void window.saveNativePDF({ title: 'Export Screen as PDF', defaultPath: `systemcleaner-${location.pathname.replace(/^\/app\/?/, '') || 'overview'}.pdf` })
       return

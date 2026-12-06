@@ -100,6 +100,10 @@
     this.selected = this.selected.length === ids.length ? [] : ids;
   },
   clearSelection() { this.selected = []; },
+  async clearClipboard() {
+    if (typeof window.clearNativeClipboard === 'function')
+      await window.clearNativeClipboard();
+  },
 
   selectedBytes() {
     var picked = {};
