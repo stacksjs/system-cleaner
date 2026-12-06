@@ -22,12 +22,6 @@
 <script src='/updates-xdata.js'></script>
 <div x-data='updatesXData()'>
 
-<div class='toast-area'>
-  <template x-for='t in toasts' :key='t.id'>
-    <div class='toast'><span :class="t.type === 'success' ? 'i-f7-checkmark-circle-fill' : t.type === 'error' ? 'i-f7-xmark-circle-fill' : 'i-f7-exclamationmark-triangle-fill'" aria-hidden='true' style='margin-right: 6px;'></span><span x-text='t.msg'></span></div>
-  </template>
-</div>
-
 <div class='main-header'>
   <div style='display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3);'>
     <div>

@@ -37,8 +37,6 @@
   filter: 'all',
   expanded: {},
   busy: '',
-  toasts: [],
-  toastId: 0,
 
   init() { this.refresh(); },
 
@@ -148,21 +146,9 @@
   },
 
   toast(msg, type) {
-    var id = ++this.toastId;
-    this.toasts = [...this.toasts, { id: id, msg: msg, type: type || 'info' }];
-    var self = this;
-    setTimeout(function() { self.toasts = self.toasts.filter(function(t) { return t.id !== id; }); }, 6000);
+    if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'App Permissions' });
   },
 }">
-
-<div class='toast-area'>
-  <template x-for='note in toasts' :key='note.id'>
-    <div class='toast'>
-      <span class='toast-glyph' :class="note.type === 'success' ? 'i-f7-checkmark-alt-circle-fill' : note.type === 'error' ? 'i-f7-xmark-circle-fill' : 'i-f7-exclamationmark-triangle-fill'" aria-hidden='true'></span>
-      <span x-text='note.msg'></span>
-    </div>
-  </template>
-</div>
 
 <div class='main-header'>
   <div class='main-title'>App Permissions</div>

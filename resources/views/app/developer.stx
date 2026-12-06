@@ -37,8 +37,6 @@
   cleaning: {},
   cleaningBatch: false,
   loading: true,
-  toasts: [],
-  toastId: 0,
 
   init() {
     scanArtifacts(false);
@@ -64,19 +62,11 @@
   clearCleaning(p) { var next = Object.assign({}, this.cleaning); delete next[p]; this.cleaning = next; },
 
   toast(msg, type) {
-    const id = ++this.toastId;
-    this.toasts = [...this.toasts, { id, msg, type: type || 'info' }];
-    setTimeout(() => { this.toasts = this.toasts.filter(t => t.id !== id); }, 4000);
+    if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Developer Junk' });
   },
 
   fmtBytes(b) { if (b >= 1e12) return (b/1e12).toFixed(1)+' TB'; if (b >= 1e9) return (b/1e9).toFixed(1)+' GB'; if (b >= 1e6) return (b/1e6).toFixed(1)+' MB'; if (b >= 1e3) return (b/1e3).toFixed(1)+' KB'; return b+' B'; }
 }">
-
-<div class='toast-area'>
-  <template x-for='note in toasts' :key='note.id'>
-    <div class='toast'><span class='toast-glyph' :class="note.type === 'success' ? 'i-f7-checkmark-alt-circle-fill' : note.type === 'error' ? 'i-f7-xmark-circle-fill' : 'i-f7-exclamationmark-triangle-fill'" aria-hidden='true'></span><span x-text='note.msg'></span></div>
-  </template>
-</div>
 
 <div class='main-header'>
   <div class='main-title'>Developer Junk</div>
@@ -132,7 +122,7 @@
         </thead>
         <tbody>
           <template x-for='a in artifacts' :key='a.path'>
-            <tr :class="cleaning[a.path] ? 'is-cleaning-row' : ''" :data-path='a.path' :data-label='a.label' :data-risk='a.risk'>
+            <tr :class="cleaning[a.path] ? 'is-cleaning-row' : ''" :data-path='a.path' :data-native-path='a.path' data-native-open='0' :data-label='a.label' :data-risk='a.risk'>
               <td><input type='checkbox' class='check' :checked='isOn(a.path)' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'" @change='toggle(a.path)' /></td>
               <td>
                 <span x-text='a.name'></span>

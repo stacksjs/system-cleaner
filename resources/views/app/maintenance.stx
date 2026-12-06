@@ -27,7 +27,7 @@
     than pushed into, per the `x-data` rule in AGENTS.md: STX tracks the
     assignment, not the mutation.
 -->
-<div x-data="{
+<div data-maintenance-page x-data="{
   tasks: [],
   loading: true,
   running: {},
@@ -46,8 +46,6 @@
   snapSelected: [],
   shredTargets: [],
   shredding: false,
-  toasts: [],
-  toastId: 0,
 
   init() {
     var self = this;
@@ -258,9 +256,13 @@
   async pickShredTargets() {
     var picked = await window.nativeChooseItems('Choose files or folders to erase');
     if (!picked || picked.length === 0) return;
+    this.addShredTargets(picked);
+  },
+
+  addShredTargets(paths) {
+    if (!paths || !paths.length) return;
     var existing = this.shredTargets;
-    var merged = existing.concat(picked.filter(function(p) { return existing.indexOf(p) === -1; }));
-    this.shredTargets = merged;
+    this.shredTargets = existing.concat(paths.filter(function(p) { return existing.indexOf(p) === -1; }));
   },
 
   dropShredTarget(p) { this.shredTargets = this.shredTargets.filter(function(x) { return x !== p; }); },
@@ -308,21 +310,9 @@
   },
 
   toast(msg, type) {
-    var id = ++this.toastId;
-    this.toasts = [...this.toasts, { id: id, msg: msg, type: type || 'info' }];
-    var self = this;
-    setTimeout(function() { self.toasts = self.toasts.filter(function(t) { return t.id !== id; }); }, 5000);
+    if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Maintenance' });
   },
 }">
-
-<div class='toast-area'>
-  <template x-for='note in toasts' :key='note.id'>
-    <div class='toast'>
-      <span class='toast-glyph' :class="note.type === 'success' ? 'i-f7-checkmark-alt-circle-fill' : note.type === 'error' ? 'i-f7-xmark-circle-fill' : 'i-f7-exclamationmark-triangle-fill'" aria-hidden='true'></span>
-      <span x-text='note.msg'></span>
-    </div>
-  </template>
-</div>
 
 <div class='main-header'>
   <div class='main-title'>Maintenance</div>

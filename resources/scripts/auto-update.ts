@@ -17,8 +17,9 @@
  * background" true; the shared timestamp below keeps the two from both
  * checking.
  */
-import { notifications } from '@stacksjs/desktop/browser'
+import { nativeWindow } from '@stacksjs/desktop/browser'
 
+import { sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { readPref } from '../lib/preferences'
 import { shouldAnnounce, shouldCheck } from '../lib/update-schedule'
 
@@ -79,13 +80,15 @@ async function announce(status: SelfUpdateStatus | null): Promise<void> {
   const version = status?.latestVersion
   if (!version || !shouldAnnounce({ enabled: readPref('notifyOnUpdate'), stage: status?.stage, version, notifiedVersion: read(NOTIFIED_KEY) })) return
   write(NOTIFIED_KEY, version)
-  try {
-    await notifications.show({
-      title: `SystemCleaner ${version} is available`,
-      body: 'Open Settings, then Software Update, to download it. Nothing installs until you choose to.',
-    })
+  const title = `SystemCleaner ${version} is available`
+  const body = 'Click to open Software Update in Settings. Nothing installs until you choose to.'
+  if (nativeWindow.available && location.pathname !== '/app/tray' && typeof BroadcastChannel === 'function') {
+    const tray = new BroadcastChannel(TRAY_CHANNEL)
+    tray.postMessage({ action: 'system-notice', title, body, subtitle: 'Software Update', route: 'settings:software-update' })
+    tray.close()
+    return
   }
-  catch { /* Notifications refused: the dot on Settings still says so. */ }
+  await sendNativeNotice(title, body, 'Software Update', { route: 'settings:software-update' })
 }
 
 let running = false

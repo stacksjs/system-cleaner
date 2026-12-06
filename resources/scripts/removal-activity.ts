@@ -1,4 +1,5 @@
 import { clipboard } from '@stacksjs/desktop/browser'
+import { bounceDock, hapticNotification } from '../lib/native-bridge'
 
 type RemovalState = 'running' | 'complete' | 'partial' | 'failed'
 /**
@@ -99,6 +100,12 @@ function syncElapsedTimer(): void {
   }
 }
 
+function removeEntry(id: number) {
+  entries = entries.filter(entry => entry.id !== id)
+  syncElapsedTimer()
+  activityChanged.dispatchEvent(new Event('change'))
+}
+
 function publish(entry: RemovalEntry) {
   entries = [entry, ...entries.filter(previous => previous.id !== entry.id
     && (entry.state !== 'complete' || previous.state !== 'complete'))]
@@ -194,7 +201,20 @@ async function trackRemoval<T extends RemovalResult>(
     })
     const { madeChanges, ...summary } = summarize(result, entry)
     entry = { ...entry, ...summary, current: '', elapsedText: formatElapsed(startedAt) }
-    publish(entry)
+    // Clean completions deliver their result as a native macOS Notification
+    // Center banner rather than leaving a static in-app toast bar docked at
+    // the bottom of the window. Partial/failed runs stay in the panel so the
+    // user can inspect failed paths, copy details, or send a bug report.
+    if (summary.state === 'complete' && summary.issues.length === 0) {
+      removeEntry(entry.id)
+      hapticNotification('success')
+    }
+    else {
+      publish(entry)
+      hapticNotification(summary.state === 'partial' ? 'warning' : 'error')
+      if (summary.state === 'failed' && typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus())
+        bounceDock('critical')
+    }
     if (madeChanges || summary.state === 'failed') {
       const title = summary.state === 'complete'
         ? entry.finished
@@ -229,6 +249,9 @@ async function trackRemoval<T extends RemovalResult>(
       failedCount: 0,
     }
     publish(entry)
+    hapticNotification('error')
+    if (typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus())
+      bounceDock('critical')
     void window.notifyCleanup('Removal couldn’t finish', message ? `${entry.target} · ${message}` : entry.target, entry.target)
     if (entry.issues.length > 0)
       void sendBugHQReportForEntry(entry.id, 'auto')

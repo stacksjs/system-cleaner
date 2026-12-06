@@ -37,8 +37,6 @@ window.updatesXData = function (lazy = false) {
     updatingAll: false,
     updated: {},
     loadSeq: 0,
-    toasts: [],
-    toastId: 0,
     appFilter: 'all',
 
     init() {
@@ -263,12 +261,9 @@ window.updatesXData = function (lazy = false) {
     },
 
     toast(msg, type) {
-      var id = ++this.toastId
-      this.toasts = this.toasts.concat([{ id: id, msg: msg, type: type || 'info' }])
-      var self = this
-      setTimeout(function () {
-        self.toasts = self.toasts.filter(function (t) { return t.id !== id })
-      }, 5000)
+      var notify = typeof window !== 'undefined' ? window.nativeNotify : null
+      if (typeof notify === 'function')
+        void notify(msg, { type: type || 'info', subtitle: 'Updates', route: '/app/updates' })
     },
 
     setUpdating(key, value) {

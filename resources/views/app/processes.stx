@@ -59,17 +59,13 @@
   selected: [],
   killedPids: [],
   killing: {},
-  toasts: [],
-  toastId: 0,
 
   toggle(id) { this.selected = this.selected.indexOf(id) === -1 ? this.selected.concat([id]) : this.selected.filter(function(x) { return x !== id; }); },
   isOn(id) { return this.selected.includes(id); },
   isKilled(pid) { return this.killedPids.includes(pid); },
 
   toast(msg, type) {
-    const id = ++this.toastId;
-    this.toasts = [...this.toasts, { id, msg, type: type || 'info' }];
-    setTimeout(() => { this.toasts = this.toasts.filter(t => t.id !== id); }, 4000);
+    if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Processes' });
   },
 
   async confirmKill(p) {
@@ -107,13 +103,6 @@
       });
   }
 }">
-
-<!-- Reactive toast container -->
-<div class='toast-area'>
-  <template x-for='note in toasts' :key='note.id'>
-    <div class='toast'><span class='toast-glyph' :class="note.type === 'success' ? 'i-f7-checkmark-alt-circle-fill' : note.type === 'error' ? 'i-f7-xmark-circle-fill' : 'i-f7-exclamationmark-triangle-fill'" aria-hidden='true'></span><span x-text='note.msg'></span></div>
-  </template>
-</div>
 
 <div class='main-header'>
   <div class='main-title'>Processes</div>

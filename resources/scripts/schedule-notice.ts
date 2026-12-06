@@ -16,8 +16,9 @@
  * result) from being announced at all: that screen records the run as seen
  * the moment it returns.
  */
-import { notifications } from '@stacksjs/desktop/browser'
+import { nativeWindow } from '@stacksjs/desktop/browser'
 
+import { sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { scheduledRunAction } from '../lib/interruptions'
 import { readPref } from '../lib/preferences'
 
@@ -69,13 +70,16 @@ async function tick(): Promise<void> {
     rememberScheduledRun(schedule.lastRunAt)
     if (action !== 'announce') return
 
-    try {
-      await notifications.show({
-        title: 'Scheduled clean finished',
-        body: schedule.lastStatus ? `${schedule.lastStatus}.` : `Freed ${schedule.lastFreedFormatted || 'nothing'}.`,
-      })
+    const title = 'Scheduled clean finished'
+    const body = schedule.lastStatus ? `${schedule.lastStatus}.` : `Freed ${schedule.lastFreedFormatted || 'nothing'}.`
+    if (nativeWindow.available && location.pathname !== '/app/tray' && typeof BroadcastChannel === 'function') {
+      const tray = new BroadcastChannel(TRAY_CHANNEL)
+      tray.postMessage({ action: 'system-notice', title, body, subtitle: 'Scheduled Clean', route: '/app/schedule' })
+      tray.close()
     }
-    catch { /* Notifications refused: the Schedule screen still shows the run. */ }
+    else {
+      await sendNativeNotice(title, body, 'Scheduled Clean', { route: '/app/schedule' })
+    }
   }
   finally {
     running = false

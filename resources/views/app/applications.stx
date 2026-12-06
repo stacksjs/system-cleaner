@@ -44,7 +44,7 @@
   - Sizes arrive in a second request. `du` across 120 bundles takes seconds,
     and the list is useful long before the numbers are.
 -->
-<div x-data="{
+<div data-applications-page x-data="{
   apps: [],
   filter: '',
   loading: true,
@@ -62,8 +62,6 @@
   orphansScanned: false,
   orphanSelected: [],
   orphanBusy: false,
-  toasts: [],
-  toastId: 0,
 
   disk: null,
 
@@ -288,6 +286,12 @@
     return this.apps.reduce((sum, app) => sum + (this.appSize(app) || 0), 0);
   },
 
+  reviewPath(appPath) {
+    if (!appPath) return;
+    var match = this.apps.find(function(a) { return a.path === appPath; });
+    this.review(match || { path: appPath, name: appPath.split('/').pop().replace(/\.app$/, '') });
+  },
+
   review(app) {
     if (this.scanning) return;
     const self = this;
@@ -421,21 +425,9 @@
   },
 
   toast(msg, type) {
-    const id = ++this.toastId;
-    this.toasts = [...this.toasts, { id: id, msg: msg, type: type || 'info' }];
-    const self = this;
-    setTimeout(function() { self.toasts = self.toasts.filter(function(t) { return t.id !== id; }); }, 5000);
+    if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Installed Apps' });
   },
 }">
-
-<div class='toast-area'>
-  <template x-for='note in toasts' :key='note.id'>
-    <div class='toast'>
-      <span class='toast-glyph' :class="note.type === 'success' ? 'i-f7-checkmark-alt-circle-fill' : note.type === 'error' ? 'i-f7-xmark-circle-fill' : 'i-f7-exclamationmark-triangle-fill'" aria-hidden='true'></span>
-      <span x-text='note.msg'></span>
-    </div>
-  </template>
-</div>
 
 <div class='main-header'>
   <div class='main-title'>Installed Apps</div>

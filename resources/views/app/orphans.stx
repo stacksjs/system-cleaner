@@ -40,8 +40,6 @@
   selected: [],
   cleaning: {},
   loading: true,
-  toasts: [],
-  toastId: 0,
 
   init() {
     scanOrphans();
@@ -79,19 +77,11 @@
   },
 
   toast(msg, type) {
-    const id = ++this.toastId;
-    this.toasts = [...this.toasts, { id, msg, type: type || 'info' }];
-    setTimeout(() => { this.toasts = this.toasts.filter(t => t.id !== id); }, 4000);
+    if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Leftover Data' });
   },
 
   fmtBytes(b) { if (b >= 1e12) return (b/1e12).toFixed(1)+' TB'; if (b >= 1e9) return (b/1e9).toFixed(1)+' GB'; if (b >= 1e6) return (b/1e6).toFixed(1)+' MB'; if (b >= 1e3) return (b/1e3).toFixed(1)+' KB'; return b+' B'; }
 }">
-
-<div class='toast-area'>
-  <template x-for='note in toasts' :key='note.id'>
-    <div class='toast'><span class='toast-glyph' :class="note.type === 'success' ? 'i-f7-checkmark-alt-circle-fill' : note.type === 'error' ? 'i-f7-xmark-circle-fill' : 'i-f7-exclamationmark-triangle-fill'" aria-hidden='true'></span><span x-text='note.msg'></span></div>
-  </template>
-</div>
 
 <div class='main-header'>
   <div class='main-title'>Leftover Data</div>
@@ -146,7 +136,7 @@
         </thead>
         <tbody>
           <template x-for='i in items' :key='i.path'>
-            <tr :data-path='i.path'>
+            <tr :data-path='i.path' :data-native-path='i.path' :data-native-bundle-id='i.bundleId' data-native-open='0'>
               <td><input type='checkbox' class='check' :disabled='i.protected' :checked='isOn(i.path)' @change='toggle(i.path)' /></td>
               <td>
                 <span x-text='i.bundleId'></span>
