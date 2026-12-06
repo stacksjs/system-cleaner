@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.4...v1.2.5)
+
+## 🐛 Bug Fixes
+
+- **ci**: stage macOS CLI zip as a separate flat artifact for release merge ([d177f18](https://github.com/stacksjs/system-cleaner/commit/d177f18)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.3...v1.2.4)
 
 ## 🐛 Bug Fixes
