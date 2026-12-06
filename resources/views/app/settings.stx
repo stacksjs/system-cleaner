@@ -28,6 +28,18 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
+    <div class='set-card-row'>
+      <span class='set-card-row-text'>
+        <span class='set-card-label'>Menu bar readout</span>
+        <span class='set-card-hint'>Show a live stat beside the SystemCleaner menu bar icon.</span>
+      </span>
+      <select class='set-select' data-select='menuBarStat' aria-label='Menu bar readout'>
+        <option value='disk'>Free disk space</option>
+        <option value='cpu'>CPU usage</option>
+        <option value='memory'>Memory usage</option>
+        <option value='none'>Icon only</option>
+      </select>
+    </div>
     <div class='set-card-row' data-sandbox-limit='selfUpdate'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Check for updates automatically</span>

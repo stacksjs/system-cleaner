@@ -50,3 +50,38 @@ export function readPref(key: string): boolean {
   const value = readPrefs()[key]
   return typeof value === 'boolean' ? value : (PREF_DEFAULTS[key] ?? false)
 }
+
+export type MenuBarStat = 'none' | 'disk' | 'cpu' | 'memory'
+export const MENU_BAR_STATS: readonly MenuBarStat[] = ['none', 'disk', 'cpu', 'memory']
+
+export function readMenuBarStat(): MenuBarStat {
+  const value = readPrefs().menuBarStat
+  return typeof value === 'string' && MENU_BAR_STATS.includes(value as MenuBarStat)
+    ? value as MenuBarStat
+    : 'disk'
+}
+
+export interface MenuBarReading {
+  cpu?: { percent?: number }
+  memory?: { usedPercent?: number }
+  disk?: { freeBytes?: number } | null
+}
+
+/** Compact label placed beside the macOS status item icon (<= 20 chars). */
+export function formatMenuBarStat(mode: MenuBarStat, reading: MenuBarReading | null | undefined): string {
+  if (mode === 'none' || !reading) return ''
+  if (mode === 'disk') {
+    const free = reading.disk?.freeBytes
+    if (typeof free !== 'number' || !Number.isFinite(free)) return ''
+    return free >= 1e12 ? ` ${(free / 1e12).toFixed(1)} TB` : ` ${Math.round(free / 1e9)} GB`
+  }
+  if (mode === 'cpu') {
+    const pct = reading.cpu?.percent
+    return typeof pct === 'number' && Number.isFinite(pct) ? ` ${Math.round(pct)}%` : ''
+  }
+  if (mode === 'memory') {
+    const pct = reading.memory?.usedPercent
+    return typeof pct === 'number' && Number.isFinite(pct) ? ` RAM ${Math.round(pct)}%` : ''
+  }
+  return ''
+}

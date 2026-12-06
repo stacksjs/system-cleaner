@@ -23,7 +23,7 @@ import type { ColorMode } from '../lib/appearance'
 import { SETTINGS_CHANNEL } from '../lib/app-windows'
 import { sendNativeNotice } from '../lib/cleanup-notifications'
 import { hapticSelection, syncDockBadge } from '../lib/native-bridge'
-import { PREF_DEFAULTS, PREFS_KEY, readPref } from '../lib/preferences'
+import { PREF_DEFAULTS, PREFS_KEY, readMenuBarStat, readPref } from '../lib/preferences'
 
 /** Which pane was open when Settings was last closed. */
 const LAST_PANE_KEY = 'systemcleaner-settings-pane'
@@ -55,7 +55,7 @@ function writeJson(key: string, value: Record<string, unknown>): void {
   }
 }
 
-function writePref(key: string, value: boolean): void {
+function writePref(key: string, value: boolean | string): void {
   const prefs = readJson(PREFS_KEY)
   prefs[key] = value
   writeJson(PREFS_KEY, prefs)
@@ -561,6 +561,8 @@ function paintAll(): void {
   for (const key of Object.keys(PREF_DEFAULTS))
     syncSwitch(key, readPref(key))
   syncSwitch('analytics', false)
+  const menuBarSelect = document.querySelector<HTMLSelectElement>('[data-select="menuBarStat"]')
+  if (menuBarSelect) menuBarSelect.value = readMenuBarStat()
 }
 
 async function syncBiometricRow(): Promise<void> {
@@ -753,8 +755,14 @@ function wire(): void {
 
   document.addEventListener('change', (event) => {
     const target = event.target
-    if (target instanceof HTMLSelectElement && target.getAttribute('data-select') === 'scheduleFrequency')
+    if (!(target instanceof HTMLSelectElement)) return
+    const key = target.getAttribute('data-select')
+    if (key === 'scheduleFrequency')
       saveSchedule({ spec: { frequency: target.value } })
+    else if (key === 'menuBarStat') {
+      hapticSelection()
+      writePref('menuBarStat', target.value)
+    }
   })
 
   const search = document.querySelector<HTMLInputElement>('[data-search-input]')

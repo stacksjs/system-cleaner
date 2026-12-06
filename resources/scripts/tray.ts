@@ -4,6 +4,8 @@ import { openDashboard, openSettings } from '../lib/app-windows'
 import { watchAppearance } from '../lib/appearance'
 import { postCleanupNotice, resolveNotificationRoute, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { onNotificationClick } from '../lib/native-bridge'
+import { formatMenuBarStat, PREFS_KEY, readMenuBarStat } from '../lib/preferences'
+import type { MenuBarReading } from '../lib/preferences'
 
 // The published SystemTray wrapper does not expose setTitle, and sends object
 // payloads where this Craft API takes strings/arrays. Use its documented tray API.
@@ -41,12 +43,24 @@ async function settings(pane?: 'software-update'): Promise<void> {
   catch (error) { report(error) }
 }
 
+let lastReading: MenuBarReading | null = null
+
+function syncTrayTitle(): void {
+  if (!host?.tray) return
+  void host.tray.setTitle(formatMenuBarStat(readMenuBarStat(), lastReading)).catch(() => {})
+}
+
 Object.assign(window, {
   trayOpenApp: () => openApp('/app'),
+  trayOpenRoute: (href: string) => openApp(href || '/app'),
   trayOpenSettings: () => settings(),
   trayHide: hide,
   trayQuit: () => app.quit(),
   trayUpdateTooltip: (summary: string) => host?.tray?.setTooltip(`SystemCleaner: ${summary}`),
+  trayUpdateReading: (reading: MenuBarReading) => {
+    lastReading = reading
+    syncTrayTitle()
+  },
 })
 
 async function install(): Promise<void> {
@@ -63,6 +77,10 @@ async function install(): Promise<void> {
   await tray.setIcon(`data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`)
   await tray.setTitle('')
   await tray.setTooltip('SystemCleaner: live system stats')
+  window.addEventListener('storage', (event) => {
+    if (event.key === PREFS_KEY || event.key === null)
+      syncTrayTitle()
+  })
   const item = (title: string, action: string): TrayMenuItem => ({ title, label: title, action })
   const channel = new BroadcastChannel(TRAY_CHANNEL)
   channel.addEventListener('message', event => {

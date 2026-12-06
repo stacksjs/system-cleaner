@@ -40,6 +40,12 @@
     .tray-icon-button:disabled { opacity: .5; cursor: default; }
     .tray-metrics { display: flex; flex-direction: column; gap: 8px; }
     .tray-metric { padding: 10px; border: .5px solid var(--line); border-radius: 10px; background: var(--surface); }
+    .tray-metric-clickable { cursor: pointer; transition: border-color .14s ease, background .14s ease; }
+    .tray-metric-clickable:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, var(--surface)); }
+    .tray-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .tray-quick-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 8px; border: .5px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 11px; font-weight: 500; transition: border-color .14s ease, color .14s ease; }
+    .tray-quick-btn:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent); }
+    .tray-quick-btn span { width: 12px; height: 12px; color: var(--accent); flex: none; }
     .tray-metric-heading { display: flex; align-items: center; gap: 7px; color: var(--secondary); font-size: 11px; font-weight: 500; }
     .tray-metric-heading span { display: inline-block; width: 13px; height: 13px; color: var(--accent); }
     .tray-value { display: flex; align-items: baseline; gap: 6px; margin: 3px 0 7px; line-height: 1.2; font-variant-numeric: tabular-nums; }
