@@ -1,5 +1,77 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.0...v1.2.1)
+
+## ✨ Features
+
+- **ux**: sync Dock badge from background tray and enable double-click Quick Look on file rows ([9302dcb](https://github.com/stacksjs/system-cleaner/commit/9302dcb)) _(by Chris)_
+- **export**: add native NSSavePanel CSV export on Large Files and Installed Apps ([b0f2ebc](https://github.com/stacksjs/system-cleaner/commit/b0f2ebc)) _(by Chris)_
+- **context-menu**: add native right-click NSMenu on Updates, Secure Erase queue, and Privacy kept domains ([b5637ec](https://github.com/stacksjs/system-cleaner/commit/b5637ec)) _(by Chris)_
+- **settings**: add live macOS Notification Center permission status and System Settings shortcut ([4e515fc](https://github.com/stacksjs/system-cleaner/commit/4e515fc)) _(by Chris)_
+- **macos**: add Export as PDF menu item, native Relaunch, sidebar vibrancy sync, and System/Network Settings actions ([bc77287](https://github.com/stacksjs/system-cleaner/commit/bc77287)) _(by Chris)_
+- **privacy**: add native Clear Clipboard (NSPasteboard) action on Privacy, Palette, and Tray ([70fe6bf](https://github.com/stacksjs/system-cleaner/commit/70fe6bf)) _(by Chris)_
+- **gestures**: add native macOS trackpad swipe Back/Forward and Finder keyboard shortcuts ([76d7610](https://github.com/stacksjs/system-cleaner/commit/76d7610)) _(by Chris)_
+- **palette**: add native Spotlight-style Command Palette (Cmd+K) and Shortcuts sheet (Cmd+/) ([88f4240](https://github.com/stacksjs/system-cleaner/commit/88f4240)) _(by Chris)_
+- **export**: add native PDF export on Activity and Focus-aware low-disk alerts ([924002f](https://github.com/stacksjs/system-cleaner/commit/924002f)) _(by Chris)_
+- **monitor**: add thermal/Low Power badge, Copy System Specs, and Disk Quick Look button ([90de3da](https://github.com/stacksjs/system-cleaner/commit/90de3da)) _(by Chris)_
+- **shortcuts**: add Cmd+A select all, Cmd+Shift+Delete Empty Trash, and Center Window ([d7cdd47](https://github.com/stacksjs/system-cleaner/commit/d7cdd47)) _(by Chris)_
+- **ux**: add native drag-over drop indicator overlay across screens ([7622b8f](https://github.com/stacksjs/system-cleaner/commit/7622b8f)) _(by Chris)_
+- **monitor**: add macOS thermal and Low Power indicators plus monitor context menus ([aa2aa17](https://github.com/stacksjs/system-cleaner/commit/aa2aa17)) _(by Chris)_
+- **notifications**: add native notifications for VPN state, ready updates, and low disk alerts ([8c64490](https://github.com/stacksjs/system-cleaner/commit/8c64490)) _(by Chris)_
+- **windows**: add Float on Top, native Print, Cmd+W close, and Touch Bar controls ([620bcb1](https://github.com/stacksjs/system-cleaner/commit/620bcb1)) _(by Chris)_
+- **shortcuts**: add global hotkey, Cmd+Delete removal, and Disk Quick Look ([6ac160e](https://github.com/stacksjs/system-cleaner/commit/6ac160e)) _(by Chris)_
+- **menubar**: add live menu bar stat readout and clickable tray quick actions ([3ea01d8](https://github.com/stacksjs/system-cleaner/commit/3ea01d8)) _(by Chris)_
+- **touch-id**: add optional Touch ID confirmation for irreversible deletions ([61434cc](https://github.com/stacksjs/system-cleaner/commit/61434cc)) _(by Chris)_
+- **macos**: sync system accent color, Dock badge, window titles, menu bar, tray, and Spotlight ([564831e](https://github.com/stacksjs/system-cleaner/commit/564831e)) _(by Chris)_
+- **native**: add macOS context menus, Quick Look, drag-and-drop, and keyboard shortcuts ([8620f6e](https://github.com/stacksjs/system-cleaner/commit/8620f6e)) _(by Chris)_
+- **notifications**: replace all in-app toasts and clean removal banners with native macOS notifications ([84c5977](https://github.com/stacksjs/system-cleaner/commit/84c5977)) _(by Chris)_
+- **notifications**: add unified native notification pipeline with sounds and click routing ([99cd8d6](https://github.com/stacksjs/system-cleaner/commit/99cd8d6)) _(by Chris)_
+- **bughq**: bake the SystemCleaner ingest key into desktop builds ([4611604](https://github.com/stacksjs/system-cleaner/commit/4611604)) _(by Chris)_
+- **cleanup**: clearer result card and visible bug-report feedback ([79b643b](https://github.com/stacksjs/system-cleaner/commit/79b643b)) _(by Chris)_
+- **marketing**: answer the questions people ask before installing ([6761f27](https://github.com/stacksjs/system-cleaner/commit/6761f27)) _(by Chris)_
+- **brand**: purple mark and a macOS app icon ([730da89](https://github.com/stacksjs/system-cleaner/commit/730da89)) _(by Chris)_
+- **blog**: serve the blog as stx pages on the marketing site ([5a1f39b](https://github.com/stacksjs/system-cleaner/commit/5a1f39b)) _(by Chris)_
+- **blog**: add 16:9 cover screenshot and fix canonical blog domain ([54569b2](https://github.com/stacksjs/system-cleaner/commit/54569b2)) _(by Chris)_
+- **domain**: serve systemcleaner.app and redirect system-cleaner.app to it ([6c663e7](https://github.com/stacksjs/system-cleaner/commit/6c663e7)) _(by Chris)_
+- **blog**: emit full-content RSS 2.0, JSON Feed 1.1, and feed auto-discovery ([34574f3](https://github.com/stacksjs/system-cleaner/commit/34574f3)) _(by Chris)_
+- **blog**: add BunPress blog and SystemCleaner 1.0 launch post ([d85cb72](https://github.com/stacksjs/system-cleaner/commit/d85cb72)) _(by Chris)_
+
+## 🐛 Bug Fixes
+
+- **uninstall**: show no install date for zip-extracted bundles ([49cee1f](https://github.com/stacksjs/system-cleaner/commit/49cee1f)) _(by Chris)_
+- **blog**: satisfy PostMeta type in build-blog fallback ([59121f6](https://github.com/stacksjs/system-cleaner/commit/59121f6)) _(by Chris)_
+
+## ⚡ Performance Improvements
+
+- **bundle**: prune unreferenced marketing CSS, JS, and duplicate assets from desktop web payload ([412e6a3](https://github.com/stacksjs/system-cleaner/commit/412e6a3)) _(by Chris)_
+- **desktop**: replace heavy ORM runtime imports with direct bun:sqlite store ([4eed45e](https://github.com/stacksjs/system-cleaner/commit/4eed45e)) _(by Chris)_
+
+## 📝 Documentation
+
+- **privacy**: disclose opt-in bug reports and the VPN, require macOS 15 ([3237ad0](https://github.com/stacksjs/system-cleaner/commit/3237ad0)) _(by Chris)_
+- **marketing**: retake the shots once every card has its numbers ([60ca607](https://github.com/stacksjs/system-cleaner/commit/60ca607)) _(by Chris)_
+- **marketing**: reshoot the showcase and App Store screenshots ([d5c6397](https://github.com/stacksjs/system-cleaner/commit/d5c6397)) _(by Chris)_
+
+## ✅ Tests
+
+- **native**: add Wave 3 unit tests for Command Palette, trackpad swipes, clipboard clear, CSV export, and notifications ([03b3449](https://github.com/stacksjs/system-cleaner/commit/03b3449)) _(by Chris)_
+- **native**: add Wave 2 unit tests for Touch ID, menu bar stats, low-disk alerts, thermal state, and shortcuts ([fc207d3](https://github.com/stacksjs/system-cleaner/commit/fc207d3)) _(by Chris)_
+- **native**: add unit tests for native notifications, Quick Look, and context menus ([5165e3f](https://github.com/stacksjs/system-cleaner/commit/5165e3f)) _(by Chris)_
+
+## 🔧 Chores
+
+- wip ([629a127](https://github.com/stacksjs/system-cleaner/commit/629a127)) _(by Chris)_
+- **deps**: bump @stacksjs/ts-cloud to 0.16.161 for registrar parking cleanup ([2043f43](https://github.com/stacksjs/system-cleaner/commit/2043f43)) _(by Chris)_
+- **env**: re-key production env with the shared Porkbun and Hetzner credentials ([e8b6d85](https://github.com/stacksjs/system-cleaner/commit/e8b6d85)) _(by Chris)_
+- **cloud**: exclude local desktop/app-store build artifacts from server release tarballs ([5ee6f77](https://github.com/stacksjs/system-cleaner/commit/5ee6f77)) _(by Chris)_
+- satisfy pickier in the blog views and icon script ([b5f5f32](https://github.com/stacksjs/system-cleaner/commit/b5f5f32)) _(by Chris)_
+- **blog**: keep canonical systemcleaner.app domain in blog config ([1a3ae3d](https://github.com/stacksjs/system-cleaner/commit/1a3ae3d)) _(by Chris)_
+- **deps**: upgrade Stacks to 0.75.777 and stx to 0.2.1004 ([090469d](https://github.com/stacksjs/system-cleaner/commit/090469d)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.1.0...v1.2.0)
 
 ## ✨ Features
