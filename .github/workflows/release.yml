@@ -34,10 +34,10 @@ jobs:
       - name: Install Dependencies
         run: bun install
 
-      # The only build artifact. Every workspace package is `private: true`,
-      # so there is nothing to publish to npm.
-      - name: Build binaries
-        run: bun run build:binaries
+      # Windows CLI is cross-compiled here; macOS arm64 CLI is built with slim
+      # zig-js-runtime (and ad-hoc signed for Apple Silicon) on the macos-15 job.
+      - name: Build Windows CLI binary
+        run: bun run build:binaries -- --only windows
 
       - name: Stage CLI release artifacts
         uses: actions/upload-artifact@v4

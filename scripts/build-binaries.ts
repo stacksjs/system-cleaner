@@ -26,8 +26,91 @@
 
 import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
+import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
+
+const ZIG_JS_BUILTIN_FILTER = /^(?:node:|bun:|fs$|fs\/promises$|path$|os$|process$|crypto$|child_process$|events$|url$|util$|stream\/consumers$|zlib$|tty$|readline$|stream$|buffer$)/
+
+const CLI_SHIMS: Record<string, string> = {
+  'node:buffer': 'module.exports = { Buffer: globalThis.Buffer, default: { Buffer: globalThis.Buffer } };',
+  'buffer': 'module.exports = { Buffer: globalThis.Buffer, default: { Buffer: globalThis.Buffer } };',
+  'node:tty': 'module.exports = { isatty: () => false, ReadStream: class {}, WriteStream: class {} };',
+  'tty': 'module.exports = { isatty: () => false, ReadStream: class {}, WriteStream: class {} };',
+  'node:readline': 'const rl = { createInterface: () => ({ question: (_q, cb) => cb && cb(""), close() {}, on() { return this; }, once() { return this; } }), emitKeypressEvents() {}, cursorTo() {}, clearLine() {}, moveCursor() {}, clearScreenDown() {} }; module.exports = { ...rl, default: rl };',
+  'readline': 'const rl = { createInterface: () => ({ question: (_q, cb) => cb && cb(""), close() {}, on() { return this; }, once() { return this; } }), emitKeypressEvents() {}, cursorTo() {}, clearLine() {}, moveCursor() {}, clearScreenDown() {} }; module.exports = { ...rl, default: rl };',
+  'node:stream': 'const { EventEmitter } = globalThis.__zigjs_require("node:events"); class Stream extends EventEmitter {} module.exports = { Stream, Readable: Stream, Writable: Stream, Duplex: Stream, Transform: Stream, PassThrough: Stream, default: Stream };',
+  'stream': 'const { EventEmitter } = globalThis.__zigjs_require("node:events"); class Stream extends EventEmitter {} module.exports = { Stream, Readable: Stream, Writable: Stream, Duplex: Stream, Transform: Stream, PassThrough: Stream, default: Stream };',
+}
+
+function resolveZigJsRuntime(): string | null {
+  if (process.platform !== 'darwin' || process.env.CLI_RUNTIME === 'bun')
+    return null
+  const candidates = [
+    process.env.ZIG_JS_RUNTIME,
+    Bun.which('zig-js-runtime'),
+    process.env.HOME ? path.join(process.env.HOME, 'Code/Libraries/zig-js/zig-out/bin/zig-js-runtime') : undefined,
+  ].filter((c): c is string => Boolean(c && c.trim()))
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate))
+      return candidate
+  }
+  return null
+}
+
+async function compileCliWithZigJs(runtimePath: string, outfile: string): Promise<void> {
+  const built = await Bun.build({
+    entrypoints: [ENTRY],
+    target: 'browser',
+    format: 'esm',
+    minify: true,
+    define: {
+      'import.meta.url': JSON.stringify(`file:///${outfile.replace(/^\/+/, '')}`),
+      'import.meta.dir': JSON.stringify(path.dirname(outfile)),
+    },
+    plugins: [{
+      name: 'zigjs-runtime-builtins',
+      setup(build) {
+        build.onResolve({ filter: ZIG_JS_BUILTIN_FILTER }, args => ({
+          path: args.path,
+          namespace: 'zigjs-builtin',
+        }))
+        build.onLoad({ filter: /.*/, namespace: 'zigjs-builtin' }, args => ({
+          contents: CLI_SHIMS[args.path] ?? `module.exports = globalThis.__zigjs_require(${JSON.stringify(args.path)});`,
+          loader: 'js',
+        }))
+      },
+    }],
+  })
+  if (!built.success)
+    throw new Error(`Bundling CLI for zig-js-runtime failed: ${built.logs.map(l => l.message).join('; ')}`)
+  const runtimePrelude = [
+    'if(typeof globalThis.performance==="undefined")globalThis.performance={now:()=>Date.now()};',
+    'if(!globalThis.process.stdin)globalThis.process.stdin={isTTY:false,on(){return this},once(){return this},off(){return this},removeListener(){return this},resume(){return this},pause(){return this},setRawMode(){return this}};',
+    'const _osM=globalThis.__zigjs_require("node:os");if(!_osM.networkInterfaces)_osM.networkInterfaces=()=>({});',
+    'const _oST=globalThis.setTimeout,_oCT=globalThis.clearTimeout,_oSI=globalThis.setInterval,_oCI=globalThis.clearInterval;',
+    'globalThis.clearTimeout=(t)=>_oCT(t&&typeof t==="object"?t._id:t);',
+    'globalThis.clearInterval=(t)=>_oCI(t&&typeof t==="object"?t._id:t);',
+    'globalThis.setTimeout=(f,d,...a)=>{const id=_oST(f,d,...a);return{_id:id,[Symbol.toPrimitive](){return id},unref(){_oCT(id);return this},ref(){return this}}};',
+    'globalThis.setInterval=(f,d,...a)=>{const id=_oSI(f,d,...a);return{_id:id,[Symbol.toPrimitive](){return id},unref(){_oCI(id);return this},ref(){return this}}};',
+    'const _oR=globalThis.Response;',
+    'globalThis.Response=class extends _oR{constructor(b,i){if(b&&typeof b==="object"&&typeof b.getReader==="function"&&!(b instanceof Uint8Array)){super("",i);this._zs=b}else{super(b,i)}}async text(){if(!this._zs)return super.text();const r=this._zs.getReader(),d=new TextDecoder(),p=[];while(true){const{done,value}=await r.read();if(done)break;if(value)p.push(typeof value==="string"?value:d.decode(value,{stream:true}))}p.push(d.decode());return p.join("")}async json(){return JSON.parse(await this.text())}async arrayBuffer(){if(!this._zs)return super.arrayBuffer();const r=this._zs.getReader(),c=[];while(true){const{done,value}=await r.read();if(done)break;if(value)c.push(value instanceof Uint8Array?value:new TextEncoder().encode(String(value)))}const n=c.reduce((a,b)=>a+b.byteLength,0),u=new Uint8Array(n);let o=0;for(const x of c){u.set(x,o);o+=x.byteLength}return u.buffer}};',
+    'globalThis.Response.json=_oR.json;globalThis.Response.redirect=_oR.redirect;',
+  ].join('\n')
+  const rawCode = (await built.outputs[0].text())
+    .replace(/^#![^\n]*\n/, '')
+    .replace(/\bimport\s+([$\w]+)\s+from\s*["'](?:node:)?process["'];?/g, 'const $1=globalThis.process;')
+  const wrapped = `(async () => {\n${runtimePrelude}\n${rawCode}\n})().catch(e => { console.error(e && e.stack ? e.stack : String(e)); process.exit(1); });\n`
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-cli-zigjs-'))
+  try {
+    const bundleFile = path.join(scratch, 'cli.bundle.js')
+    fs.writeFileSync(bundleFile, wrapped)
+    run(runtimePath, ['compile', bundleFile, '-o', outfile])
+  }
+  finally {
+    fs.rmSync(scratch, { recursive: true, force: true })
+  }
+}
 
 const RELEASE_TARGETS = [
   { target: 'bun-darwin-arm64', name: 'system-cleaner-darwin-arm64' },
@@ -109,7 +192,13 @@ for (const { target, name } of TARGETS) {
   const archive = `${path.join(OUT_DIR, name)}.zip`
 
   console.warn(`[binaries] building ${name}`)
-  run('bun', ['build', ENTRY, '--compile', `--target=${target}`, '--outfile', binary])
+  const zigJsRuntime = target === 'bun-darwin-arm64' ? resolveZigJsRuntime() : null
+  if (zigJsRuntime) {
+    await compileCliWithZigJs(zigJsRuntime, binary)
+  }
+  else {
+    run('bun', ['build', ENTRY, '--compile', `--target=${target}`, '--outfile', binary])
+  }
 
   // Flat archive, so extracting drops the binary in place rather than
   // recreating `packages/cli/bin/`.
