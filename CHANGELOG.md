@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.1...v1.2.2)
+
+## ⚡ Performance Improvements
+
+- **desktop**: use craft-webview runtime and deduplicate generated desktop CSS ([9dfe7f3](https://github.com/stacksjs/system-cleaner/commit/9dfe7f3)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.0...v1.2.1)
 
 ## ✨ Features
