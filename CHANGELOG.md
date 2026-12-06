@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.5...v1.2.6)
+
+## 🐛 Bug Fixes
+
+- **desktop**: upgrade to zig-js-runtime v0.2.1 (fixes launcher startup & in-runtime self-update streams) and add launcher smoke test ([64ebfa1](https://github.com/stacksjs/system-cleaner/commit/64ebfa1)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.4...v1.2.5)
 
 ## 🐛 Bug Fixes
