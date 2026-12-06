@@ -4,7 +4,7 @@ import { openDashboard, openSettings } from '../lib/app-windows'
 import { watchAppearance } from '../lib/appearance'
 import { postCleanupNotice, resolveNotificationRoute, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { shouldAlertLowDisk } from '../lib/interruptions'
-import { onNotificationClick } from '../lib/native-bridge'
+import { formatPowerNotice, getMacPowerState, onNotificationClick } from '../lib/native-bridge'
 import { formatMenuBarStat, PREFS_KEY, readMenuBarStat, readPref } from '../lib/preferences'
 import type { MenuBarReading } from '../lib/preferences'
 
@@ -103,6 +103,10 @@ Object.assign(window, {
     lastReading = reading
     syncTrayTitle()
     maybeAlertLowDisk(reading)
+    void getMacPowerState().then((power) => {
+      const label = formatPowerNotice(power)
+      window.dispatchEvent(new CustomEvent('systemcleaner:tray-power', { detail: label }))
+    })
   },
 })
 

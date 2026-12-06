@@ -61,7 +61,7 @@ const healthDasharray = String(2 * Math.PI * 40)
           <td colspan='5' class='empty-state'>No processes to show</td>
         </tr>
         <template x-for='proc in (stats && stats.processes ? stats.processes.slice(0, 8) : [])' :key='proc.id'>
-          <tr x-show='!statsLoading'>
+          <tr x-show='!statsLoading' data-native-process='1' :data-pid='proc.pid' :data-name='proc.name' :data-command='proc.name' data-system='true'>
             <td><span class='font-medium'>{{ proc.name }}</span></td>
             <td class='font-mono text-[11px] dim'>{{ proc.pid }}</td>
             <!--

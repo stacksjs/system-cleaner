@@ -13,6 +13,7 @@ const reading = state<TrayStatus | null>(null)
 const refreshing = state(false)
 const statusError = state('')
 const actionError = state('')
+const powerBadge = state('')
 const byteLabel = (bytes: number | undefined): string => {
   if (bytes === undefined) return '-'
   return bytes >= 1e12 ? (bytes / 1e12).toFixed(1) + ' TB' : (bytes / 1e9).toFixed(1) + ' GB'
@@ -54,6 +55,7 @@ useEventListener('focus', showTrayStats)
 useEventListener('blur', pauseTrayStats)
 useEventListener('systemcleaner:tray-refresh', refreshTrayStats)
 useEventListener('systemcleaner:tray-error', (event: CustomEvent) => actionError.set(String(event.detail)))
+useEventListener('systemcleaner:tray-power', (event: CustomEvent) => powerBadge.set(String(event.detail || '')))
 useEventListener('keydown', (event: KeyboardEvent) => { if (event.key === 'Escape') trayHide() })
 </script>
 <section class='tray-panel' aria-label='System overview'>
@@ -64,6 +66,7 @@ useEventListener('keydown', (event: KeyboardEvent) => { if (event.key === 'Escap
     <button class='tray-icon-button' @click='trayOpenSettings()' aria-label='Settings' title='Settings'><span class='i-f7-gear-alt' aria-hidden='true'></span></button>
   </header>
   <div class='tray-error' role='status' :if='statusError() || actionError()' x-text='statusError() || actionError()'></div>
+  <div class='tray-power' role='status' :if='powerBadge()'><span class='i-f7-bolt-fill' aria-hidden='true'></span><span x-text='powerBadge()'></span></div>
   <div class='tray-metrics'>
     <section class='tray-metric tray-metric-clickable' role='button' tabindex='0' @click="trayOpenRoute('/app/disk')" @keydown.enter.prevent="trayOpenRoute('/app/disk')" aria-label='Storage — open Disk Usage'>
       <div class='tray-metric-heading'><span class='i-f7-tray-2-fill' aria-hidden='true'></span>Storage</div>

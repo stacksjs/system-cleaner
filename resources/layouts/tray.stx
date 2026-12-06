@@ -64,6 +64,8 @@
     .tray-open { width: 100%; min-height: 34px; flex: none; border: 0; border-radius: 7px; color: white; background: var(--accent-fill); font-size: 12px; font-weight: 600; }
     .tray-open:hover { filter: brightness(1.08); }
     .tray-error { border-radius: 6px; padding: 7px 9px; color: var(--red); background: var(--surface); font-size: 11px; }
+    .tray-power { display: flex; align-items: center; gap: 6px; border: .5px solid color-mix(in srgb, var(--orange) 35%, transparent); border-radius: 7px; padding: 6px 9px; color: var(--orange); background: color-mix(in srgb, var(--orange) 10%, var(--surface)); font-size: 11px; font-weight: 500; }
+    .tray-power span:first-child { width: 12px; height: 12px; flex: none; }
     @media (prefers-reduced-motion: reduce) { .tray-meter::-webkit-progress-value { transition: none; } }
   </style>
 </head>

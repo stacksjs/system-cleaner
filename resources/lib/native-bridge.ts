@@ -39,6 +39,10 @@ interface CraftExtendedHost {
       setAlwaysOnTop?: (enabled: boolean) => Promise<unknown>
       isAlwaysOnTop?: () => Promise<boolean>
     }
+    power?: {
+      thermalState?: () => Promise<string>
+      isLowPowerMode?: () => Promise<boolean>
+    }
   }
 }
 
@@ -150,6 +154,33 @@ export async function getSystemAppearanceTraits(): Promise<{ accentColor: string
     reduceTransparency: Boolean(reduceTransparency),
     increaseContrast: Boolean(increaseContrast),
   }
+}
+
+export interface MacPowerState {
+  thermalState: 'nominal' | 'fair' | 'serious' | 'critical' | ''
+  lowPowerMode: boolean
+}
+
+export async function getMacPowerState(): Promise<MacPowerState> {
+  const power = craftHost()?.power
+  if (!power) return { thermalState: '', lowPowerMode: false }
+  const [rawThermal, rawLowPower] = await Promise.all([
+    typeof power.thermalState === 'function' ? power.thermalState().catch(() => '') : Promise.resolve(''),
+    typeof power.isLowPowerMode === 'function' ? power.isLowPowerMode().catch(() => false) : Promise.resolve(false),
+  ])
+  const normalized = typeof rawThermal === 'string' ? rawThermal.toLowerCase() : ''
+  const thermalState = (normalized === 'nominal' || normalized === 'fair' || normalized === 'serious' || normalized === 'critical')
+    ? normalized
+    : ''
+  return { thermalState, lowPowerMode: Boolean(rawLowPower) }
+}
+
+export function formatPowerNotice(state: MacPowerState): string {
+  const notes: string[] = []
+  if (state.lowPowerMode) notes.push('Low Power Mode')
+  if (state.thermalState === 'critical') notes.push('Thermal Pressure: Critical')
+  else if (state.thermalState === 'serious') notes.push('Thermal Pressure: High')
+  return notes.join(' · ')
 }
 
 export function setWindowAlwaysOnTop(enabled: boolean): void {

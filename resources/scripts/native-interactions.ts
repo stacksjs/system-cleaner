@@ -125,9 +125,13 @@ async function openProcessContextMenu(el: HTMLElement, x: number, y: number): Pr
   const killBtn = el.querySelector<HTMLButtonElement>('[data-native-kill-trigger]')
 
   const items: ContextMenuItem[] = [
-    { id: 'copy-cmd', title: 'Copy Command', icon: 'doc.on.doc', disabled: !command },
+    { id: 'copy-cmd', title: command === name ? 'Copy Process Name' : 'Copy Command', icon: 'doc.on.doc', disabled: !command },
     { id: 'copy-pid', title: `Copy PID (${pid})`, icon: 'number', disabled: !pid },
   ]
+  if (location.pathname.replace(/\/$/, '') === '/app/monitor') {
+    items.push({ separator: true })
+    items.push({ id: 'open-processes', title: 'Open in Processes', icon: 'chart.bar' })
+  }
   if (!isSystem && killBtn) {
     items.push({ separator: true })
     items.push({ id: 'kill', title: `Force Quit ${name}…`, icon: 'xmark.circle' })
@@ -141,6 +145,9 @@ async function openProcessContextMenu(el: HTMLElement, x: number, y: number): Pr
   }
   else if (picked === 'copy-pid' && pid) {
     await window.nativeCopy(pid)
+  }
+  else if (picked === 'open-processes') {
+    navigateTo('/app/processes')
   }
   else if (picked === 'kill') {
     killBtn?.click()
