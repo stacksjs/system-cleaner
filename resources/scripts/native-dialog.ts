@@ -23,7 +23,7 @@ import { biometric, clipboard, fs, nativeWindow, printing, shell, showMessageBox
 
 import { postCleanupNotice, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { needsConfirmation, shouldNotifyAway } from '../lib/interruptions'
-import { bounceDock, clearNativeClipboard as wipeClipboard, formatPowerNotice, getMacPowerState, hapticImpact, hapticNotification, hapticSelection, openMacNetworkSettings as openNetPrefs, openMacSystemSettings as openSysPrefs, previewWithQuickLook, relaunchApp } from '../lib/native-bridge'
+import { bounceDock, clearNativeClipboard as wipeClipboard, formatCsv, formatPowerNotice, getMacPowerState, hapticImpact, hapticNotification, hapticSelection, openMacNetworkSettings as openNetPrefs, openMacSystemSettings as openSysPrefs, previewWithQuickLook, relaunchApp } from '../lib/native-bridge'
 import { readPref } from '../lib/preferences'
 
 const APP_NAME = 'SystemCleaner'
@@ -514,6 +514,32 @@ async function clearNativeClipboard(): Promise<boolean> {
   return ok
 }
 
+export interface SaveCSVOptions {
+  title?: string
+  defaultPath?: string
+  subtitle?: string
+  headers: string[]
+  rows: unknown[][]
+}
+
+/** Format RFC-4180 CSV and save via macOS NSSavePanel with a native notification. */
+async function saveNativeCSV(options: SaveCSVOptions): Promise<{ saved: boolean, path?: string }> {
+  const res = await saveNativeFile({
+    title: options.title || 'Export CSV',
+    defaultPath: options.defaultPath || 'systemcleaner-export.csv',
+    buttonLabel: 'Export',
+    filters: [{ name: 'CSV Spreadsheet', extensions: ['csv'] }],
+    content: formatCsv(options.headers, options.rows),
+  })
+  if (res.saved) {
+    void nativeNotify(
+      `Exported ${options.rows.length} ${options.rows.length === 1 ? 'row' : 'rows'} to CSV.`,
+      { type: 'success', subtitle: options.subtitle || 'Export' },
+    )
+  }
+  return res
+}
+
 /** Relaunch the native desktop bundle cleanly (e.g. after toggling Full Disk Access). */
 function relaunchNativeApp(): boolean {
   hapticSelection()
@@ -544,6 +570,7 @@ declare global {
     nativeHaptic: typeof nativeHaptic
     saveNativeFile: typeof saveNativeFile
     saveNativePDF: typeof saveNativePDF
+    saveNativeCSV: typeof saveNativeCSV
     getMacPowerNotice: typeof getMacPowerNotice
     clearNativeClipboard: typeof clearNativeClipboard
     relaunchNativeApp: typeof relaunchNativeApp
@@ -566,6 +593,7 @@ window.quickLookPath = quickLookPath
 window.nativeHaptic = nativeHaptic
 window.saveNativeFile = saveNativeFile
 window.saveNativePDF = saveNativePDF
+window.saveNativeCSV = saveNativeCSV
 window.getMacPowerNotice = getMacPowerNotice
 window.clearNativeClipboard = clearNativeClipboard
 window.relaunchNativeApp = relaunchNativeApp

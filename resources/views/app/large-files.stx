@@ -229,6 +229,20 @@
     revealPath(p);
   },
 
+  async exportCsv() {
+    var list = this.visible();
+    if (!list.length || typeof window.saveNativeCSV !== 'function') return;
+    await window.saveNativeCSV({
+      title: 'Export Large Files',
+      defaultPath: 'systemcleaner-large-files.csv',
+      subtitle: 'Large Files',
+      headers: ['Name', 'Size', 'Bytes', 'Category', 'Modified', 'Path'],
+      rows: list.map(function(f) {
+        return [f.name || '', f.formattedSize || '', f.sizeBytes || 0, f.category || '', f.modifiedAt || '', f.path || ''];
+      }),
+    });
+  },
+
   shortPath(p) {
     if (!p || p.indexOf('/Users/') !== 0) return p;
     var rest = p.slice(7);

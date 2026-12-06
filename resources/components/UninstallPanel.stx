@@ -155,6 +155,7 @@
               @click='updateAll()' :disabled='updateBusy.length > 0'
               x-text="updateBusy.length > 0 ? 'Updating…' : 'Update All (' + updatable().length + ')'">Update All</button>
       <button class='btn btn-sm' type='button' @click='loadUpdates()' :disabled='updatesLoading'>Check App Updates</button>
+      <button class='btn btn-sm' type='button' x-show='visible().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
       <input class='un-search' type='search' placeholder='Filter by name' x-model='filter' aria-label='Filter applications' />
     </div>
   </div>

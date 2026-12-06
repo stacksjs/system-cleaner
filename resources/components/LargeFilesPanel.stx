@@ -146,8 +146,11 @@
       <span class='tbl-title'>Largest Items</span>
       <span class='tbl-count' x-text='tableCaption()'>scanning…</span>
     </div>
-    <button class='btn btn-sm' data-native-select-all x-show='visible().length > 0' @click='toggleAllVisible()'
-      x-text="allVisibleSelected() ? 'Deselect All' : 'Select All'">Select All</button>
+    <div style='display: flex; gap: var(--space-tight); align-items: center;'>
+      <button class='btn btn-sm' x-show='visible().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
+      <button class='btn btn-sm' data-native-select-all x-show='visible().length > 0' @click='toggleAllVisible()'
+        x-text="allVisibleSelected() ? 'Deselect All' : 'Select All'">Select All</button>
+    </div>
   </div>
 
   <table>

@@ -139,6 +139,22 @@
       return self.hasUpdate(app) && !!(row && row.caskToken);
     });
   },
+
+  async exportCsv() {
+    const list = this.visible();
+    if (!list.length || typeof window.saveNativeCSV !== 'function') return;
+    const self = this;
+    await window.saveNativeCSV({
+      title: 'Export Installed Applications',
+      defaultPath: 'systemcleaner-applications.csv',
+      subtitle: 'Installed Apps',
+      headers: ['Application', 'Version', 'Bundle ID', 'Size', 'Path'],
+      rows: list.map(function(app) {
+        var bytes = self.appSize(app);
+        return [app.name || '', app.version || '', app.bundleId || '', bytes == null ? '' : self.fmtBytes(bytes), app.path || ''];
+      }),
+    });
+  },
   outdatedCount() {
     const self = this;
     return this.apps.filter(function(app) { return self.hasUpdate(app); }).length;
