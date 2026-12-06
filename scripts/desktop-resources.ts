@@ -62,5 +62,48 @@ export async function stageDesktopWeb(source: string, destination: string): Prom
       }
     }
   }
+
+  // Merge duplicate per-page `_stx/css.*.css` bundles into one cached stylesheet.
+  const generatedCssFiles = [...included].filter(file => /^_stx\/css\.[^/]+\.css$/.test(file)).sort()
+  if (generatedCssFiles.length > 1) {
+    const seenRules = new Set<string>()
+    const mergedRules: string[] = []
+    for (const cssFile of generatedCssFiles) {
+      const cssPath = path.join(destination, cssFile)
+      const text = fs.readFileSync(cssPath, 'utf8')
+      for (const block of text.split(/\n{2,}/)) {
+        const trimmed = block.trim()
+        if (!trimmed || seenRules.has(trimmed))
+          continue
+        seenRules.add(trimmed)
+        mergedRules.push(trimmed)
+      }
+      fs.rmSync(cssPath, { force: true })
+      included.delete(cssFile)
+    }
+    const mergedFile = '_stx/generated.css'
+    fs.writeFileSync(path.join(destination, mergedFile), `${mergedRules.join('\n\n')}\n`)
+    included.add(mergedFile)
+    for (const htmlFile of included) {
+      if (!htmlFile.endsWith('.html'))
+        continue
+      const htmlPath = path.join(destination, htmlFile)
+      const html = fs.readFileSync(htmlPath, 'utf8')
+      let replaced = false
+      const updated = html.replace(/<link\b[^>]*\bhref=["']\/_stx\/css\.[^"']+\.css["'][^>]*>/g, (tag) => {
+        if (replaced)
+          return ''
+        replaced = true
+        return tag.replace(/\/_stx\/css\.[^"']+\.css/, `/${mergedFile}`)
+      })
+      if (updated !== html)
+        fs.writeFileSync(htmlPath, updated)
+    }
+  }
+
+  bytes = 0
+  for (const file of included)
+    bytes += fs.statSync(path.join(destination, file)).size
+
   return { files: included.size, bytes }
 }
