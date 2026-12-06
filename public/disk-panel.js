@@ -728,6 +728,13 @@
     window.revealPath(path);
   };
 
+  window.diskQuickLook = function(path) {
+    if (!path) return;
+    var ql = window.quickLookPath;
+    if (typeof ql === 'function' && ql(path)) return;
+    window.revealPath(path);
+  };
+
   function updateAfterRemoval(paths) {
     // A result already in flight can still contain what just disappeared.
     for (const target of paths) pendingRemovals.set(target, lastChange + 1);

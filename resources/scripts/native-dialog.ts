@@ -23,7 +23,7 @@ import { biometric, clipboard, fs, nativeWindow, shell, showMessageBox, showOpen
 
 import { postCleanupNotice, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { needsConfirmation, shouldNotifyAway } from '../lib/interruptions'
-import { bounceDock, hapticImpact, hapticNotification, hapticSelection, previewWithQuickLook } from '../lib/native-bridge'
+import { bounceDock, formatPowerNotice, getMacPowerState, hapticImpact, hapticNotification, hapticSelection, previewWithQuickLook } from '../lib/native-bridge'
 import { readPref } from '../lib/preferences'
 
 const APP_NAME = 'SystemCleaner'
@@ -463,6 +463,16 @@ function nativeHaptic(kind: 'selection' | 'impact' | 'success' | 'warning' | 'er
   else hapticNotification(kind)
 }
 
+/** Return a compact macOS thermal / Low Power notice, or empty string when nominal. */
+async function getMacPowerNotice(): Promise<string> {
+  try {
+    return formatPowerNotice(await getMacPowerState())
+  }
+  catch {
+    return ''
+  }
+}
+
 declare global {
   interface Window {
     revealPath: typeof revealPath
@@ -470,6 +480,7 @@ declare global {
     quickLookPath: typeof quickLookPath
     nativeHaptic: typeof nativeHaptic
     saveNativeFile: typeof saveNativeFile
+    getMacPowerNotice: typeof getMacPowerNotice
     nativeConfirm: typeof nativeConfirm
     nativeAlert: typeof nativeAlert
     nativeCopy: typeof nativeCopy
@@ -486,6 +497,7 @@ window.openNativePath = openNativePath
 window.quickLookPath = quickLookPath
 window.nativeHaptic = nativeHaptic
 window.saveNativeFile = saveNativeFile
+window.getMacPowerNotice = getMacPowerNotice
 window.nativeConfirm = nativeConfirm
 window.nativeAlert = nativeAlert
 window.nativeCopy = nativeCopy

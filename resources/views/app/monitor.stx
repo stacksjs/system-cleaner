@@ -8,14 +8,36 @@ const healthDasharray = String(2 * Math.PI * 40)
 
 <style>
 .cpu-cell { white-space: nowrap; }
+.monitor-header-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.monitor-header-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.monitor-power-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border-radius: 999px; border: .5px solid color-mix(in srgb, var(--orange) 36%, transparent);
+  background: color-mix(in srgb, var(--orange) 12%, transparent); color: var(--orange);
+  font-size: 11px; font-weight: 550;
+}
 </style>
 
 <script src='/dashboard-xdata.js'></script>
 <div x-data='dashboardXData()'>
 
 <div class='main-header'>
-  <div class='main-title'>System Monitor</div>
-  <div class='main-subtitle'>System overview for {{ stats ? stats.hostname : 'This Mac' }}</div>
+  <div class='monitor-header-row'>
+    <div>
+      <div class='main-title'>System Monitor</div>
+      <div class='main-subtitle'>System overview for {{ stats ? stats.hostname : 'This Mac' }}</div>
+    </div>
+    <div class='monitor-header-actions'>
+      <span class='monitor-power-pill' x-show='powerNotice' x-cloak>
+        <span class='i-lucide-thermometer' aria-hidden='true'></span>
+        <span x-text='powerNotice'></span>
+      </span>
+      <button type='button' class='btn btn-icon btn-sm' @click='copySystemSpecs()' :disabled='!stats'>
+        <span class='i-f7-doc-on-doc' aria-hidden='true'></span>
+        <span>Copy System Specs</span>
+      </button>
+    </div>
+  </div>
 </div>
 <div class='main-content'>
   <DashboardCards />

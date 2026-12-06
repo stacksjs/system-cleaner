@@ -3,6 +3,7 @@ window.dashboardXData = function () {
     stats: null,
     statsLoading: true,
     pendingUpdates: null,
+    powerNotice: '',
 
     init() {
       var self = this
@@ -18,6 +19,39 @@ window.dashboardXData = function () {
         .then(function (r) { return r.json() })
         .then(function (d) { self.pendingUpdates = d && d.success ? d.total : 0 })
         .catch(function () { self.pendingUpdates = 0 })
+
+      var powerReader = window.getMacPowerNotice
+      if (typeof powerReader === 'function') {
+        Promise.resolve(powerReader()).then(function (note) {
+          self.powerNotice = note || ''
+        }).catch(function () {})
+      }
+    },
+
+    async copySystemSpecs() {
+      if (!this.stats) return
+      var s = this.stats
+      var lines = [
+        'SystemCleaner — System Specs',
+        'Host: ' + (s.hostname || 'This Mac'),
+        'macOS: ' + (s.macosVersion || 'Unknown'),
+        'Chip: ' + (s.cpuModel || s.cpuLabel || 'Unknown') + (s.cpuCores ? ' (' + s.cpuCores + ' cores)' : ''),
+        'Memory: ' + (s.usedMemGB || '?') + ' / ' + (s.totalMemGB || '?') + ' GB (' + (s.memPercent != null ? s.memPercent : '?') + '%)',
+        'Disk: ' + (s.diskUsed || '?') + ' / ' + (s.diskTotal || '?') + ' (' + (s.diskAvail || '?') + ' free, ' + (s.diskPercent != null ? s.diskPercent : '?') + '% used)',
+        'Uptime: ' + (s.uptimeStr || 'Unknown'),
+        'Health Score: ' + this.healthScore() + '/100 (' + this.healthLabel() + ')',
+      ]
+      if (this.powerNotice) lines.push('Power / Thermal: ' + this.powerNotice)
+      var copyFn = window.nativeCopy
+      var notifyFn = window.nativeNotify
+      var ok = typeof copyFn === 'function' ? await copyFn(lines.join('\n')) : false
+      if (ok && typeof notifyFn === 'function') {
+        void notifyFn('System specs copied to clipboard.', {
+          type: 'info',
+          subtitle: 'System Monitor',
+          sound: 'silent',
+        })
+      }
     },
 
     // Methods, not 'get' accessors. The stx runtime does not preserve

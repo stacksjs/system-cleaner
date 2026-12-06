@@ -499,6 +499,7 @@
           <div class="info-path" x-show="hovered.fullPath">{{ hovered.fullPath }}</div>
           <div class="info-actions" x-show="hovered.fullPath && !hovered.aggregate">
             <button class="btn btn-accent btn-sm" x-show="hovered.isDir && hovered.childCount > 0" @click="diskOpen(hovered.idx)">Open folder</button>
+            <button class="btn btn-sm" @click="diskQuickLook(hovered.fullPath)">Quick Look</button>
             <button class="btn btn-sm" @click="diskRevealInFinder(hovered.fullPath)">Reveal in Finder</button>
           </div>
           <!-- The one destructive action, set apart from the two that only
