@@ -410,6 +410,18 @@ function wire(): void {
       void openSettings('software-update')
       return
     }
+    if (item.action === 'system-settings') {
+      window.openMacSystemSettings()
+      return
+    }
+    if (item.action === 'network-settings') {
+      window.openMacNetworkSettings()
+      return
+    }
+    if (item.action === 'relaunch') {
+      window.relaunchNativeApp()
+      return
+    }
     if (item.action === 'open-shortcuts') {
       openShortcuts()
     }

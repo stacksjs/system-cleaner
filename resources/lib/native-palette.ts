@@ -15,6 +15,9 @@ export type PaletteActionId =
   | 'center-window'
   | 'toggle-sidebar'
   | 'check-updates'
+  | 'system-settings'
+  | 'network-settings'
+  | 'relaunch'
   | 'open-shortcuts'
 
 export interface PaletteItem {
@@ -156,6 +159,33 @@ const actionItems: PaletteItem[] = [
     icon: 'i-f7-arrow-down-circle-fill',
     action: 'check-updates',
     keywords: ['update', 'upgrade', 'version', 'software update'],
+  },
+  {
+    id: 'action:system-settings',
+    label: 'Open macOS System Settings…',
+    category: 'macOS',
+    description: 'Jump directly into macOS System Settings.',
+    icon: 'i-f7-gear-alt-fill',
+    action: 'system-settings',
+    keywords: ['macos', 'system settings', 'preferences', 'apple'],
+  },
+  {
+    id: 'action:network-settings',
+    label: 'Open macOS Network Settings…',
+    category: 'macOS',
+    description: 'Inspect Wi-Fi, VPN, DNS, and network interfaces in macOS.',
+    icon: 'i-f7-wifi',
+    action: 'network-settings',
+    keywords: ['network', 'wifi', 'vpn', 'dns', 'macos'],
+  },
+  {
+    id: 'action:relaunch',
+    label: 'Relaunch SystemCleaner',
+    category: 'App',
+    description: 'Restart the app cleanly (useful after granting Full Disk Access).',
+    icon: 'i-f7-arrow-2-circlepath',
+    action: 'relaunch',
+    keywords: ['relaunch', 'restart', 'reboot', 'full disk access'],
   },
   {
     id: 'action:shortcuts',

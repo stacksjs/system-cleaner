@@ -1,5 +1,5 @@
 import { nativeWindow } from '@stacksjs/desktop/browser'
-import { syncDockBadge } from '../lib/native-bridge'
+import { syncDockBadge, syncNativeSidebarCollapsed } from '../lib/native-bridge'
 import { PREFS_KEY } from '../lib/preferences'
 import { sectionForPath } from '../lib/sections'
 
@@ -267,6 +267,7 @@ function syncTitle(): void {
 function syncSidebar(): void {
   const collapsed = document.documentElement.hasAttribute('data-sidebar-collapsed')
   document.querySelector('#app-sidebar')?.toggleAttribute('inert', collapsed)
+  syncNativeSidebarCollapsed(collapsed)
   const toggle = document.querySelector<HTMLButtonElement>('[data-toolbar-sidebar]')
   if (!toggle) return
   toggle.setAttribute('aria-expanded', String(!collapsed))

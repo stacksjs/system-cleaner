@@ -199,10 +199,16 @@
           <pre class='vpn-log' x-text="(reading?.logTail || []).join('\n')"></pre>
         </div>
       </details>
-      <button type='button' class='vpn-button vpn-button--quiet' data-rescan @click='refresh(true)' :disabled='refreshing'>
-        <span class='i-f7-arrow-clockwise' aria-hidden='true'></span>
-        <span x-text="refreshing ? 'Checking…' : 'Refresh status'">Refresh status</span>
-      </button>
+      <div class='flex flex-wrap gap-2'>
+        <button type='button' class='vpn-button vpn-button--quiet' data-rescan @click='refresh(true)' :disabled='refreshing'>
+          <span class='i-f7-arrow-clockwise' aria-hidden='true'></span>
+          <span x-text="refreshing ? 'Checking…' : 'Refresh status'">Refresh status</span>
+        </button>
+        <button type='button' class='vpn-button vpn-button--quiet' onclick='window.openMacNetworkSettings && window.openMacNetworkSettings()'>
+          <span class='i-f7-gear-alt-fill' aria-hidden='true'></span>
+          <span>Network Settings&hellip;</span>
+        </button>
+      </div>
     </aside>
   </div>
 </div>

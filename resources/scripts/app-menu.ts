@@ -17,10 +17,10 @@
  */
 import { menu, nativeWindow, printing, spotlight, standardMenus, touchbar, windowEvents } from '@stacksjs/desktop/browser'
 import { openDashboard, openSettings } from '../lib/app-windows'
-import { centerWindow, hapticSelection, setWindowAlwaysOnTop } from '../lib/native-bridge'
+import { centerWindow, hapticSelection, relaunchApp, setWindowAlwaysOnTop, syncNativeSidebarCollapsed } from '../lib/native-bridge'
 import { SECTIONS, SETTINGS_PATH, SIDEBAR_SHORTCUTS } from '../lib/sections'
 
-type DashboardCommand = { action: 'navigate', href: string } | { action: 'rescan' | 'sidebar' | 'back' | 'forward' | 'print' | 'float' | 'center' | 'palette' | 'shortcuts' }
+type DashboardCommand = { action: 'navigate', href: string } | { action: 'rescan' | 'sidebar' | 'back' | 'forward' | 'print' | 'export-pdf' | 'float' | 'center' | 'palette' | 'shortcuts' }
 const isTray = location.pathname === '/app/tray'
 const dashboardChannel = new BroadcastChannel('systemcleaner-dashboard')
 function inDashboard(command: DashboardCommand): boolean {
@@ -37,6 +37,7 @@ dashboardChannel.addEventListener('message', event => {
   if (command.action === 'back') history.back()
   if (command.action === 'forward') history.forward()
   if (command.action === 'print') void printScreen()
+  if (command.action === 'export-pdf') void exportScreenPdf()
   if (command.action === 'float') toggleFloatOnTop()
   if (command.action === 'center') centerActiveWindow()
   if (command.action === 'palette') openCommandPalette()
@@ -122,6 +123,7 @@ function toggleSidebar(): void {
     root.removeAttribute('data-sidebar-collapsed')
   else
     root.setAttribute('data-sidebar-collapsed', 'true')
+  syncNativeSidebarCollapsed(!collapsed)
   void menu.setItemLabel('view-sidebar', collapsed ? 'Hide Sidebar' : 'Show Sidebar').catch(() => {})
 }
 
@@ -163,6 +165,17 @@ async function printScreen(): Promise<void> {
   }
   catch {
     window.print()
+  }
+}
+
+async function exportScreenPdf(): Promise<void> {
+  if (inDashboard({ action: 'export-pdf' })) return
+  const slug = location.pathname.replace(/^\/app\/?/, '').replace(/\//g, '-') || 'overview'
+  const saver = window.saveNativePDF
+  if (typeof saver === 'function') {
+    const res = await saver({ title: 'Export Screen as PDF', defaultPath: `systemcleaner-${slug}.pdf`, buttonLabel: 'Export PDF' })
+    if (res?.saved)
+      void window.nativeNotify?.('PDF exported.', { type: 'success', subtitle: 'Export' })
   }
 }
 
@@ -220,12 +233,16 @@ function withSettingsItem(menus: ReturnType<typeof standardMenus.leading>): type
     label: 'Check for Updates…',
     onClick: () => { void openSettings('software-update') },
   }
+  const relaunch = {
+    label: 'Relaunch SystemCleaner',
+    onClick: () => { relaunchApp() },
+  }
 
   // After About and its separator when there is one, which is where every Mac
   // app puts it; first otherwise.
   const separator = appMenu.items.findIndex(item => (item as { separator?: boolean }).separator)
   const at = separator === -1 ? 0 : separator + 1
-  appMenu.items.splice(at, 0, settings, checkUpdates, { separator: true })
+  appMenu.items.splice(at, 0, settings, checkUpdates, relaunch, { separator: true })
   return menus
 }
 
@@ -258,6 +275,7 @@ function installMenu(hasTray: boolean): void {
           { separator: true },
           { label: 'Enter Full Screen', role: 'fullscreen' as const },
           { separator: true },
+          { label: 'Export as PDF…', shortcut: 'cmd+shift+p', onClick: () => { void exportScreenPdf() } },
           { label: 'Print…', shortcut: 'cmd+p', onClick: () => { void printScreen() } },
         ],
       },

@@ -41,6 +41,10 @@
         <span class='i-f7-gear-alt-fill' aria-hidden='true'></span>
         Open System Settings
       </button>
+      <button class='btn btn-icon' onclick='window.relaunchNativeApp && window.relaunchNativeApp()'>
+        <span class='i-f7-arrow-2-circlepath' aria-hidden='true'></span>
+        Relaunch SystemCleaner
+      </button>
       <button class='btn' @click='refresh()'>Scan Again</button>
     </div>
   </div>

@@ -34,11 +34,19 @@ interface CraftExtendedHost {
       accentColor?: () => Promise<string>
       reduceTransparency?: () => Promise<boolean>
       increaseContrast?: () => Promise<boolean>
+      openPreferences?: () => Promise<unknown>
+    }
+    network?: {
+      openPreferences?: () => Promise<unknown>
+    }
+    app?: {
+      relaunch?: () => Promise<unknown>
     }
     window?: {
       setAlwaysOnTop?: (enabled: boolean) => Promise<unknown>
       isAlwaysOnTop?: () => Promise<boolean>
       center?: () => Promise<unknown>
+      setWebSidebarCollapsed?: (collapsed: boolean) => Promise<unknown>
     }
     power?: {
       thermalState?: () => Promise<string>
@@ -226,6 +234,33 @@ export function centerWindow(): void {
   const fn = craftHost()?.window?.center
   if (typeof fn === 'function')
     void Promise.resolve(fn()).catch(() => {})
+}
+
+export function syncNativeSidebarCollapsed(collapsed: boolean): void {
+  const fn = craftHost()?.window?.setWebSidebarCollapsed
+  if (typeof fn === 'function')
+    void Promise.resolve(fn(collapsed)).catch(() => {})
+}
+
+export function relaunchApp(): boolean {
+  const fn = craftHost()?.app?.relaunch
+  if (typeof fn !== 'function') return false
+  void Promise.resolve(fn()).catch(() => {})
+  return true
+}
+
+export function openMacSystemSettings(): boolean {
+  const fn = craftHost()?.system?.openPreferences
+  if (typeof fn !== 'function') return false
+  void Promise.resolve(fn()).catch(() => {})
+  return true
+}
+
+export function openMacNetworkSettings(): boolean {
+  const fn = craftHost()?.network?.openPreferences
+  if (typeof fn !== 'function') return false
+  void Promise.resolve(fn()).catch(() => {})
+  return true
 }
 
 export interface DropTargetCopy {

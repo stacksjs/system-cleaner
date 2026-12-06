@@ -23,7 +23,7 @@ import { biometric, clipboard, fs, nativeWindow, printing, shell, showMessageBox
 
 import { postCleanupNotice, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { needsConfirmation, shouldNotifyAway } from '../lib/interruptions'
-import { bounceDock, clearNativeClipboard as wipeClipboard, formatPowerNotice, getMacPowerState, hapticImpact, hapticNotification, hapticSelection, previewWithQuickLook } from '../lib/native-bridge'
+import { bounceDock, clearNativeClipboard as wipeClipboard, formatPowerNotice, getMacPowerState, hapticImpact, hapticNotification, hapticSelection, openMacNetworkSettings as openNetPrefs, openMacSystemSettings as openSysPrefs, previewWithQuickLook, relaunchApp } from '../lib/native-bridge'
 import { readPref } from '../lib/preferences'
 
 const APP_NAME = 'SystemCleaner'
@@ -514,6 +514,28 @@ async function clearNativeClipboard(): Promise<boolean> {
   return ok
 }
 
+/** Relaunch the native desktop bundle cleanly (e.g. after toggling Full Disk Access). */
+function relaunchNativeApp(): boolean {
+  hapticSelection()
+  return relaunchApp()
+}
+
+/** Open macOS System Settings directly from the native bridge. */
+function openMacSystemSettings(): boolean {
+  hapticSelection()
+  if (openSysPrefs()) return true
+  void shell.openExternal('x-apple.systempreferences:').catch(() => {})
+  return false
+}
+
+/** Open macOS Network Settings directly from the native bridge. */
+function openMacNetworkSettings(): boolean {
+  hapticSelection()
+  if (openNetPrefs()) return true
+  void shell.openExternal('x-apple.systempreferences:com.apple.Network-Settings.extension').catch(() => {})
+  return false
+}
+
 declare global {
   interface Window {
     revealPath: typeof revealPath
@@ -524,6 +546,9 @@ declare global {
     saveNativePDF: typeof saveNativePDF
     getMacPowerNotice: typeof getMacPowerNotice
     clearNativeClipboard: typeof clearNativeClipboard
+    relaunchNativeApp: typeof relaunchNativeApp
+    openMacSystemSettings: typeof openMacSystemSettings
+    openMacNetworkSettings: typeof openMacNetworkSettings
     nativeConfirm: typeof nativeConfirm
     nativeAlert: typeof nativeAlert
     nativeCopy: typeof nativeCopy
@@ -543,6 +568,9 @@ window.saveNativeFile = saveNativeFile
 window.saveNativePDF = saveNativePDF
 window.getMacPowerNotice = getMacPowerNotice
 window.clearNativeClipboard = clearNativeClipboard
+window.relaunchNativeApp = relaunchNativeApp
+window.openMacSystemSettings = openMacSystemSettings
+window.openMacNetworkSettings = openMacNetworkSettings
 window.nativeConfirm = nativeConfirm
 window.nativeAlert = nativeAlert
 window.nativeCopy = nativeCopy
