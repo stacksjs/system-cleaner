@@ -93,6 +93,12 @@ function check(description: string, condition: string): void {
   })
 }
 const click = (selector: string): void => { steps.push({ action: 'click', selector }) }
+const waitFor = (selector: string): void => {
+  steps.push({
+    action: 'evaluate',
+    expression: `(${poll.toString()})(() => !!document.querySelector(${JSON.stringify(selector)}), ${JSON.stringify(`wait for ${selector}`)}, ${JSON.stringify(`Timed out waiting for ${selector}`)})`,
+  })
+}
 const wait = (ms: number = SETTLE): void => { steps.push({ action: 'wait', ms }) }
 
 const path = (href: string): string => `location.pathname.replace(/\\/$/, '') === ${JSON.stringify(href)}`
@@ -128,6 +134,7 @@ for (const section of places) {
       click(`[data-rail-item="${section.id}"]`)
       wait()
     }
+    waitFor(`.hub-feature[href="${tool.href}"]`)
     click(`.hub-feature[href="${tool.href}"]`)
     wait()
     check(`${tool.label}: opens from ${section.label}`, path(tool.href))
@@ -143,8 +150,10 @@ for (const section of places) {
   const first = section.tools[0]
   click(`[data-rail-item="${section.id}"]`)
   wait()
+  waitFor(`.hub-feature[href="${first.href}"]`)
   click(`.hub-feature[href="${first.href}"]`)
   wait()
+  waitFor('.toolbar-crumb')
   click('.toolbar-crumb')
   wait()
   check(`${section.label}: breadcrumb returns to the section`, path(section.href))
