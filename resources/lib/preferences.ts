@@ -30,6 +30,7 @@ export const PREF_DEFAULTS: Record<string, boolean> = {
   hapticFeedback: true,
   soundEffects: true,
   matchSystemAccent: true,
+  requireTouchId: false,
 }
 
 export function readPrefs(): Record<string, unknown> {

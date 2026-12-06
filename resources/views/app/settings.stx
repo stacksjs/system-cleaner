@@ -184,6 +184,16 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
+    <div class='set-card-row' data-biometric-row>
+      <span class='set-card-row-text'>
+        <span class='set-card-label' data-biometric-label>Require Touch ID for permanent deletes</span>
+        <span class='set-card-hint'>Ask for biometric or password authentication before permanently erasing files or emptying the Trash.</span>
+      </span>
+      <button class='set-switch' type='button' role='switch' aria-checked='false'
+              aria-label='Require Touch ID for permanent deletes' data-switch='requireTouchId'>
+        <span class='set-knob' aria-hidden='true'></span>
+      </button>
+    </div>
     <div class='set-card-row'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Keep activity history</span>

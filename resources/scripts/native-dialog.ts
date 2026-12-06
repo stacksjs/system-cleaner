@@ -19,7 +19,7 @@
  * These are attached to `window` because their callers are `@click` handlers in
  * stx views and the x-data scripts, none of which are modules.
  */
-import { clipboard, fs, nativeWindow, shell, showMessageBox, showOpenDialog, showSaveDialog } from '@stacksjs/desktop/browser'
+import { biometric, clipboard, fs, nativeWindow, shell, showMessageBox, showOpenDialog, showSaveDialog } from '@stacksjs/desktop/browser'
 
 import { postCleanupNotice, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { needsConfirmation, shouldNotifyAway } from '../lib/interruptions'
@@ -78,6 +78,25 @@ export interface ConfirmOptions {
   recoverable?: boolean
 }
 
+async function verifyBiometricIfRequired(options: ConfirmOptions): Promise<boolean> {
+  if (!options.destructive || options.recoverable === true || !readPref('requireTouchId'))
+    return true
+  try {
+    if (!(await biometric.isAvailable()))
+      return true
+    const result = await whileUserDecides(() => biometric.evaluate(options.title, { allowPasscodeFallback: true }))
+    if (!result?.success) {
+      hapticNotification('error')
+      return false
+    }
+    hapticNotification('success')
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
 /**
  * Ask a yes/no question. Resolves true when the user picks the action.
  */
@@ -110,9 +129,12 @@ async function nativeConfirm(options: ConfirmOptions): Promise<boolean> {
       }
 
       if (answer === true)
-        return true
-      if (answer && typeof answer === 'object' && 'ok' in (answer as object))
+        return await verifyBiometricIfRequired(options)
+      if (answer && typeof answer === 'object' && 'ok' in (answer as object)) {
         return (answer as { ok?: unknown }).ok === true
+          ? await verifyBiometricIfRequired(options)
+          : false
+      }
 
       unreadable = true
       break
@@ -132,7 +154,8 @@ async function nativeConfirm(options: ConfirmOptions): Promise<boolean> {
   }))
   const { response } = raw as { response?: number }
 
-  return typeof response === 'number' && buttons[response] === buttons[0]
+  const confirmed = typeof response === 'number' && buttons[response] === buttons[0]
+  return confirmed ? await verifyBiometricIfRequired(options) : false
 }
 
 /** Report something that already happened and cannot be undone from here. */

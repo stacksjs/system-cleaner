@@ -16,7 +16,7 @@
  * there is no bridge at all: the login item reads false, the window
  * appearance call is skipped, and Cmd+W does nothing.
  */
-import { nativeAutoLaunch, nativeWindow } from '@stacksjs/desktop/browser'
+import { biometric, nativeAutoLaunch, nativeWindow } from '@stacksjs/desktop/browser'
 
 import { COLOR_MODES, currentColorMode, setColorMode, syncSystemAppearanceTraits, watchAppearance } from '../lib/appearance'
 import type { ColorMode } from '../lib/appearance'
@@ -563,11 +563,29 @@ function paintAll(): void {
   syncSwitch('analytics', false)
 }
 
+async function syncBiometricRow(): Promise<void> {
+  const row = document.querySelector<HTMLElement>('[data-biometric-row]')
+  if (!row) return
+  try {
+    const available = await biometric.isAvailable()
+    row.hidden = !available
+    if (!available) return
+    const kind = await biometric.getBiometryType()
+    const name = kind === 'faceID' ? 'Face ID' : kind === 'opticID' ? 'Optic ID' : 'Touch ID'
+    const label = row.querySelector<HTMLElement>('[data-biometric-label]')
+    if (label) label.textContent = `Require ${name} for permanent deletes`
+  }
+  catch {
+    row.hidden = true
+  }
+}
+
 function loadPane(id: string): void {
   if (id === 'general') void syncOpenAtLogin()
   if (id === 'cleaning') {
     loadAppPreferences()
     loadCleaningCounts()
+    void syncBiometricRow()
   }
   if (id === 'privacy') loadAppPreferences()
   if (id === 'schedule') loadSchedule()
