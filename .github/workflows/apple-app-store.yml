@@ -75,18 +75,19 @@ jobs:
       - name: Install Dependencies
         run: bun install
 
-      - name: Install the Store Bun runtime
-        env:
-          RUNTIME_URL: ${{ vars.DESKTOP_STORE_BUN_URL }}
-          RUNTIME_SHA256: ${{ vars.DESKTOP_STORE_BUN_SHA256 }}
+      - name: Install zig-js-runtime (slim macOS 14.0+ arm64 runtime — zero private APIs)
         run: |
-          test -n "$RUNTIME_URL"
-          test -n "$RUNTIME_SHA256"
-          runtime="$RUNNER_TEMP/bun-store"
-          curl --fail --location --proto '=https' --output "$runtime" "$RUNTIME_URL"
-          printf '%s  %s\n' "$RUNTIME_SHA256" "$runtime" | shasum -a 256 --check
-          chmod +x "$runtime"
-          echo "DESKTOP_BUN_EXECUTABLE=$runtime" >> "$GITHUB_ENV"
+          runtime_dir="$RUNNER_TEMP/zig-js-runtime"
+          mkdir -p "$runtime_dir"
+          curl --fail --location --proto '=https' \
+            --output "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" \
+            "https://github.com/zig-utils/zig-js/releases/download/v0.2.0/zig-js-runtime-darwin-arm64.tar.gz"
+          printf '%s  %s\n' \
+            "00ef7ce1e10bee71592e2847ae1cd7400dc3be99a6111d731a3477156bb5ac88" \
+            "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" | shasum -a 256 --check
+          tar -xzf "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" -C "$runtime_dir"
+          chmod +x "$runtime_dir/zig-js-runtime"
+          echo "ZIG_JS_RUNTIME=$runtime_dir/zig-js-runtime" >> "$GITHUB_ENV"
 
       - name: Install the ts-pantry CLI
         run: |

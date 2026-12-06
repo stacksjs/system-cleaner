@@ -41,15 +41,15 @@ jobs:
       - name: Install Dependencies
         run: bun install
 
-      - name: Install zig-js-runtime (slim macOS arm64 runtime)
+      - name: Install zig-js-runtime (slim macOS 14.0+ arm64 runtime)
         run: |
           runtime_dir="$RUNNER_TEMP/zig-js-runtime"
           mkdir -p "$runtime_dir"
           curl --fail --location --proto '=https' \
             --output "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" \
-            "https://github.com/zig-utils/zig-js/releases/download/v0.1.0/zig-js-runtime-darwin-arm64.tar.gz"
+            "https://github.com/zig-utils/zig-js/releases/download/v0.2.0/zig-js-runtime-darwin-arm64.tar.gz"
           printf '%s  %s\n' \
-            "17a490a85bcbe8a2629892b21eb64622e741eca33e182f123f6acebee1b79cc2" \
+            "00ef7ce1e10bee71592e2847ae1cd7400dc3be99a6111d731a3477156bb5ac88" \
             "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" | shasum -a 256 --check
           tar -xzf "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" -C "$runtime_dir"
           chmod +x "$runtime_dir/zig-js-runtime"
@@ -91,6 +91,9 @@ jobs:
           test -s storage/framework/desktop-dmg/update.json
           xcrun stapler validate "$image"
 
+      - name: Build slim macOS CLI binary (zig-js-runtime)
+        run: bun run build:binaries -- --only darwin
+
       - name: Stage macOS release artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -98,6 +101,7 @@ jobs:
           path: |
             storage/framework/desktop-dmg/*.dmg
             storage/framework/desktop-dmg/update.json
+            packages/cli/bin/system-cleaner-darwin-arm64.zip
           if-no-files-found: error
           retention-days: 1
 
