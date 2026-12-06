@@ -22,6 +22,7 @@
 import { biometric, clipboard, fs, nativeWindow, printing, shell, showMessageBox, showOpenDialog, showSaveDialog } from '@stacksjs/desktop/browser'
 
 import { postCleanupNotice, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
+import { formatReadableError } from '../lib/error-messages'
 import { needsConfirmation, shouldNotifyAway } from '../lib/interruptions'
 import { bounceDock, clearNativeClipboard as wipeClipboard, formatCsv, formatPowerNotice, getMacPowerState, hapticImpact, hapticNotification, hapticSelection, openMacNetworkSettings as openNetPrefs, openMacSystemSettings as openSysPrefs, previewWithQuickLook, relaunchApp } from '../lib/native-bridge'
 import { readPref } from '../lib/preferences'
@@ -426,13 +427,30 @@ async function nativeNotify(message: string, options: NativeNotifyOptions | stri
   const sound = opts.sound ?? (type === 'error' ? 'Basso' : type === 'info' ? 'silent' : undefined)
   const route = opts.route ?? currentAppRoute()
 
-  const delivered = await deliverSystemNotification('system-notice', title, text, opts.subtitle, {
+  let displayText = text
+  if (type === 'error') {
+    const formatted = formatReadableError(text)
+    displayText = formatted.readable
+    const reporter = (typeof window !== 'undefined'
+      ? (window as unknown as { reportErrorNotice?: (input: { title?: string, message: string, technical?: string, category?: string }) => unknown }).reportErrorNotice
+      : undefined)
+    if (typeof reporter === 'function') {
+      reporter({
+        title,
+        message: formatted.readable,
+        technical: formatted.technical,
+        category: opts.subtitle || 'SystemCleaner',
+      })
+    }
+  }
+
+  const delivered = await deliverSystemNotification('system-notice', title, displayText, opts.subtitle, {
     ...(sound ? { sound } : {}),
     ...(route ? { route } : {}),
   })
 
   if (!delivered && type === 'error' && !nativeWindow.available && typeof window !== 'undefined')
-    console.warn(`[SystemCleaner] ${text}`)
+    console.warn(`[SystemCleaner] ${displayText}`)
 
   return delivered
 }

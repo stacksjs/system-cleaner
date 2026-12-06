@@ -1,7 +1,9 @@
 import { clipboard } from '@stacksjs/desktop/browser'
+import { formatReadableError } from '../lib/error-messages'
 import { bounceDock, hapticNotification } from '../lib/native-bridge'
 
 type RemovalState = 'running' | 'complete' | 'partial' | 'failed'
+type ActivityKind = 'removal' | 'error'
 /**
  * The report flow, shown in the card itself rather than a native dialog, so
  * every step is visible and none of them can fail silently:
@@ -53,6 +55,7 @@ interface RemovalProgressMeta {
 
 interface RemovalEntry extends RemovalOptions {
   id: number
+  kind: ActivityKind
   state: RemovalState
   detail: string
   issues: string[]
@@ -66,6 +69,13 @@ interface RemovalEntry extends RemovalOptions {
   copyState: CopyState
   stats: RemovalStat[]
   failedCount: number
+}
+
+interface ErrorNoticeInput {
+  title?: string
+  message: string
+  technical?: string
+  category?: string
 }
 
 const activityChanged = new EventTarget()
@@ -173,6 +183,7 @@ async function trackRemoval<T extends RemovalResult>(
   let entry: RemovalEntry = {
     ...options,
     id: ++nextId,
+    kind: 'removal',
     state: 'running',
     detail: options.target,
     issues: [],
@@ -237,14 +248,15 @@ async function trackRemoval<T extends RemovalResult>(
     return result
   }
   catch (error) {
-    const message = error instanceof Error && error.message ? error.message : ''
+    const rawMessage = error instanceof Error && error.message ? error.message : ''
+    const formatted = formatReadableError(rawMessage, 'Couldn’t confirm the result. Refresh the list before trying again.')
     entry = {
       ...entry,
       state: 'failed',
       current: '',
       elapsedText: formatElapsed(startedAt),
-      detail: 'Couldn’t confirm the result. Refresh the list before trying again.',
-      issues: message ? [message] : [],
+      detail: formatted.readable,
+      issues: formatted.technical ? [formatted.technical] : [],
       stats: [],
       failedCount: 0,
     }
@@ -252,11 +264,63 @@ async function trackRemoval<T extends RemovalResult>(
     hapticNotification('error')
     if (typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus())
       bounceDock('critical')
-    void window.notifyCleanup('Removal couldn’t finish', message ? `${entry.target} · ${message}` : entry.target, entry.target)
+    void window.notifyCleanup('Removal couldn’t finish', formatted.readable ? `${entry.target} · ${formatted.readable}` : entry.target, entry.target)
     if (entry.issues.length > 0)
       void sendBugHQReportForEntry(entry.id, 'auto')
     throw error
   }
+}
+
+let lastErrorNoticeKey = ''
+let lastErrorNoticeAt = 0
+
+/**
+ * Show an in-app error notification card with a human-readable message.
+ * Automatically forwards diagnostics to BugHQ when opted in, or offers a
+ * direct "Notify BugHQ" button right inside the notification when opt-in is off.
+ */
+function reportErrorNotice(input: ErrorNoticeInput): number | null {
+  const formatted = formatReadableError(input.technical || input.message)
+  const title = (input.title || 'Something went wrong').trim()
+  const category = (input.category || 'SystemCleaner').trim()
+  const readable = input.message && input.message !== input.technical ? input.message.trim() : formatted.readable
+  const technical = formatted.technical || readable
+
+  const dedupeKey = `${title}|${technical}`
+  const now = Date.now()
+  if (dedupeKey === lastErrorNoticeKey && now - lastErrorNoticeAt < 3000)
+    return null
+  lastErrorNoticeKey = dedupeKey
+  lastErrorNoticeAt = now
+
+  const id = ++nextId
+  const entry: RemovalEntry = {
+    id,
+    kind: 'error',
+    title,
+    finished: title,
+    target: category,
+    state: 'failed',
+    detail: readable,
+    issues: [technical],
+    done: 0,
+    current: '',
+    freedSoFar: 0,
+    startedAt: now,
+    elapsedText: '0s',
+    reportState: 'idle',
+    reportMessage: '',
+    copyState: 'idle',
+    stats: [],
+    failedCount: 0,
+  }
+  publish(entry)
+  void canReport().then((ok) => {
+    if (!ok && entries.find(e => e.id === id)?.reportState === 'idle')
+      update(id, { reportState: 'unavailable' })
+  })
+  void sendBugHQReportForEntry(id, 'auto')
+  return id
 }
 
 interface ShareResponse {
@@ -398,6 +462,9 @@ function removalActivityPanel() {
     async share(id: number, always: boolean) {
       await sendBugHQReportForEntry(id, always ? 'always' : 'once')
     },
+    async notifyBugHQ(id: number) {
+      await sendBugHQReportForEntry(id, 'once')
+    },
     async copyDetails(id: number) {
       const entry = entries.find(e => e.id === id)
       if (!entry) return
@@ -426,6 +493,7 @@ function removalActivityPanel() {
       return entry.reportState === 'idle' || entry.reportState === 'error'
     },
     headline(entry: RemovalEntry) {
+      if (entry.kind === 'error') return entry.title || 'Something went wrong'
       if (entry.state === 'running') return entry.title
       if (entry.state === 'complete') return entry.finished
       if (entry.state === 'partial') {
@@ -435,6 +503,7 @@ function removalActivityPanel() {
       return 'Removal couldn’t finish'
     },
     description(entry: RemovalEntry) {
+      if (entry.kind === 'error') return entry.detail
       if (entry.state === 'running') {
         const parts: string[] = []
         if (entry.current) parts.push(entry.current)
@@ -462,4 +531,4 @@ function removalActivityPanel() {
   }
 }
 
-Object.assign(window, { removalActivityPanel, trackRemoval })
+Object.assign(window, { removalActivityPanel, trackRemoval, reportErrorNotice })

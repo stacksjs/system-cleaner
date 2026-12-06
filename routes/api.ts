@@ -471,10 +471,26 @@ export default async function (router: Router) {
         HARD_TIMEOUT_MS,
         { path: body.path || '', maxDepth, diskRevision: diskChanges.revision, backgroundRefresh: body.backgroundRefresh === true },
       );
+      if (result && result.success === false && typeof result.error === 'string' && result.error && !/cancelled/i.test(result.error)) {
+        void captureBugHQError({
+          type: 'DiskScanError',
+          message: result.error,
+          source: 'agent',
+          route: '/api/disk-scan',
+        }).catch(() => {});
+      }
       return Response.json(result);
     }
     catch (err: any) {
-      return Response.json({ success: false, error: err.message || 'Scan failed' });
+      const msg = err?.message || 'Scan failed';
+      void captureBugHQError({
+        type: err instanceof Error ? err.name : 'DiskScanError',
+        message: msg,
+        stack: err instanceof Error ? err.stack : undefined,
+        source: 'agent',
+        route: '/api/disk-scan',
+      }).catch(() => {});
+      return Response.json({ success: false, error: msg });
     }
     finally {
       diskScanInFlight = false;

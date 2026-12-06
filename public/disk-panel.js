@@ -415,12 +415,22 @@
     }
     if (session.id) scanParameters = session.parameters;
     const elapsed = Math.max(0, (session.finishedAt || Date.now()) - (session.startedAt || Date.now()));
+    const rawScanError = result?.error || '';
+    const formattedScanError = rawScanError && typeof window.formatReadableError === 'function'
+      ? window.formatReadableError(rawScanError, 'Disk scan could not finish. Try again or notify BugHQ.')
+      : { readable: rawScanError, technical: rawScanError };
     patchDiskScope({
       scanId: session.id, scanStatus: session.status, cancelling: session.status === 'cancelling',
       scanState: active ? 'scanning' : session.status === 'cancelled' ? 'cancelled' : session.status === 'failed' && !background ? 'error' : 'done',
-      scanError: result?.error || '',
+      scanError: formattedScanError.readable || '',
+      scanErrorTechnical: formattedScanError.technical || '',
       backgroundRefresh: !!background,
     });
+    if (session.status === 'failed' && !background && rawScanError && window.__diskLastReportedErrorId !== session.id) {
+      window.__diskLastReportedErrorId = session.id;
+      if (typeof window.nativeNotify === 'function')
+        void window.nativeNotify(rawScanError, { type: 'error', title: 'Disk scan failed', subtitle: 'Disk Usage' });
+    }
     if (active) {
       applyProgress({ ...session.progress, kind: 'tree', scanning: true, elapsedMs: elapsed }, background);
       if (session.status === 'queued') patchDiskScope({ scanProgress: 'Queued behind another scan' });

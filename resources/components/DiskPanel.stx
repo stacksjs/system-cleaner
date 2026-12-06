@@ -111,6 +111,7 @@
   cancelling: false,
   hasResults: false,
   scanError: '',
+  scanErrorTechnical: '',
   scanProgress: '',
   scanProgressPath: '',
   scanProgressFullPath: '',
@@ -452,7 +453,12 @@
       <div x-show="scanState === 'error'" x-cloak>
         <div style='margin-bottom: var(--space-2); color: var(--red); font-weight: 600;'>Scan failed</div>
         <div style='margin-bottom: var(--space-3); max-width: 42ch; color: var(--secondary);' x-text='scanError'></div>
-        <button class='btn' @click='startDiskScan()' :disabled='cleanupBusy' style='padding: var(--space-2) var(--space-5); font-size: 13px;'>Try Again</button>
+        <div class='flex gap-2 items-center justify-center'>
+          <button class='btn' @click='startDiskScan()' :disabled='cleanupBusy' style='padding: var(--space-2) var(--space-5); font-size: 13px;'>Try Again</button>
+          <button class='btn' @click="if (window.reportErrorNotice) window.reportErrorNotice({ title: 'Disk scan failed', message: scanError || 'Disk scan failed', technical: scanErrorTechnical || scanError, category: 'Disk Usage' })" style='padding: var(--space-2) var(--space-4); font-size: 13px;'>
+            <span class='i-f7-paperplane' aria-hidden='true'></span> Notify BugHQ
+          </button>
+        </div>
       </div>
     </div>
     <svg class='sunburst-svg' id='sunburst' viewBox='-320 -320 640 640' x-show="hasResults && scanState !== 'error'" x-cloak>

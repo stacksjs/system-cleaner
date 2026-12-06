@@ -7,6 +7,7 @@
  * `shareBugReports` preference before sending anything over the network.
  */
 import { showMessageBox } from '@stacksjs/desktop/browser'
+import { formatReadableError } from '../lib/error-messages'
 
 interface BugHQReportPayload {
   title: string
@@ -133,4 +134,4 @@ window.addEventListener('unhandledrejection', (event) => {
   }
 })
 
-Object.assign(window, { shareBugHQReport })
+Object.assign(window, { shareBugHQReport, formatReadableError })

@@ -471,19 +471,21 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
       let unreadable = 0
       let timedOut = false
 
-      child.stdout.setEncoding('utf8')
-      child.stdout.on('data', (chunk: string) => {
-        pending += chunk
+      child.stdout.setEncoding?.('utf8')
+      child.stdout.on('data', (chunk: string | Uint8Array) => {
+        pending += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8')
         const end = pending.lastIndexOf('\n')
         if (end < 0) return
         folders += graft(entry, parseDuRecords(pending.slice(0, end)))
         pending = pending.slice(end + 1)
       })
-      child.stderr.setEncoding('utf8')
+      child.stderr.setEncoding?.('utf8')
       // Every line here is a directory macOS would not let us read. In bulk it
       // means one thing — Full Disk Access has not been granted — and the UI
       // says so rather than quietly reporting a smaller disk.
-      child.stderr.on('data', (chunk: string) => { unreadable += countLines(chunk) })
+      child.stderr.on('data', (chunk: string | Uint8Array) => {
+        unreadable += countLines(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'))
+      })
 
       const timer = setTimeout(() => {
         timedOut = true

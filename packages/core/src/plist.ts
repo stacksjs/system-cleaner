@@ -137,55 +137,90 @@ export function parsePlist(filepath: string): PlistEntry {
 
 function parsePlistXmlToObject(content: string): Record<string, string | boolean | string[]> {
   const result: Record<string, string | boolean | string[]> = {}
-
-  const tokenPattern = /<(\/?dict)\b[^>]*>|<key>([^<]+)<\/key>/g
+  const len = content.length
   let dictDepth = 0
-  let match: RegExpExecArray | null
+  let pos = 0
 
-  while ((match = tokenPattern.exec(content)) !== null) {
-    if (match[1] === 'dict') {
-      if (!match[0].endsWith('/>'))
-        dictDepth++
-      continue
-    }
-    if (match[1] === '/dict') {
-      dictDepth = Math.max(0, dictDepth - 1)
-      continue
-    }
-    if (dictDepth !== 1)
-      continue
+  while (pos < len) {
+    const lt = content.indexOf('<', pos)
+    if (lt === -1) break
 
-    const key = decodeXmlEntities(match[2])
-    const afterKey = content.substring(match.index + match[0].length).trim()
-
-    if (afterKey.startsWith('<string>')) {
-      const valMatch = afterKey.match(/^<string>([^<]*)<\/string>/)
-      if (valMatch)
-        result[key] = decodeXmlEntities(valMatch[1])
-    }
-    else if (afterKey.startsWith('<integer>')) {
-      const intMatch = afterKey.match(/^<integer>(-?\d+)<\/integer>/)
-      if (intMatch)
-        result[key] = intMatch[1]
-    }
-    else if (afterKey.startsWith('<true')) {
-      result[key] = true
-    }
-    else if (afterKey.startsWith('<false')) {
-      result[key] = false
-    }
-    else if (afterKey.startsWith('<array>')) {
-      const arrayMatch = afterKey.match(/^<array>([\s\S]*?)<\/array>/)
-      if (arrayMatch) {
-        const strings: string[] = []
-        const strPattern = /<string>([^<]*)<\/string>/g
-        let m: RegExpExecArray | null
-        while ((m = strPattern.exec(arrayMatch[1])) !== null) {
-          strings.push(decodeXmlEntities(m[1]))
-        }
-        result[key] = strings
+    if (content.startsWith('<dict', lt)) {
+      const gt = content.indexOf('>', lt + 5)
+      if (gt === -1) break
+      const nextCh = content.charCodeAt(lt + 5)
+      if (nextCh === 62 /* > */ || nextCh === 47 /* / */ || nextCh <= 32) {
+        if (content.charCodeAt(gt - 1) !== 47 /* / */)
+          dictDepth++
+        pos = gt + 1
+        continue
       }
     }
+    else if (content.startsWith('</dict>', lt)) {
+      dictDepth = Math.max(0, dictDepth - 1)
+      pos = lt + 7
+      continue
+    }
+    else if (dictDepth === 1 && content.startsWith('<key>', lt)) {
+      const keyEnd = content.indexOf('</key>', lt + 5)
+      if (keyEnd === -1) break
+      const key = decodeXmlEntities(content.slice(lt + 5, keyEnd))
+      let valPos = keyEnd + 6
+      while (valPos < len && content.charCodeAt(valPos) <= 32) valPos++
+
+      if (content.startsWith('<string>', valPos)) {
+        const end = content.indexOf('</string>', valPos + 8)
+        if (end !== -1) {
+          result[key] = decodeXmlEntities(content.slice(valPos + 8, end))
+          pos = end + 9
+          continue
+        }
+      }
+      else if (content.startsWith('<integer>', valPos)) {
+        const end = content.indexOf('</integer>', valPos + 9)
+        if (end !== -1) {
+          const raw = content.slice(valPos + 9, end).trim()
+          if (/^-?\d+$/.test(raw))
+            result[key] = raw
+          pos = end + 10
+          continue
+        }
+      }
+      else if (content.startsWith('<true', valPos)) {
+        const gt = content.indexOf('>', valPos + 5)
+        result[key] = true
+        pos = gt !== -1 ? gt + 1 : valPos + 5
+        continue
+      }
+      else if (content.startsWith('<false', valPos)) {
+        const gt = content.indexOf('>', valPos + 6)
+        result[key] = false
+        pos = gt !== -1 ? gt + 1 : valPos + 6
+        continue
+      }
+      else if (content.startsWith('<array>', valPos)) {
+        const end = content.indexOf('</array>', valPos + 7)
+        if (end !== -1) {
+          const strings: string[] = []
+          let sPos = valPos + 7
+          while (sPos < end) {
+            const sStart = content.indexOf('<string>', sPos)
+            if (sStart === -1 || sStart >= end) break
+            const sEnd = content.indexOf('</string>', sStart + 8)
+            if (sEnd === -1 || sEnd > end) break
+            strings.push(decodeXmlEntities(content.slice(sStart + 8, sEnd)))
+            sPos = sEnd + 9
+          }
+          result[key] = strings
+          pos = end + 8
+          continue
+        }
+      }
+      pos = valPos
+      continue
+    }
+
+    pos = lt + 1
   }
 
   return result

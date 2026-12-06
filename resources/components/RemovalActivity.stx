@@ -35,7 +35,7 @@
           <details>
             <summary>
               <span class='i-f7-chevron-right removal-chevron' aria-hidden='true'></span>
-              <span x-text="entry.issues.length === 1 ? 'Show the item left in place' : 'Show the ' + entry.issues.length + ' items left in place'"></span>
+              <span x-text="entry.kind === 'error' ? 'Show technical details' : (entry.issues.length === 1 ? 'Show the item left in place' : 'Show the ' + entry.issues.length + ' items left in place')"></span>
             </summary>
             <ul class='removal-issue-list'>
               <template x-for='issue in entry.issues' :key='issue'>
@@ -52,7 +52,11 @@
               <span :class="entry.copyState === 'copied' ? 'i-f7-checkmark-alt' : 'i-f7-doc-on-doc'" aria-hidden='true'></span>
               <span x-text="entry.copyState === 'copied' ? 'Copied' : entry.copyState === 'error' ? 'Couldn’t copy' : 'Copy details'">Copy details</span>
             </button>
-            <button type='button' class='removal-action' x-show='canAskToShare(entry)' @click='askToShare(entry.id)'>
+            <button type='button' class='removal-action' data-variant='primary' x-show="entry.kind === 'error' && canAskToShare(entry)" @click='notifyBugHQ(entry.id)'>
+              <span class='i-f7-paperplane' aria-hidden='true'></span>
+              <span x-text="entry.reportState === 'error' ? 'Try notifying BugHQ again' : 'Notify BugHQ'">Notify BugHQ</span>
+            </button>
+            <button type='button' class='removal-action' x-show="entry.kind !== 'error' && canAskToShare(entry)" @click='askToShare(entry.id)'>
               <span class='i-f7-paperplane' aria-hidden='true'></span>
               <span x-text="entry.reportState === 'error' ? 'Try sending again' : 'Send a bug report'">Send a bug report</span>
             </button>
