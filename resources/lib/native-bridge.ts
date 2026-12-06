@@ -1,0 +1,162 @@
+/**
+ * Native macOS AppKit / Craft helpers shared across the app's client scripts.
+ *
+ * Everything `@stacksjs/desktop/browser` exports is used directly from that
+ * package (`app`, `audio`, `system`, etc.). Two macOS-native capabilities the
+ * pinned Craft runtime ships in its bridge — Force Touch trackpad haptics
+ * (`NSHapticFeedbackManager`) and Quick Look (`QLPreviewPanel`) — are not yet
+ * wrapped in `@stacksjs/desktop/browser`, so their tiny typed accessors live
+ * here in one place and degrade silently to no-ops outside a Craft window.
+ */
+import { app, audio, nativeWindow } from '@stacksjs/desktop/browser'
+import { readPref } from './preferences'
+
+export interface QuickLookFile {
+  id: string
+  path: string
+  title?: string
+}
+
+interface CraftExtendedHost {
+  craft?: {
+    haptics?: {
+      impact?: (style?: 'light' | 'medium' | 'heavy') => Promise<unknown>
+      notification?: (type?: 'success' | 'warning' | 'error') => Promise<unknown>
+      selection?: () => Promise<unknown>
+    }
+    nativeUI?: {
+      showQuickLook?: (options: { files: QuickLookFile[], currentIndex?: number }) => void
+      toggleQuickLook?: (options: { files: QuickLookFile[], currentIndex?: number }) => void
+      closeQuickLook?: () => void
+      previewFile?: (path: string, title?: string) => void
+    }
+    system?: {
+      accentColor?: () => Promise<string>
+      reduceTransparency?: () => Promise<boolean>
+      increaseContrast?: () => Promise<boolean>
+    }
+  }
+}
+
+function craftHost(): CraftExtendedHost['craft'] {
+  return (globalThis as unknown as CraftExtendedHost).craft
+}
+
+export function hapticSelection(): void {
+  if (!readPref('hapticFeedback')) return
+  const fn = craftHost()?.haptics?.selection
+  if (typeof fn === 'function')
+    void Promise.resolve(fn()).catch(() => {})
+}
+
+export function hapticImpact(style: 'light' | 'medium' | 'heavy' = 'medium'): void {
+  if (!readPref('hapticFeedback')) return
+  const fn = craftHost()?.haptics?.impact
+  if (typeof fn === 'function')
+    void Promise.resolve(fn(style)).catch(() => {})
+}
+
+export function hapticNotification(type: 'success' | 'warning' | 'error' = 'success'): void {
+  if (!readPref('hapticFeedback')) return
+  const fn = craftHost()?.haptics?.notification
+  if (typeof fn === 'function')
+    void Promise.resolve(fn(type)).catch(() => {})
+}
+
+export function playNativeSound(name: string): void {
+  if (!readPref('soundEffects') || !nativeWindow.available) return
+  void audio.playSystemSound(name).catch(() => {})
+}
+
+export function syncDockBadge(count: number): void {
+  if (!nativeWindow.available) return
+  const value = readPref('dockBadge') ? Math.max(0, Math.floor(count)) : 0
+  void app.setBadge(value).catch(() => {})
+}
+
+export function bounceDock(type: 'informational' | 'critical' = 'informational'): void {
+  if (!nativeWindow.available) return
+  void app.bounce(type).catch(() => {})
+}
+
+export function isQuickLookAvailable(): boolean {
+  const ui = craftHost()?.nativeUI
+  return Boolean(ui && (typeof ui.toggleQuickLook === 'function' || typeof ui.showQuickLook === 'function'))
+}
+
+export function previewWithQuickLook(paths: string | string[], currentIndex = 0, toggle = false): boolean {
+  const ui = craftHost()?.nativeUI
+  if (!ui) return false
+  const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean)
+  if (list.length === 0) return false
+  const files: QuickLookFile[] = list.map((p) => {
+    const parts = p.split('/')
+    return { id: p, path: p, title: parts[parts.length - 1] || p }
+  })
+  const index = Math.max(0, Math.min(currentIndex, files.length - 1))
+  try {
+    if (toggle && typeof ui.toggleQuickLook === 'function') {
+      ui.toggleQuickLook({ files, currentIndex: index })
+      return true
+    }
+    if (typeof ui.showQuickLook === 'function') {
+      ui.showQuickLook({ files, currentIndex: index })
+      return true
+    }
+    if (typeof ui.previewFile === 'function') {
+      ui.previewFile(files[index].path, files[index].title)
+      return true
+    }
+  }
+  catch {
+    // Fall through cleanly outside macOS Quick Look support.
+  }
+  return false
+}
+
+export function closeQuickLook(): void {
+  try {
+    craftHost()?.nativeUI?.closeQuickLook?.()
+  }
+  catch {}
+}
+
+export function onNotificationClick(callback: (notificationId: string) => void): () => void {
+  const handler = (event: Event) => {
+    const detail = (event as CustomEvent<{ notificationId?: string, id?: string }>).detail
+    const id = detail?.notificationId || detail?.id
+    if (typeof id === 'string' && id)
+      callback(id)
+  }
+  window.addEventListener('craft:notification:click', handler)
+  return () => window.removeEventListener('craft:notification:click', handler)
+}
+
+export async function getSystemAppearanceTraits(): Promise<{ accentColor: string, reduceTransparency: boolean, increaseContrast: boolean }> {
+  const sys = craftHost()?.system
+  if (!sys)
+    return { accentColor: '', reduceTransparency: false, increaseContrast: false }
+  const [accentColor, reduceTransparency, increaseContrast] = await Promise.all([
+    typeof sys.accentColor === 'function' ? sys.accentColor().catch(() => '') : Promise.resolve(''),
+    typeof sys.reduceTransparency === 'function' ? sys.reduceTransparency().catch(() => false) : Promise.resolve(false),
+    typeof sys.increaseContrast === 'function' ? sys.increaseContrast().catch(() => false) : Promise.resolve(false),
+  ])
+  return {
+    accentColor: typeof accentColor === 'string' ? accentColor : '',
+    reduceTransparency: Boolean(reduceTransparency),
+    increaseContrast: Boolean(increaseContrast),
+  }
+}
+
+export function onFileDrop(callback: (paths: string[]) => void): () => void {
+  const handler = (event: Event) => {
+    const detail = (event as CustomEvent<{ paths?: unknown[] }>).detail
+    const paths = Array.isArray(detail?.paths)
+      ? detail.paths.filter((p): p is string => typeof p === 'string' && p.length > 0)
+      : []
+    if (paths.length > 0)
+      callback(paths)
+  }
+  window.addEventListener('craft:fileDrop', handler)
+  return () => window.removeEventListener('craft:fileDrop', handler)
+}

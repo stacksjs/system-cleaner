@@ -2392,22 +2392,28 @@ export default async function (router: Router) {
    */
   await router.post('/notify', async (req: Request) => {
     if (!isLoopbackJsonRequest(req)) return badRequest('Invalid notification request.', 403);
-    const body = await readJsonBody<{ title?: unknown, body?: unknown, subtitle?: unknown }>(req);
+    const body = await readJsonBody<{ title?: unknown, body?: unknown, subtitle?: unknown, sound?: unknown }>(req);
     if (body === null) return badJson();
 
     const title = typeof body.title === 'string' ? body.title.trim().slice(0, 200) : '';
     const message = typeof body.body === 'string' ? body.body.trim().slice(0, 400) : '';
     const subtitle = typeof body.subtitle === 'string' ? body.subtitle.trim().slice(0, 120) : '';
+    const rawSound = typeof body.sound === 'string' ? body.sound.trim() : '';
     if (!title) return badRequest('Notification title is required');
 
     if (process.platform !== 'darwin' || SANDBOXED) {
       return Response.json({ success: false, delivered: false, reason: 'Native fallback unavailable in this environment' });
     }
 
+    const ALLOWED_SOUNDS = new Set(['Glass', 'Basso', 'Pop', 'Hero', 'Submarine', 'Ping', 'Tink', 'Purr', 'Funk', 'Sosumi']);
+    const silent = rawSound === 'silent' || rawSound === 'none';
+    const soundName = ALLOWED_SOUNDS.has(rawSound) ? rawSound : 'Glass';
+    const soundClause = silent ? '' : ` sound name "${soundName}"`;
+
     const { execFile } = await import('@system-cleaner/core');
     const script = subtitle
-      ? 'display notification (item 2 of argv) with title (item 1 of argv) subtitle (item 3 of argv) sound name "Glass"'
-      : 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"';
+      ? `display notification (item 2 of argv) with title (item 1 of argv) subtitle (item 3 of argv)${soundClause}`
+      : `display notification (item 2 of argv) with title (item 1 of argv)${soundClause}`;
     const argv = ['/usr/bin/osascript', '-e', 'on run argv', '-e', script, '-e', 'end run', title, message || title];
     if (subtitle) argv.push(subtitle);
     const result = await execFile(argv, { timeout: 5_000 });

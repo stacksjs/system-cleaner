@@ -26,6 +26,10 @@ export const PREF_DEFAULTS: Record<string, boolean> = {
   notifyOnCleanup: true,
   notifyOnSchedule: true,
   notifyOnUpdate: true,
+  dockBadge: true,
+  hapticFeedback: true,
+  soundEffects: true,
+  matchSystemAccent: true,
 }
 
 export function readPrefs(): Record<string, unknown> {
