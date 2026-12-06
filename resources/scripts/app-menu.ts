@@ -20,7 +20,7 @@ import { openDashboard, openSettings } from '../lib/app-windows'
 import { centerWindow, hapticSelection, setWindowAlwaysOnTop } from '../lib/native-bridge'
 import { SECTIONS, SETTINGS_PATH, SIDEBAR_SHORTCUTS } from '../lib/sections'
 
-type DashboardCommand = { action: 'navigate', href: string } | { action: 'rescan' | 'sidebar' | 'back' | 'forward' | 'print' | 'float' | 'center' }
+type DashboardCommand = { action: 'navigate', href: string } | { action: 'rescan' | 'sidebar' | 'back' | 'forward' | 'print' | 'float' | 'center' | 'palette' | 'shortcuts' }
 const isTray = location.pathname === '/app/tray'
 const dashboardChannel = new BroadcastChannel('systemcleaner-dashboard')
 function inDashboard(command: DashboardCommand): boolean {
@@ -39,7 +39,19 @@ dashboardChannel.addEventListener('message', event => {
   if (command.action === 'print') void printScreen()
   if (command.action === 'float') toggleFloatOnTop()
   if (command.action === 'center') centerActiveWindow()
+  if (command.action === 'palette') openCommandPalette()
+  if (command.action === 'shortcuts') openKeyboardShortcuts()
 })
+
+if (!isTray) {
+  window.addEventListener('systemcleaner:menu-command', (event) => {
+    const action = (event as CustomEvent<{ action?: string }>).detail?.action
+    if (action === 'rescan') rescan()
+    else if (action === 'sidebar') toggleSidebar()
+    else if (action === 'float') toggleFloatOnTop()
+    else if (action === 'center') centerActiveWindow()
+  })
+}
 
 const SCREENS = [
   ...SIDEBAR_SHORTCUTS,
@@ -134,6 +146,16 @@ function centerActiveWindow(): void {
   hapticSelection()
 }
 
+function openCommandPalette(): void {
+  if (inDashboard({ action: 'palette' })) return
+  window.dispatchEvent(new Event('systemcleaner:open-palette'))
+}
+
+function openKeyboardShortcuts(): void {
+  if (inDashboard({ action: 'shortcuts' })) return
+  window.dispatchEvent(new Event('systemcleaner:open-shortcuts'))
+}
+
 async function printScreen(): Promise<void> {
   if (inDashboard({ action: 'print' })) return
   try {
@@ -214,6 +236,9 @@ function installMenu(hasTray: boolean): void {
       {
         label: 'View',
         items: [
+          { label: 'Quick Open…', shortcut: 'cmd+k', onClick: openCommandPalette },
+          { label: 'Keyboard Shortcuts', shortcut: 'cmd+/', onClick: openKeyboardShortcuts },
+          { separator: true },
           ...(hasTray ? [{ label: 'Menu Bar Stats', shortcut: 'cmd+shift+m', onClick: () => {
             const channel = new BroadcastChannel('systemcleaner-tray')
             channel.postMessage({ action: 'show' })

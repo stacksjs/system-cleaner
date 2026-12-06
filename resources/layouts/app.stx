@@ -1349,6 +1349,78 @@ const localAgent = isLocalAgent()
     .native-drop-copy { display: flex; flex-direction: column; gap: 3px; }
     .native-drop-copy strong { color: var(--ink); font-size: 14px; font-weight: 600; }
     .native-drop-copy span { color: var(--secondary); font-size: 12.5px; line-height: 1.4; }
+
+    /* ---------- Command Palette (⌘K) & Keyboard Shortcuts (⌘/) ---------- */
+    .native-sheet-backdrop {
+      position: fixed; inset: 0; z-index: 100;
+      display: grid; place-items: start center; padding: min(12vh, 96px) 20px 20px;
+      background: rgb(0 0 0 / .28);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    }
+    .native-sheet-backdrop[hidden] { display: none; }
+    .native-palette {
+      display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(68vh, 520px);
+      overflow: hidden; border-radius: 14px;
+      border: .5px solid color-mix(in srgb, var(--ink) 18%, transparent);
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      box-shadow: 0 24px 64px rgb(0 0 0 / .36);
+      backdrop-filter: blur(32px) saturate(180%); -webkit-backdrop-filter: blur(32px) saturate(180%);
+    }
+    .native-palette-head {
+      display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+      border-bottom: .5px solid var(--line);
+    }
+    .native-palette-head > span { width: 16px; height: 16px; flex: none; color: var(--secondary); }
+    .native-palette-input {
+      flex: 1; min-width: 0; border: 0; outline: none; background: transparent;
+      color: var(--ink); font: 450 15px/1.3 -apple-system, 'SF Pro Text', system-ui, sans-serif;
+    }
+    .native-palette-input::placeholder { color: var(--tertiary); }
+    .native-palette-list { overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+    .native-palette-row {
+      display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px;
+      border: 0; border-radius: 8px; background: transparent; color: var(--ink);
+      font-family: inherit; text-align: left; cursor: pointer;
+    }
+    .native-palette-row[aria-selected='true'], .native-palette-row:hover {
+      background: var(--accent-fill); color: #fff;
+    }
+    .native-palette-row > span.native-palette-ico { width: 16px; height: 16px; flex: none; color: var(--secondary); }
+    .native-palette-row[aria-selected='true'] > span.native-palette-ico,
+    .native-palette-row:hover > span.native-palette-ico,
+    .native-palette-row[aria-selected='true'] .native-palette-desc,
+    .native-palette-row:hover .native-palette-desc,
+    .native-palette-row[aria-selected='true'] .native-palette-kbd,
+    .native-palette-row:hover .native-palette-kbd { color: rgb(255 255 255 / .88); }
+    .native-palette-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .native-palette-label { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .native-palette-desc { font-size: 11.5px; color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .native-palette-kbd {
+      flex: none; padding: 2px 6px; border-radius: 5px;
+      border: .5px solid color-mix(in srgb, currentColor 24%, transparent);
+      font: 550 11px/1.2 'SF Mono', Menlo, monospace; color: var(--secondary);
+    }
+    .native-palette-empty { padding: 24px 12px; text-align: center; color: var(--tertiary); font-size: 13px; }
+    .native-palette-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 8px 14px; border-top: .5px solid var(--line); color: var(--tertiary); font-size: 11px;
+    }
+    .native-shortcuts-card {
+      width: min(680px, 100%); max-height: min(76vh, 620px);
+    }
+    .native-shortcuts-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px; padding: 16px; overflow-y: auto;
+    }
+    .native-shortcuts-group h3 {
+      margin: 0 0 8px; font-size: 11px; font-weight: 650; letter-spacing: .04em;
+      text-transform: uppercase; color: var(--secondary);
+    }
+    .native-shortcuts-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 6px 0; border-bottom: .5px solid var(--line-soft); font-size: 12.5px;
+    }
+    .native-shortcuts-item:last-child { border-bottom: 0; }
     @yield('styles')
   </style>
 </head>
@@ -1371,6 +1443,30 @@ const localAgent = isLocalAgent()
             <strong data-native-drop-title>Drop a folder or app anywhere</strong>
             <span data-native-drop-detail>Folders open in Disk Usage; .app bundles open in Installed Apps.</span>
           </div>
+        </div>
+      </div>
+      <div class='native-sheet-backdrop' data-native-palette-backdrop hidden role='dialog' aria-modal='true' aria-label='Quick Open'>
+        <div class='native-palette' data-native-palette>
+          <div class='native-palette-head'>
+            <span class='i-f7-search' aria-hidden='true'></span>
+            <input type='text' class='native-palette-input' data-native-palette-input placeholder='Jump to any screen or run an action…' autocomplete='off' spellcheck='false' />
+            <span class='native-palette-kbd'>ESC</span>
+          </div>
+          <div class='native-palette-list' data-native-palette-list role='listbox'></div>
+          <div class='native-palette-foot'>
+            <span>↑↓ Navigate · ↵ Open · Esc Close</span>
+            <span>⌘K Quick Open · ⌘/ Shortcuts</span>
+          </div>
+        </div>
+      </div>
+      <div class='native-sheet-backdrop' data-native-shortcuts-backdrop hidden role='dialog' aria-modal='true' aria-label='Keyboard Shortcuts'>
+        <div class='native-palette native-shortcuts-card' data-native-shortcuts>
+          <div class='native-palette-head'>
+            <span class='i-f7-keyboard' aria-hidden='true'></span>
+            <strong style='flex: 1; font-size: 14px; font-weight: 600;'>Keyboard Shortcuts</strong>
+            <button type='button' class='btn btn-sm' data-native-shortcuts-close>Done</button>
+          </div>
+          <div class='native-shortcuts-grid' data-native-shortcuts-grid></div>
         </div>
       </div>
     @else

@@ -13,11 +13,14 @@
  * - Clickable Notification Center banners (`craft:notification:click`) that
  *   bring the right screen forward.
  */
-import { contextMenu, dragOut, isDragOutAvailable, nativeWindow } from '@stacksjs/desktop/browser'
+import { contextMenu, dragOut, isDragOutAvailable, nativeWindow, printing } from '@stacksjs/desktop/browser'
 import type { ContextMenuItem } from '@stacksjs/desktop/browser'
 import { openSettings } from '../lib/app-windows'
 import { resolveNotificationRoute } from '../lib/cleanup-notifications'
 import { closeQuickLook, describeDropTarget, hapticSelection, isQuickLookAvailable, onFileDrop, onNotificationClick, previewWithQuickLook } from '../lib/native-bridge'
+import { filterPaletteItems, SHORTCUT_GROUPS } from '../lib/native-palette'
+import type { PaletteItem } from '../lib/native-palette'
+import { SETTINGS_PATH } from '../lib/sections'
 
 let lastHoveredPathEl: HTMLElement | null = null
 
@@ -277,11 +280,241 @@ function wire(): void {
     void dragOut(filePath, { event }).catch(() => {})
   })
 
-  // Keyboard shortcuts: Space (Quick Look), ⌘[ / ⌘] (Back/Forward), ⌘F (Search).
+  // Keyboard shortcuts: ⌘K (Command Palette), ⌘/ (Shortcuts), Space (Quick Look),
+  // ⌘[ / ⌘] (Back/Forward), ⌘F (Search), ⌘A (Select All), ⌘⌫ (Delete), ⌘⇧⌫ (Empty Trash).
+  const paletteBackdrop = document.querySelector<HTMLElement>('[data-native-palette-backdrop]')
+  const paletteInput = document.querySelector<HTMLInputElement>('[data-native-palette-input]')
+  const paletteList = document.querySelector<HTMLElement>('[data-native-palette-list]')
+  const shortcutsBackdrop = document.querySelector<HTMLElement>('[data-native-shortcuts-backdrop]')
+  const shortcutsGrid = document.querySelector<HTMLElement>('[data-native-shortcuts-grid]')
+  const shortcutsClose = document.querySelector<HTMLButtonElement>('[data-native-shortcuts-close]')
+
+  let paletteMatches: PaletteItem[] = []
+  let paletteIndex = 0
+
+  function closeShortcuts(): void {
+    if (shortcutsBackdrop) shortcutsBackdrop.hidden = true
+  }
+
+  function openShortcuts(): void {
+    closePalette()
+    if (!shortcutsBackdrop || !shortcutsGrid) return
+    if (!shortcutsGrid.childElementCount) {
+      for (const group of SHORTCUT_GROUPS) {
+        const section = document.createElement('section')
+        section.className = 'native-shortcuts-group'
+        const heading = document.createElement('h3')
+        heading.textContent = group.title
+        section.appendChild(heading)
+        for (const item of group.items) {
+          const row = document.createElement('div')
+          row.className = 'native-shortcuts-item'
+          const label = document.createElement('span')
+          label.textContent = item.label
+          const kbd = document.createElement('span')
+          kbd.className = 'native-palette-kbd'
+          kbd.textContent = item.keys
+          row.append(label, kbd)
+          section.appendChild(row)
+        }
+        shortcutsGrid.appendChild(section)
+      }
+    }
+    shortcutsBackdrop.hidden = false
+    hapticSelection()
+  }
+
+  function closePalette(): void {
+    if (paletteBackdrop) paletteBackdrop.hidden = true
+  }
+
+  function runPaletteItem(item: PaletteItem): void {
+    closePalette()
+    hapticSelection()
+    if (item.href) {
+      if (item.href === SETTINGS_PATH) {
+        void openSettings()
+        return
+      }
+      navigateTo(item.href)
+      return
+    }
+    if (item.action === 'rescan') {
+      window.dispatchEvent(new CustomEvent('systemcleaner:menu-command', { detail: { action: 'rescan' } }))
+      return
+    }
+    if (item.action === 'empty-trash') {
+      const trigger = document.querySelector<HTMLButtonElement>('[data-native-empty-trash]')
+      if (trigger && trigger.offsetParent !== null) {
+        trigger.click()
+      }
+      else {
+        navigateTo('/app/cleanup')
+        setTimeout(() => document.querySelector<HTMLButtonElement>('[data-native-empty-trash]')?.click(), 220)
+      }
+      return
+    }
+    if (item.action === 'export-pdf') {
+      void window.saveNativePDF({ title: 'Export Screen as PDF', defaultPath: `systemcleaner-${location.pathname.replace(/^\/app\/?/, '') || 'overview'}.pdf` })
+      return
+    }
+    if (item.action === 'print') {
+      void printing.print().catch(() => window.print())
+      return
+    }
+    if (item.action === 'toggle-float') {
+      window.dispatchEvent(new CustomEvent('systemcleaner:menu-command', { detail: { action: 'float' } }))
+      return
+    }
+    if (item.action === 'center-window') {
+      window.dispatchEvent(new CustomEvent('systemcleaner:menu-command', { detail: { action: 'center' } }))
+      return
+    }
+    if (item.action === 'toggle-sidebar') {
+      window.dispatchEvent(new CustomEvent('systemcleaner:menu-command', { detail: { action: 'sidebar' } }))
+      return
+    }
+    if (item.action === 'check-updates') {
+      void openSettings('software-update')
+      return
+    }
+    if (item.action === 'open-shortcuts') {
+      openShortcuts()
+    }
+  }
+
+  function renderPaletteList(): void {
+    if (!paletteList) return
+    paletteList.textContent = ''
+    if (paletteMatches.length === 0) {
+      const empty = document.createElement('div')
+      empty.className = 'native-palette-empty'
+      empty.textContent = 'No matching screens or actions.'
+      paletteList.appendChild(empty)
+      return
+    }
+    paletteIndex = Math.max(0, Math.min(paletteIndex, paletteMatches.length - 1))
+    paletteMatches.forEach((item, idx) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'native-palette-row'
+      btn.setAttribute('role', 'option')
+      btn.setAttribute('aria-selected', idx === paletteIndex ? 'true' : 'false')
+      const ico = document.createElement('span')
+      ico.className = `native-palette-ico ${item.icon}`
+      ico.setAttribute('aria-hidden', 'true')
+      const copy = document.createElement('span')
+      copy.className = 'native-palette-copy'
+      const label = document.createElement('span')
+      label.className = 'native-palette-label'
+      label.textContent = item.label
+      const desc = document.createElement('span')
+      desc.className = 'native-palette-desc'
+      desc.textContent = `${item.category} · ${item.description}`
+      copy.append(label, desc)
+      btn.append(ico, copy)
+      if (item.shortcut) {
+        const kbd = document.createElement('span')
+        kbd.className = 'native-palette-kbd'
+        kbd.textContent = item.shortcut
+        btn.appendChild(kbd)
+      }
+      btn.addEventListener('mouseenter', () => {
+        if (paletteIndex === idx) return
+        paletteIndex = idx
+        Array.from(paletteList.children).forEach((child, childIdx) => {
+          child.setAttribute('aria-selected', childIdx === paletteIndex ? 'true' : 'false')
+        })
+      })
+      btn.addEventListener('click', () => runPaletteItem(item))
+      paletteList.appendChild(btn)
+    })
+    paletteList.children[paletteIndex]?.scrollIntoView({ block: 'nearest' })
+  }
+
+  function openPalette(): void {
+    closeShortcuts()
+    if (!paletteBackdrop || !paletteInput) return
+    paletteBackdrop.hidden = false
+    paletteInput.value = ''
+    paletteMatches = filterPaletteItems('')
+    paletteIndex = 0
+    renderPaletteList()
+    paletteInput.focus()
+    hapticSelection()
+  }
+
+  paletteInput?.addEventListener('input', () => {
+    paletteMatches = filterPaletteItems(paletteInput.value)
+    paletteIndex = 0
+    renderPaletteList()
+  })
+  paletteInput?.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      if (paletteMatches.length > 0) {
+        paletteIndex = (paletteIndex + 1) % paletteMatches.length
+        renderPaletteList()
+        hapticSelection()
+      }
+    }
+    else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (paletteMatches.length > 0) {
+        paletteIndex = (paletteIndex - 1 + paletteMatches.length) % paletteMatches.length
+        renderPaletteList()
+        hapticSelection()
+      }
+    }
+    else if (event.key === 'Enter') {
+      event.preventDefault()
+      const selected = paletteMatches[paletteIndex]
+      if (selected) runPaletteItem(selected)
+    }
+    else if (event.key === 'Escape') {
+      event.preventDefault()
+      closePalette()
+    }
+  })
+  paletteBackdrop?.addEventListener('click', (event) => {
+    if (event.target === paletteBackdrop) closePalette()
+  })
+  shortcutsBackdrop?.addEventListener('click', (event) => {
+    if (event.target === shortcutsBackdrop) closeShortcuts()
+  })
+  shortcutsClose?.addEventListener('click', closeShortcuts)
+  window.addEventListener('systemcleaner:open-palette', openPalette)
+  window.addEventListener('systemcleaner:open-shortcuts', openShortcuts)
+
   document.addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.isComposing) return
 
+    if (event.key === 'Escape') {
+      if (paletteBackdrop && !paletteBackdrop.hidden) {
+        event.preventDefault()
+        closePalette()
+        return
+      }
+      if (shortcutsBackdrop && !shortcutsBackdrop.hidden) {
+        event.preventDefault()
+        closeShortcuts()
+        return
+      }
+    }
+
     if (event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey) {
+      if (event.key === 'k' || event.key === 'K') {
+        event.preventDefault()
+        if (paletteBackdrop && !paletteBackdrop.hidden) closePalette()
+        else openPalette()
+        return
+      }
+      if (event.key === '/' || event.key === '?') {
+        event.preventDefault()
+        if (shortcutsBackdrop && !shortcutsBackdrop.hidden) closeShortcuts()
+        else openShortcuts()
+        return
+      }
       if (event.key === '[') {
         event.preventDefault()
         hapticSelection()
