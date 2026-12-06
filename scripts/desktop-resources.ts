@@ -5,9 +5,13 @@ import * as path from 'node:path'
 export async function stageDesktopWeb(source: string, destination: string): Promise<{ files: number, bytes: number }> {
   const files = [...new Bun.Glob('**/*').scanSync({ cwd: source, onlyFiles: true })]
     .map(file => file.split(path.sep).join('/'))
-  // Keep code chunks, including chunks loaded dynamically by the STX runtime.
-  const pending = files.filter(file => file === 'app.html' || /\.(?:js|css|json|woff2?|ttf)$/.test(file)
-    || file.startsWith('app/') && file.endsWith('.html'))
+  // Keep app pages and lazy STX chunks, without sweeping in marketing-only
+  // stylesheets, runtimes, or duplicate unhashed scripts that no app page links.
+  const pending = files.filter(file =>
+    file === 'app.html'
+    || (file.startsWith('app/') && file.endsWith('.html'))
+    || (file.startsWith('_stx/') && !file.startsWith('_stx/runtime.') && !file.startsWith('_stx/router.') && file.endsWith('.js')),
+  )
   if (!pending.includes('app.html') || !pending.some(file => file.endsWith('large-files.html')))
     throw new Error(`No application pages in ${source}`)
 
