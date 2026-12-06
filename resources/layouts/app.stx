@@ -1421,6 +1421,11 @@ const localAgent = isLocalAgent()
       padding: 6px 0; border-bottom: .5px solid var(--line-soft); font-size: 12.5px;
     }
     .native-shortcuts-item:last-child { border-bottom: 0; }
+    [data-native-focused] {
+      outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+      outline-offset: -2px;
+      background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+    }
     @yield('styles')
   </style>
 </head>

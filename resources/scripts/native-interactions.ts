@@ -17,12 +17,40 @@ import { contextMenu, dragOut, isDragOutAvailable, nativeWindow, printing } from
 import type { ContextMenuItem } from '@stacksjs/desktop/browser'
 import { openSettings } from '../lib/app-windows'
 import { resolveNotificationRoute } from '../lib/cleanup-notifications'
-import { closeQuickLook, describeDropTarget, hapticSelection, isQuickLookAvailable, onFileDrop, onNotificationClick, previewWithQuickLook } from '../lib/native-bridge'
+import { closeQuickLook, createSwipeNavigator, describeDropTarget, hapticSelection, isQuickLookAvailable, onFileDrop, onNotificationClick, onTrackpadSwipe, previewWithQuickLook } from '../lib/native-bridge'
 import { filterPaletteItems, SHORTCUT_GROUPS } from '../lib/native-palette'
 import type { PaletteItem } from '../lib/native-palette'
 import { SETTINGS_PATH } from '../lib/sections'
 
 let lastHoveredPathEl: HTMLElement | null = null
+let focusedRowEl: HTMLElement | null = null
+
+function clearFocusedRow(): void {
+  if (focusedRowEl) {
+    focusedRowEl.removeAttribute('data-native-focused')
+    focusedRowEl = null
+  }
+}
+
+function setFocusedRow(el: HTMLElement | null): void {
+  if (focusedRowEl && focusedRowEl !== el)
+    focusedRowEl.removeAttribute('data-native-focused')
+  focusedRowEl = el
+  if (el) {
+    el.setAttribute('data-native-focused', 'true')
+    el.scrollIntoView({ block: 'nearest' })
+  }
+}
+
+function activePathTarget(): HTMLElement | null {
+  if (focusedRowEl?.isConnected && focusedRowEl.hasAttribute('data-native-path'))
+    return focusedRowEl
+  if (document.activeElement instanceof HTMLElement) {
+    const el = document.activeElement.closest<HTMLElement>('[data-native-path]')
+    if (el) return el
+  }
+  return lastHoveredPathEl?.isConnected ? lastHoveredPathEl : null
+}
 
 function navigateTo(href: string): void {
   if (!href) return
@@ -566,6 +594,50 @@ function wire(): void {
       }
     }
 
+    // Finder's ⌘⌥C (Copy Pathname) on the focused or hovered file/app row.
+    if (event.metaKey && event.altKey && !event.ctrlKey && !event.shiftKey && (event.key === 'c' || event.key === 'C') && !isEditable(event.target)) {
+      const target = activePathTarget()
+      const filePath = target?.getAttribute('data-native-path')
+      if (filePath) {
+        event.preventDefault()
+        void window.nativeCopy(filePath).then((ok) => {
+          if (ok) void window.nativeNotify('Path copied to clipboard', { type: 'info', subtitle: 'Clipboard', sound: 'silent' })
+        })
+        return
+      }
+    }
+
+    // Finder's ⌘⇧R (Reveal in Finder) on the focused or hovered file/app row.
+    if (event.metaKey && event.shiftKey && !event.altKey && !event.ctrlKey && (event.key === 'r' || event.key === 'R') && !isEditable(event.target)) {
+      const target = activePathTarget()
+      const filePath = target?.getAttribute('data-native-path')
+      if (filePath) {
+        event.preventDefault()
+        void window.revealPath(filePath)
+        return
+      }
+    }
+
+    // Native keyboard row stepping (↑ / ↓) across file and process tables so
+    // users can step through rows and press Space (Quick Look), ⌘⌥C, or ⌘⇧R.
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && !isEditable(event.target)) {
+      const sheetOpen = Boolean((paletteBackdrop && !paletteBackdrop.hidden) || (shortcutsBackdrop && !shortcutsBackdrop.hidden))
+      if (!sheetOpen) {
+        const rows = Array.from(document.querySelectorAll<HTMLElement>('main [data-native-path], main [data-native-process]'))
+          .filter(row => row.offsetParent !== null)
+        if (rows.length > 0) {
+          event.preventDefault()
+          const current = focusedRowEl && rows.includes(focusedRowEl) ? rows.indexOf(focusedRowEl) : -1
+          const nextIdx = event.key === 'ArrowDown'
+            ? (current < rows.length - 1 ? current + 1 : 0)
+            : (current > 0 ? current - 1 : rows.length - 1)
+          setFocusedRow(rows[nextIdx])
+          hapticSelection()
+          return
+        }
+      }
+    }
+
     // Finder's standard ⌘⇧⌫ shortcut triggers Empty Trash on Quick Clean
     // (still gated by the native confirmation dialog and optional Touch ID).
     if (event.metaKey && event.shiftKey && !event.altKey && !event.ctrlKey && event.key === 'Backspace' && !isEditable(event.target)) {
@@ -591,11 +663,8 @@ function wire(): void {
 
     if (event.key === ' ' && !event.metaKey && !event.ctrlKey && !event.altKey && isQuickLookAvailable()) {
       if (isInteractiveControl(event.target)) return
-      const active = document.activeElement instanceof HTMLElement
-        ? document.activeElement.closest<HTMLElement>('[data-native-path][data-native-quicklook]')
-        : null
-      const candidate = active || (lastHoveredPathEl?.isConnected ? lastHoveredPathEl : null)
-      if (!candidate) return
+      const candidate = activePathTarget()
+      if (!candidate || !candidate.hasAttribute('data-native-quicklook')) return
       const { paths, index } = collectQuickLookTargets(candidate)
       if (paths.length === 0) return
       event.preventDefault()
@@ -674,9 +743,20 @@ function wire(): void {
     if (route) navigateTo(route)
   })
 
-  // Close floating Quick Look panel when navigating to another screen.
+  // Native macOS two-finger trackpad horizontal swipe Back / Forward.
+  const handleSwipe = createSwipeNavigator((direction) => {
+    if ((paletteBackdrop && !paletteBackdrop.hidden) || (shortcutsBackdrop && !shortcutsBackdrop.hidden))
+      return
+    hapticSelection()
+    if (direction === 'back') history.back()
+    else history.forward()
+  })
+  onTrackpadSwipe(handleSwipe)
+
+  // Close floating Quick Look panel and clear keyboard row selection on navigation.
   window.addEventListener('stx:navigate', () => {
     lastHoveredPathEl = null
+    clearFocusedRow()
     closeQuickLook()
   })
 }

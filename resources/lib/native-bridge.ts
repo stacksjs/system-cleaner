@@ -44,7 +44,18 @@ interface CraftExtendedHost {
       thermalState?: () => Promise<string>
       isLowPowerMode?: () => Promise<boolean>
     }
+    gestures?: {
+      onSwipe?: (callback: (swipe: TrackpadSwipeEvent) => void) => (() => void) | void
+    }
   }
+}
+
+export interface TrackpadSwipeEvent {
+  axis?: 'horizontal' | 'vertical'
+  phase?: 'began' | 'changed' | 'ended' | 'cancelled' | 'mayBegin' | ''
+  deltaX?: number
+  velocityX?: number
+  momentum?: boolean
 }
 
 function craftHost(): CraftExtendedHost['craft'] {
@@ -229,4 +240,60 @@ export function onFileDrop(callback: (paths: string[]) => void): () => void {
   }
   window.addEventListener('craft:fileDrop', handler)
   return () => window.removeEventListener('craft:fileDrop', handler)
+}
+
+/**
+ * Accumulates AppKit horizontal trackpad scroll gestures (`craft.gestures`)
+ * into Safari/Finder-style Back and Forward navigation, firing at most once
+ * per gesture and ignoring momentum tail events.
+ */
+export function createSwipeNavigator(
+  onNavigate: (direction: 'back' | 'forward') => void,
+  options?: { threshold?: number, cooldownMs?: number, now?: () => number },
+): (event: TrackpadSwipeEvent) => 'back' | 'forward' | null {
+  const threshold = options?.threshold ?? 110
+  const cooldownMs = options?.cooldownMs ?? 450
+  const now = options?.now ?? (() => Date.now())
+  let accumX = 0
+  let triggered = false
+  let lastFiredAt = 0
+
+  return (event: TrackpadSwipeEvent) => {
+    if (event.axis && event.axis !== 'horizontal') return null
+    if (event.momentum) return null
+    const phase = event.phase || ''
+    if (phase === 'began' || phase === 'mayBegin') {
+      accumX = 0
+      triggered = false
+      return null
+    }
+    if (phase === 'cancelled' || phase === 'ended') {
+      accumX = 0
+      triggered = false
+      return null
+    }
+    if (triggered) return null
+    const dx = typeof event.deltaX === 'number' && Number.isFinite(event.deltaX) ? event.deltaX : 0
+    accumX += dx
+    if (Math.abs(accumX) < threshold) return null
+    const ts = now()
+    if (ts - lastFiredAt < cooldownMs) return null
+    triggered = true
+    lastFiredAt = ts
+    const direction: 'back' | 'forward' = accumX > 0 ? 'back' : 'forward'
+    onNavigate(direction)
+    return direction
+  }
+}
+
+export function onTrackpadSwipe(callback: (event: TrackpadSwipeEvent) => void): () => void {
+  const subscribe = craftHost()?.gestures?.onSwipe
+  if (typeof subscribe !== 'function') return () => {}
+  try {
+    const off = subscribe(callback)
+    return typeof off === 'function' ? off : () => {}
+  }
+  catch {
+    return () => {}
+  }
 }
