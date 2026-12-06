@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.3...v1.2.4)
+
+## 🐛 Bug Fixes
+
+- **e2e**: wait for navigation links and toolbar breadcrumb before clicking ([0c85bbe](https://github.com/stacksjs/system-cleaner/commit/0c85bbe)) _(by Chris)_
+
+## ⚡ Performance Improvements
+
+- **desktop,store**: upgrade to zig-js-runtime v0.2.0 with stream Response fix and Mac App Store support ([c6b8dd6](https://github.com/stacksjs/system-cleaner/commit/c6b8dd6)) _(by Chris)_
+- **cli**: compile macOS arm64 CLI with slim zig-js-runtime v0.2.0 (40.4 MB -> 2.2 MB) ([307de35](https://github.com/stacksjs/system-cleaner/commit/307de35)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.2...v1.2.3)
 
 ## ⚡ Performance Improvements
