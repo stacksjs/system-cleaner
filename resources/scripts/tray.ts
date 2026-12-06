@@ -1,5 +1,5 @@
 /** The dedicated native tray page owns the status item and its popover. */
-import { app, globalShortcuts, nativeWindow } from '@stacksjs/desktop/browser'
+import { app, focus, globalShortcuts, nativeWindow } from '@stacksjs/desktop/browser'
 import { openDashboard, openSettings } from '../lib/app-windows'
 import { watchAppearance } from '../lib/appearance'
 import { postCleanupNotice, resolveNotificationRoute, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
@@ -68,7 +68,7 @@ function syncTrayTitle(): void {
 
 const LOW_DISK_KEY = 'systemcleaner-low-disk-alert-at'
 
-function maybeAlertLowDisk(reading: MenuBarReading & { disk?: { freeBytes?: number, usedPercent?: number } | null }): void {
+async function maybeAlertLowDisk(reading: MenuBarReading & { disk?: { freeBytes?: number, usedPercent?: number } | null }): Promise<void> {
   const freeBytes = reading?.disk?.freeBytes
   const usedPercent = reading?.disk?.usedPercent
   let lastAlertAt: number | null = null
@@ -78,6 +78,11 @@ function maybeAlertLowDisk(reading: MenuBarReading & { disk?: { freeBytes?: numb
   }
   catch {}
   if (!shouldAlertLowDisk({ enabled: readPref('notifyOnLowDisk'), freeBytes, usedPercent, lastAlertAt }))
+    return
+  // Respect macOS Focus / Do Not Disturb for background storage reminders so
+  // the alert waits until the user's Focus session ends.
+  const focusStatus = await focus.getStatus().catch(() => null)
+  if (focusStatus?.isFocused === true)
     return
   try { localStorage.setItem(LOW_DISK_KEY, String(Date.now())) }
   catch {}
@@ -102,7 +107,7 @@ Object.assign(window, {
   trayUpdateReading: (reading: MenuBarReading & { disk?: { freeBytes?: number, usedPercent?: number } | null }) => {
     lastReading = reading
     syncTrayTitle()
-    maybeAlertLowDisk(reading)
+    void maybeAlertLowDisk(reading)
     void getMacPowerState().then((power) => {
       const label = formatPowerNotice(power)
       window.dispatchEvent(new CustomEvent('systemcleaner:tray-power', { detail: label }))

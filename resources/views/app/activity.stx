@@ -107,6 +107,17 @@
       window.nativeNotify('Activity report saved.', { type: 'success', subtitle: 'Activity' });
     }
   },
+  async exportPdf() {
+    if (!this.history || typeof window.saveNativePDF !== 'function') return;
+    const res = await window.saveNativePDF({
+      title: 'Export Activity PDF',
+      defaultPath: 'systemcleaner-activity-' + this.year + '.pdf',
+      buttonLabel: 'Export PDF',
+    });
+    if (res && res.saved && window.nativeNotify) {
+      window.nativeNotify('Activity PDF saved.', { type: 'success', subtitle: 'Activity' });
+    }
+  },
 }">
   <header class='flex flex-wrap gap-3 items-start justify-between activity-heading'>
     <div>
@@ -115,6 +126,7 @@
     </div>
     <div class='flex gap-2 items-center'>
       <button type='button' class='btn btn-sm' :disabled='loading || !history' @click='exportReport()'>Export Report&hellip;</button>
+      <button type='button' class='btn btn-sm' :disabled='loading || !history' @click='exportPdf()'>Export PDF&hellip;</button>
       <button type='button' class='btn btn-sm' data-rescan :disabled='loading' @click='load()'>Refresh</button>
     </div>
   </header>

@@ -19,7 +19,7 @@
  * These are attached to `window` because their callers are `@click` handlers in
  * stx views and the x-data scripts, none of which are modules.
  */
-import { biometric, clipboard, fs, nativeWindow, shell, showMessageBox, showOpenDialog, showSaveDialog } from '@stacksjs/desktop/browser'
+import { biometric, clipboard, fs, nativeWindow, printing, shell, showMessageBox, showOpenDialog, showSaveDialog } from '@stacksjs/desktop/browser'
 
 import { postCleanupNotice, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { needsConfirmation, shouldNotifyAway } from '../lib/interruptions'
@@ -276,6 +276,37 @@ async function saveNativeFile(options: SaveFileOptions): Promise<{ saved: boolea
   }
 }
 
+/**
+ * Render the current screen directly to a PDF file using macOS AppKit
+ * `NSPrintOperation` (`printing.printToPDF`) and `NSSavePanel`.
+ */
+async function saveNativePDF(options?: { title?: string, defaultPath?: string, buttonLabel?: string }): Promise<{ saved: boolean, path?: string }> {
+  if (nativeWindow.available) {
+    try {
+      const result = await whileUserDecides(() => showSaveDialog({
+        title: options?.title || 'Export as PDF',
+        defaultPath: options?.defaultPath || 'systemcleaner-report.pdf',
+        buttonLabel: options?.buttonLabel || 'Export PDF',
+        filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+        canCreateDirectories: true,
+      }))
+      if (result.canceled || !result.filePath)
+        return { saved: false }
+      const printed = await printing.printToPDF(result.filePath)
+      if (!printed.ok)
+        return { saved: false }
+      hapticNotification('success')
+      return { saved: true, path: printed.path || result.filePath }
+    }
+    catch (error) {
+      await nativeAlert('Could not export PDF', error instanceof Error ? error.message : 'PDF export failed')
+      return { saved: false }
+    }
+  }
+  window.print()
+  return { saved: false }
+}
+
 export interface AwayNotice {
   title: string
   body?: string
@@ -480,6 +511,7 @@ declare global {
     quickLookPath: typeof quickLookPath
     nativeHaptic: typeof nativeHaptic
     saveNativeFile: typeof saveNativeFile
+    saveNativePDF: typeof saveNativePDF
     getMacPowerNotice: typeof getMacPowerNotice
     nativeConfirm: typeof nativeConfirm
     nativeAlert: typeof nativeAlert
@@ -497,6 +529,7 @@ window.openNativePath = openNativePath
 window.quickLookPath = quickLookPath
 window.nativeHaptic = nativeHaptic
 window.saveNativeFile = saveNativeFile
+window.saveNativePDF = saveNativePDF
 window.getMacPowerNotice = getMacPowerNotice
 window.nativeConfirm = nativeConfirm
 window.nativeAlert = nativeAlert
