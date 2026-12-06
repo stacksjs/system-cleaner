@@ -81,9 +81,9 @@ jobs:
           mkdir -p "$runtime_dir"
           curl --fail --location --proto '=https' \
             --output "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" \
-            "https://github.com/zig-utils/zig-js/releases/download/v0.2.0/zig-js-runtime-darwin-arm64.tar.gz"
+            "https://github.com/zig-utils/zig-js/releases/download/v0.2.1/zig-js-runtime-darwin-arm64.tar.gz"
           printf '%s  %s\n' \
-            "00ef7ce1e10bee71592e2847ae1cd7400dc3be99a6111d731a3477156bb5ac88" \
+            "e2770e8f6ff7bd6df71a019b9222984500d2fb54f27c00c43cfb302b32faa559" \
             "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" | shasum -a 256 --check
           tar -xzf "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" -C "$runtime_dir"
           chmod +x "$runtime_dir/zig-js-runtime"

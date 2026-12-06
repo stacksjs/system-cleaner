@@ -47,9 +47,9 @@ jobs:
           mkdir -p "$runtime_dir"
           curl --fail --location --proto '=https' \
             --output "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" \
-            "https://github.com/zig-utils/zig-js/releases/download/v0.2.0/zig-js-runtime-darwin-arm64.tar.gz"
+            "https://github.com/zig-utils/zig-js/releases/download/v0.2.1/zig-js-runtime-darwin-arm64.tar.gz"
           printf '%s  %s\n' \
-            "00ef7ce1e10bee71592e2847ae1cd7400dc3be99a6111d731a3477156bb5ac88" \
+            "e2770e8f6ff7bd6df71a019b9222984500d2fb54f27c00c43cfb302b32faa559" \
             "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" | shasum -a 256 --check
           tar -xzf "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" -C "$runtime_dir"
           chmod +x "$runtime_dir/zig-js-runtime"
@@ -80,6 +80,26 @@ jobs:
           bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")
           runtime_id=$(codesign -dv "$app/Contents/MacOS/craft-runtime" 2>&1 | sed -n 's/^Identifier=//p')
           test -n "$bundle_id" && test "$runtime_id" = "$bundle_id"
+
+      - name: Smoke-test signed launcher startup (agent + runtimeSupports + craft-runtime)
+        run: |
+          app=storage/framework/desktop-dist/SystemCleaner.app
+          log="$RUNNER_TEMP/launcher-smoke.log"
+          "$app/Contents/MacOS/SystemCleaner" >"$log" 2>&1 &
+          pid=$!
+          sleep 4
+          if ! kill -0 "$pid" 2>/dev/null; then
+            echo "Launcher exited prematurely:"
+            cat "$log"
+            exit 1
+          fi
+          kill -TERM "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          cat "$log"
+          if grep -q "Error: The pinned Craft runtime" "$log"; then
+            echo "Launcher failed craft-runtime probe!"
+            exit 1
+          fi
 
       - name: Require the notarized installer and manifest
         env:

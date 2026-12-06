@@ -89,13 +89,10 @@ async function compileCliWithZigJs(runtimePath: string, outfile: string): Promis
     'if(!globalThis.process.stdin)globalThis.process.stdin={isTTY:false,on(){return this},once(){return this},off(){return this},removeListener(){return this},resume(){return this},pause(){return this},setRawMode(){return this}};',
     'const _osM=globalThis.__zigjs_require("node:os");if(!_osM.networkInterfaces)_osM.networkInterfaces=()=>({});',
     'const _oST=globalThis.setTimeout,_oCT=globalThis.clearTimeout,_oSI=globalThis.setInterval,_oCI=globalThis.clearInterval;',
-    'globalThis.clearTimeout=(t)=>_oCT(t&&typeof t==="object"?t._id:t);',
-    'globalThis.clearInterval=(t)=>_oCI(t&&typeof t==="object"?t._id:t);',
-    'globalThis.setTimeout=(f,d,...a)=>{const id=_oST(f,d,...a);return{_id:id,[Symbol.toPrimitive](){return id},unref(){_oCT(id);return this},ref(){return this}}};',
-    'globalThis.setInterval=(f,d,...a)=>{const id=_oSI(f,d,...a);return{_id:id,[Symbol.toPrimitive](){return id},unref(){_oCI(id);return this},ref(){return this}}};',
-    'const _oR=globalThis.Response;',
-    'globalThis.Response=class extends _oR{constructor(b,i){if(b&&typeof b==="object"&&typeof b.getReader==="function"&&!(b instanceof Uint8Array)){super("",i);this._zs=b}else{super(b,i)}}async text(){if(!this._zs)return super.text();const r=this._zs.getReader(),d=new TextDecoder(),p=[];while(true){const{done,value}=await r.read();if(done)break;if(value)p.push(typeof value==="string"?value:d.decode(value,{stream:true}))}p.push(d.decode());return p.join("")}async json(){return JSON.parse(await this.text())}async arrayBuffer(){if(!this._zs)return super.arrayBuffer();const r=this._zs.getReader(),c=[];while(true){const{done,value}=await r.read();if(done)break;if(value)c.push(value instanceof Uint8Array?value:new TextEncoder().encode(String(value)))}const n=c.reduce((a,b)=>a+b.byteLength,0),u=new Uint8Array(n);let o=0;for(const x of c){u.set(x,o);o+=x.byteLength}return u.buffer}};',
-    'globalThis.Response.json=_oR.json;globalThis.Response.redirect=_oR.redirect;',
+    'globalThis.clearTimeout=(t)=>_oCT(t&&typeof t==="object"&&"_id" in t?t._id:t);',
+    'globalThis.clearInterval=(t)=>_oCI(t&&typeof t==="object"&&"_id" in t?t._id:t);',
+    'globalThis.setTimeout=(f,d,...a)=>{const id=_oST(f,d,...a);if(id&&typeof id==="object"&&typeof id.unref==="function")return id;return{_id:id,[Symbol.toPrimitive](){return id},unref(){return this},ref(){return this}}};',
+    'globalThis.setInterval=(f,d,...a)=>{const id=_oSI(f,d,...a);if(id&&typeof id==="object"&&typeof id.unref==="function")return id;return{_id:id,[Symbol.toPrimitive](){return id},unref(){return this},ref(){return this}}};',
   ].join('\n')
   const rawCode = (await built.outputs[0].text())
     .replace(/^#![^\n]*\n/, '')
