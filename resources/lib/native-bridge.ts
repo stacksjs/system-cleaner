@@ -189,6 +189,28 @@ export function setWindowAlwaysOnTop(enabled: boolean): void {
     void Promise.resolve(fn(enabled)).catch(() => {})
 }
 
+export interface DropTargetCopy {
+  title: string
+  detail: string
+}
+
+export function describeDropTarget(pathname: string): DropTargetCopy {
+  const route = pathname.replace(/\/$/, '')
+  if (route === '/app/disk')
+    return { title: 'Drop folder to map Disk Usage', detail: 'Builds a sunburst breakdown of everything inside.' }
+  if (route === '/app/large-files')
+    return { title: 'Drop folder to find Large Files', detail: 'Scans the dropped folder for the biggest items.' }
+  if (route === '/app/duplicates')
+    return { title: 'Drop folder to find Duplicates', detail: 'Compares exact file hashes inside the dropped folder.' }
+  if (route === '/app/similar')
+    return { title: 'Drop folder to find Similar Photos', detail: 'Groups burst shots and near-duplicate images inside.' }
+  if (route === '/app/maintenance')
+    return { title: 'Drop items to add to Secure Erase', detail: 'Queues the dropped files or folders for shredding.' }
+  if (route === '/app/applications')
+    return { title: 'Drop an .app bundle to review leftovers', detail: 'Inspects the app and every support file it leaves behind.' }
+  return { title: 'Drop a folder or app anywhere', detail: 'Folders open in Disk Usage; .app bundles open in Installed Apps.' }
+}
+
 export function onFileDrop(callback: (paths: string[]) => void): () => void {
   const handler = (event: Event) => {
     const detail = (event as CustomEvent<{ paths?: unknown[] }>).detail

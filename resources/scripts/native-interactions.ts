@@ -17,7 +17,7 @@ import { contextMenu, dragOut, isDragOutAvailable, nativeWindow } from '@stacksj
 import type { ContextMenuItem } from '@stacksjs/desktop/browser'
 import { openSettings } from '../lib/app-windows'
 import { resolveNotificationRoute } from '../lib/cleanup-notifications'
-import { closeQuickLook, hapticSelection, isQuickLookAvailable, onFileDrop, onNotificationClick, previewWithQuickLook } from '../lib/native-bridge'
+import { closeQuickLook, describeDropTarget, hapticSelection, isQuickLookAvailable, onFileDrop, onNotificationClick, previewWithQuickLook } from '../lib/native-bridge'
 
 let lastHoveredPathEl: HTMLElement | null = null
 
@@ -357,8 +357,59 @@ function wire(): void {
       hapticSelection()
   }, { passive: true })
 
-  // Native Finder drop onto the window.
-  onFileDrop(handleDroppedPaths)
+  // Native Finder drop onto the window, paired with a frosted drop-target
+  // indicator so hovering a file or folder from Finder shows what will happen.
+  let dragDepth = 0
+  let dropHideTimer: ReturnType<typeof setTimeout> | null = null
+  const dropOverlay = document.querySelector<HTMLElement>('[data-native-drop-overlay]')
+  const dropTitle = document.querySelector<HTMLElement>('[data-native-drop-title]')
+  const dropDetail = document.querySelector<HTMLElement>('[data-native-drop-detail]')
+
+  function hideDropOverlay(): void {
+    dragDepth = 0
+    if (dropHideTimer) {
+      clearTimeout(dropHideTimer)
+      dropHideTimer = null
+    }
+    if (dropOverlay) dropOverlay.hidden = true
+  }
+
+  function showDropOverlay(): void {
+    if (!dropOverlay) return
+    const copy = describeDropTarget(location.pathname)
+    if (dropTitle) dropTitle.textContent = copy.title
+    if (dropDetail) dropDetail.textContent = copy.detail
+    dropOverlay.hidden = false
+    if (dropHideTimer) clearTimeout(dropHideTimer)
+    dropHideTimer = setTimeout(hideDropOverlay, 1200)
+  }
+
+  function isExternalFileDrag(event: DragEvent): boolean {
+    const types = event.dataTransfer?.types
+    return Boolean(types && Array.from(types).includes('Files'))
+  }
+
+  window.addEventListener('dragenter', (event) => {
+    if (!isExternalFileDrag(event)) return
+    dragDepth += 1
+    showDropOverlay()
+  })
+  window.addEventListener('dragover', (event) => {
+    if (!isExternalFileDrag(event)) return
+    event.preventDefault()
+    showDropOverlay()
+  })
+  window.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1)
+    if (dragDepth === 0) hideDropOverlay()
+  })
+  window.addEventListener('drop', hideDropOverlay)
+  window.addEventListener('blur', hideDropOverlay)
+
+  onFileDrop((paths) => {
+    hideDropOverlay()
+    handleDroppedPaths(paths)
+  })
 
   // Clicking a Notification Center banner brings the relevant screen forward.
   onNotificationClick((notificationId) => {

@@ -1324,6 +1324,31 @@ const localAgent = isLocalAgent()
     @container page (max-height: 760px) {
       .hub:has(> .sandbox-banner) .hub-lede { display: none; }
     }
+    .native-drop-overlay {
+      position: fixed; inset: 12px; z-index: 95;
+      display: grid; place-items: center;
+      border: 2px dashed var(--accent); border-radius: 16px;
+      background: color-mix(in srgb, var(--app-bg) 70%, transparent);
+      backdrop-filter: blur(18px) saturate(180%);
+      -webkit-backdrop-filter: blur(18px) saturate(180%);
+      pointer-events: none;
+    }
+    .native-drop-overlay[hidden] { display: none; }
+    .native-drop-card {
+      display: flex; align-items: center; gap: 14px; max-width: 440px;
+      padding: 16px 22px; border-radius: 14px;
+      border: .5px solid color-mix(in srgb, var(--ink) 16%, transparent);
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      box-shadow: 0 18px 44px rgb(0 0 0 / .24);
+    }
+    .native-drop-icon {
+      display: grid; place-items: center; width: 42px; height: 42px; flex: none;
+      border-radius: 12px; background: var(--accent-soft); color: var(--accent);
+    }
+    .native-drop-icon > span { width: 22px; height: 22px; }
+    .native-drop-copy { display: flex; flex-direction: column; gap: 3px; }
+    .native-drop-copy strong { color: var(--ink); font-size: 14px; font-weight: 600; }
+    .native-drop-copy span { color: var(--secondary); font-size: 12.5px; line-height: 1.4; }
     @yield('styles')
   </style>
 </head>
@@ -1338,6 +1363,15 @@ const localAgent = isLocalAgent()
           @yield('body')
         </main>
         <RemovalActivity />
+      </div>
+      <div class='native-drop-overlay' data-native-drop-overlay hidden aria-hidden='true'>
+        <div class='native-drop-card'>
+          <div class='native-drop-icon'><span class='i-lucide-folder-down'></span></div>
+          <div class='native-drop-copy'>
+            <strong data-native-drop-title>Drop a folder or app anywhere</strong>
+            <span data-native-drop-detail>Folders open in Disk Usage; .app bundles open in Installed Apps.</span>
+          </div>
+        </div>
       </div>
     @else
       <main class='main' data-stx-content>
