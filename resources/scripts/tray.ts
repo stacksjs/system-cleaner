@@ -2,7 +2,8 @@
 import { app, nativeWindow } from '@stacksjs/desktop/browser'
 import { openDashboard, openSettings } from '../lib/app-windows'
 import { watchAppearance } from '../lib/appearance'
-import { postCleanupNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
+import { postCleanupNotice, resolveNotificationRoute, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
+import { onNotificationClick } from '../lib/native-bridge'
 
 // The published SystemTray wrapper does not expose setTitle, and sends object
 // payloads where this Craft API takes strings/arrays. Use its documented tray API.
@@ -16,31 +17,33 @@ interface TrayBridge {
 type TrayMenuItem = { title: string, label: string, action: string } | { type: 'separator', separator: true }
 interface TrayHost { tray?: TrayBridge, window?: { hide?: () => void, show?: () => void } }
 const host = (window as unknown as { craft?: TrayHost }).craft
+const dashboardChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('systemcleaner-dashboard') : null
 
 function report(error: unknown): void {
   window.dispatchEvent(new CustomEvent('systemcleaner:tray-error', { detail: error instanceof Error ? error.message : 'Could not open the window. Please try again.' }))
 }
 
 function hide(): void { host?.window?.hide?.() }
-async function openApp(): Promise<void> {
+async function openApp(href = '/app'): Promise<void> {
   try {
     await app.showDockIcon()
-    await openDashboard()
+    await openDashboard(href)
+    if (href !== '/app') dashboardChannel?.postMessage({ action: 'navigate', href })
     hide()
   }
   catch (error) { report(error) }
 }
-async function settings(): Promise<void> {
+async function settings(pane?: 'software-update'): Promise<void> {
   try {
-    await openSettings()
+    await openSettings(pane)
     hide()
   }
   catch (error) { report(error) }
 }
 
 Object.assign(window, {
-  trayOpenApp: openApp,
-  trayOpenSettings: settings,
+  trayOpenApp: () => openApp('/app'),
+  trayOpenSettings: () => settings(),
   trayHide: hide,
   trayQuit: () => app.quit(),
   trayUpdateTooltip: (summary: string) => host?.tray?.setTooltip(`SystemCleaner: ${summary}`),
@@ -63,19 +66,50 @@ async function install(): Promise<void> {
   const item = (title: string, action: string): TrayMenuItem => ({ title, label: title, action })
   const channel = new BroadcastChannel(TRAY_CHANNEL)
   channel.addEventListener('message', event => {
-    if (event.data?.action === 'show') host.window?.show?.()
-    if (event.data?.action === 'cleanup-notice' && typeof event.data.title === 'string' && typeof event.data.body === 'string') {
-      const subtitle = typeof event.data.subtitle === 'string' ? event.data.subtitle : undefined
-      void postCleanupNotice(event.data.title, event.data.body, subtitle)
+    const data = event.data as { action?: string, title?: unknown, body?: unknown, subtitle?: unknown, sound?: unknown, route?: unknown } | undefined
+    if (!data) return
+    if (data.action === 'show') host.window?.show?.()
+    if ((data.action === 'cleanup-notice' || data.action === 'system-notice') && typeof data.title === 'string' && typeof data.body === 'string') {
+      const subtitle = typeof data.subtitle === 'string' ? data.subtitle : undefined
+      const sound = typeof data.sound === 'string' ? data.sound : undefined
+      const route = typeof data.route === 'string' ? data.route : undefined
+      const opts = sound || route ? { ...(sound ? { sound } : {}), ...(route ? { route } : {}) } : undefined
+      if (data.action === 'cleanup-notice')
+        void postCleanupNotice(data.title, data.body, subtitle, opts)
+      else
+        void sendNativeNotice(data.title, data.body, subtitle, opts)
     }
   })
+
+  // Clicking a macOS Notification Center banner wakes the relevant screen.
+  onNotificationClick((notificationId) => {
+    const route = resolveNotificationRoute(notificationId)
+    if (route === 'settings:software-update') {
+      void settings('software-update')
+      return
+    }
+    void openApp(route && route.startsWith('/app') ? route : '/app')
+  })
+
   await tray.setMenu([
-    item('Open SystemCleaner', 'open-app'), item('Settings…', 'settings'),
-    { type: 'separator', separator: true }, item('Refresh Stats', 'refresh-stats'),
-    { type: 'separator', separator: true }, item('Quit SystemCleaner', 'quit'),
+    item('Open SystemCleaner', 'open-app'),
+    { type: 'separator', separator: true },
+    item('Quick Clean…', 'open-cleanup'),
+    item('Disk Usage…', 'open-disk'),
+    item('Large Files…', 'open-large-files'),
+    item('Updates…', 'open-updates'),
+    { type: 'separator', separator: true },
+    item('Refresh Stats', 'refresh-stats'),
+    item('Settings…', 'settings'),
+    { type: 'separator', separator: true },
+    item('Quit SystemCleaner', 'quit'),
   ])
   tray.onMenuAction(({ action }) => {
-    if (action === 'open-app') void openApp()
+    if (action === 'open-app') void openApp('/app')
+    if (action === 'open-cleanup') void openApp('/app/cleanup')
+    if (action === 'open-disk') void openApp('/app/disk')
+    if (action === 'open-large-files') void openApp('/app/large-files')
+    if (action === 'open-updates') void openApp('/app/updates')
     if (action === 'settings') void settings()
     if (action === 'refresh-stats') window.dispatchEvent(new Event('systemcleaner:tray-refresh'))
     if (action === 'quit') void app.quit()
@@ -88,7 +122,7 @@ async function install(): Promise<void> {
     hide()
   }
   else {
-    await openApp()
+    await openApp('/app')
   }
 }
 

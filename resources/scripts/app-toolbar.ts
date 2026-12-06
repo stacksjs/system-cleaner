@@ -1,3 +1,6 @@
+import { nativeWindow } from '@stacksjs/desktop/browser'
+import { syncDockBadge } from '../lib/native-bridge'
+import { PREFS_KEY } from '../lib/preferences'
 import { sectionForPath } from '../lib/sections'
 
 /**
@@ -66,17 +69,25 @@ function loadProfile(): void {
  * The summary endpoint is cached on the agent side, so this is cheap enough to
  * ask for on every load.
  */
+let lastKnownUpdates = 0
+
 function loadUpdateCount(): void {
   const badge = document.querySelector<HTMLElement>('[data-updates-badge]')
-  if (!badge)
-    return
 
-  fetch('/api/updates-summary', { method: 'POST' })
-    .then(r => r.json())
-    .then((d: { success?: boolean, total?: number }) => {
-      const total = d?.success ? (d.total || 0) : 0
-      badge.textContent = total > 99 ? '99+' : String(total)
-      badge.toggleAttribute('hidden', total === 0)
+  Promise.all([
+    fetch('/api/updates-summary', { method: 'POST' }).then(r => r.json()).catch(() => null),
+    fetch('/api/self-update/status', { method: 'POST' }).then(r => r.json()).catch(() => null),
+  ])
+    .then(([summary, self]: [{ success?: boolean, total?: number } | null, { stage?: string } | null]) => {
+      const macUpdates = summary?.success ? (summary.total || 0) : 0
+      const selfWaiting = self?.stage === 'available' || self?.stage === 'ready' ? 1 : 0
+      const total = macUpdates + selfWaiting
+      lastKnownUpdates = total
+      if (badge) {
+        badge.textContent = total > 99 ? '99+' : String(total)
+        badge.toggleAttribute('hidden', total === 0)
+      }
+      syncDockBadge(total)
     })
     .catch(() => {})
 }
@@ -245,6 +256,12 @@ function syncTitle(): void {
     title.append(link, separator)
   }
   title.append(current)
+  const label = place.tool ? place.tool.label : place.section.label
+  const windowTitle = place.section.id === 'overview' && !place.tool
+    ? 'SystemCleaner'
+    : `${label} — SystemCleaner`
+  document.title = windowTitle
+  void nativeWindow.setTitle(windowTitle)
 }
 
 function syncSidebar(): void {
@@ -302,10 +319,15 @@ function wireToolbar(): void {
   window.addEventListener('popstate', syncHistory)
   wireMenu()
   syncTopNav()
+  syncTitle()
   syncSidebar()
   syncHistory()
   loadProfile()
   loadUpdateCount()
+  window.addEventListener('storage', (event) => {
+    if (event.key === PREFS_KEY || event.key === null)
+      syncDockBadge(lastKnownUpdates)
+  })
   setInterval(() => {
     if (!document.hidden) loadUpdateCount()
   }, 300_000)

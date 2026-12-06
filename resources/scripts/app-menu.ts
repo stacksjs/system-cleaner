@@ -15,11 +15,11 @@
  * Both rules are in `docs/guide/desktop.md`; both cost a build here before they
  * were written down.
  */
-import { menu, standardMenus, windowEvents } from '@stacksjs/desktop/browser'
+import { menu, spotlight, standardMenus, windowEvents } from '@stacksjs/desktop/browser'
 import { openDashboard, openSettings } from '../lib/app-windows'
 import { SECTIONS, SETTINGS_PATH, SIDEBAR_SHORTCUTS } from '../lib/sections'
 
-type DashboardCommand = { action: 'navigate', href: string } | { action: 'rescan' | 'sidebar' }
+type DashboardCommand = { action: 'navigate', href: string } | { action: 'rescan' | 'sidebar' | 'back' | 'forward' }
 const isTray = location.pathname === '/app/tray'
 const dashboardChannel = new BroadcastChannel('systemcleaner-dashboard')
 function inDashboard(command: DashboardCommand): boolean {
@@ -33,6 +33,8 @@ dashboardChannel.addEventListener('message', event => {
   if (command.action === 'navigate') go(command.href)
   if (command.action === 'rescan') rescan()
   if (command.action === 'sidebar') toggleSidebar()
+  if (command.action === 'back') history.back()
+  if (command.action === 'forward') history.forward()
 })
 
 const SCREENS = [
@@ -104,6 +106,17 @@ function toggleSidebar(): void {
     root.removeAttribute('data-sidebar-collapsed')
   else
     root.setAttribute('data-sidebar-collapsed', 'true')
+  void menu.setItemLabel('view-sidebar', collapsed ? 'Hide Sidebar' : 'Show Sidebar').catch(() => {})
+}
+
+function goBack(): void {
+  if (inDashboard({ action: 'back' })) return
+  history.back()
+}
+
+function goForward(): void {
+  if (inDashboard({ action: 'forward' })) return
+  history.forward()
 }
 
 /** Re-run whatever the current screen calls a scan. */
@@ -151,12 +164,16 @@ function withSettingsItem(menus: ReturnType<typeof standardMenus.leading>): type
     shortcut: 'cmd+,',
     onClick: () => { void openSettings() },
   }
+  const checkUpdates = {
+    label: 'Check for Updates…',
+    onClick: () => { void openSettings('software-update') },
+  }
 
   // After About and its separator when there is one, which is where every Mac
   // app puts it; first otherwise.
   const separator = appMenu.items.findIndex(item => (item as { separator?: boolean }).separator)
   const at = separator === -1 ? 0 : separator + 1
-  appMenu.items.splice(at, 0, settings, { separator: true })
+  appMenu.items.splice(at, 0, settings, checkUpdates, { separator: true })
   return menus
 }
 
@@ -172,9 +189,11 @@ function installMenu(hasTray: boolean): void {
             channel.postMessage({ action: 'show' })
             channel.close()
           } }] : []),
+          { label: 'Back', shortcut: 'cmd+[', onClick: goBack },
+          { label: 'Forward', shortcut: 'cmd+]', onClick: goForward },
           { label: 'Rescan', shortcut: 'cmd+r', onClick: rescan },
           { separator: true },
-          { label: 'Hide Sidebar', shortcut: 'cmd+alt+s', onClick: toggleSidebar },
+          { id: 'view-sidebar', label: 'Hide Sidebar', shortcut: 'cmd+alt+s', onClick: toggleSidebar },
           { separator: true },
           ...SCREENS.map(screen => ({
             label: screen.label,
@@ -192,12 +211,33 @@ function installMenu(hasTray: boolean): void {
   })
 }
 
+function indexInSpotlight(): void {
+  const items = [
+    ...SECTIONS.map(section => ({
+      id: `section:${section.id}`,
+      title: `SystemCleaner — ${section.label}`,
+      description: section.lede,
+      keywords: ['SystemCleaner', section.label, ...section.tools.map(t => t.label)],
+    })),
+    ...SECTIONS.flatMap(section => section.tools.map(tool => ({
+      id: `tool:${tool.id}`,
+      title: `${tool.label} — SystemCleaner`,
+      description: tool.description,
+      keywords: ['SystemCleaner', section.label, tool.label],
+    }))),
+  ]
+  void spotlight.index(items).catch(() => {})
+}
+
 void fetch('/api/platform', { method: 'POST', cache: 'no-store' })
   .then(response => response.json())
   .then((info: { platform?: string, sandbox?: { sandboxed?: boolean } }) => {
     // Native menu callbacks belong to the primary page. On macOS the tray
     // owns the app menu and routes dashboard commands to its retained window.
     const hasTray = info.platform === 'macos' && !info.sandbox?.sandboxed
-    if (!hasTray || isTray) installMenu(hasTray)
+    if (!hasTray || isTray) {
+      installMenu(hasTray)
+      if (info.platform === 'macos') indexInSpotlight()
+    }
   })
   .catch(() => installMenu(false))

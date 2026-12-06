@@ -68,6 +68,16 @@
                 data-option='colorMode' data-value='system'>Auto</button>
       </div>
     </div>
+    <div class='set-card-row'>
+      <span class='set-card-row-text'>
+        <span class='set-card-label'>Match macOS accent color</span>
+        <span class='set-card-hint'>Follow the accent color chosen in System Settings › Appearance.</span>
+      </span>
+      <button class='set-switch' type='button' role='switch' aria-checked='false'
+              aria-label='Match macOS accent color' data-switch='matchSystemAccent'>
+        <span class='set-knob' aria-hidden='true'></span>
+      </button>
+    </div>
   </div>
   <p class='set-card-note'>
     Auto follows the Mac, including a sunset switch. Light and Dark pin the app
@@ -115,6 +125,36 @@
       </span>
       <button class='set-switch' type='button' role='switch' aria-checked='false'
               aria-label='Notify when an update is available' data-switch='notifyOnUpdate'>
+        <span class='set-knob' aria-hidden='true'></span>
+      </button>
+    </div>
+    <div class='set-card-row'>
+      <span class='set-card-row-text'>
+        <span class='set-card-label'>Badge Dock icon</span>
+        <span class='set-card-hint'>Show the count of waiting updates on the SystemCleaner Dock icon.</span>
+      </span>
+      <button class='set-switch' type='button' role='switch' aria-checked='false'
+              aria-label='Badge Dock icon with update count' data-switch='dockBadge'>
+        <span class='set-knob' aria-hidden='true'></span>
+      </button>
+    </div>
+    <div class='set-card-row'>
+      <span class='set-card-row-text'>
+        <span class='set-card-label'>Sound effects</span>
+        <span class='set-card-hint'>Play macOS notification sounds on completed cleanups and alerts.</span>
+      </span>
+      <button class='set-switch' type='button' role='switch' aria-checked='false'
+              aria-label='Play macOS sound effects' data-switch='soundEffects'>
+        <span class='set-knob' aria-hidden='true'></span>
+      </button>
+    </div>
+    <div class='set-card-row'>
+      <span class='set-card-row-text'>
+        <span class='set-card-label'>Haptic feedback</span>
+        <span class='set-card-hint'>Subtle Force Touch trackpad taps on confirmations, toggles and completions.</span>
+      </span>
+      <button class='set-switch' type='button' role='switch' aria-checked='false'
+              aria-label='Enable trackpad haptic feedback' data-switch='hapticFeedback'>
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>

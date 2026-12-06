@@ -71,13 +71,52 @@
     if (seconds < 1) return '';
     return seconds >= 60 ? Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's' : seconds + 's';
   },
+  async exportReport() {
+    if (!this.history || typeof window.saveNativeFile !== 'function') return;
+    const h = this.history;
+    const lines = [
+      '# SystemCleaner Activity Report (' + this.year + ')',
+      '',
+      'Generated: ' + new Date().toLocaleString(),
+      '',
+      '## Lifetime',
+      '- App launches: ' + this.count(h.lifetime.launches),
+      '- App exits: ' + this.count(h.lifetime.exits),
+      '- Actions triggered: ' + this.count(h.lifetime.actions),
+      '- Permanently removed: ' + this.bytes(h.lifetime.cleanup.permanentBytes) + ' (' + this.count(h.lifetime.cleanup.permanentItems) + ' recorded removals)',
+      '',
+      '## ' + this.year + ' Review',
+      '- App launches: ' + this.count(h.period.launches),
+      '- Window opens: ' + this.count(h.period.windows),
+      '- Actions triggered: ' + this.count(h.period.actions),
+      '- Permanently removed: ' + this.bytes(h.period.cleanup && h.period.cleanup.permanentBytes),
+      '- Moved to Trash: ' + this.bytes(h.period.cleanup && h.period.cleanup.trashedBytes),
+      '',
+      '## Recent Activity',
+      ...(h.timeline || []).map(ev => '- [' + this.date(ev.startedAt) + '] ' + ev.label + ' — ' + this.status(ev)),
+      '',
+    ];
+    const res = await window.saveNativeFile({
+      title: 'Export Activity Report',
+      defaultPath: 'systemcleaner-activity-' + this.year + '.md',
+      buttonLabel: 'Export',
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+      content: lines.join('\n'),
+    });
+    if (res && res.saved && window.nativeNotify) {
+      window.nativeNotify('Activity report saved.', { type: 'success', subtitle: 'Activity' });
+    }
+  },
 }">
   <header class='flex flex-wrap gap-3 items-start justify-between activity-heading'>
     <div>
       <h1>Activity</h1>
       <p>App sessions, actions, and cleanup history saved on this device.</p>
     </div>
-    <button type='button' class='btn btn-sm' data-rescan :disabled='loading' @click='load()'>Refresh</button>
+    <div class='flex gap-2 items-center'>
+      <button type='button' class='btn btn-sm' :disabled='loading || !history' @click='exportReport()'>Export Report&hellip;</button>
+      <button type='button' class='btn btn-sm' data-rescan :disabled='loading' @click='load()'>Refresh</button>
+    </div>
   </header>
 
   <p class='activity-note' role='status' x-show='loading && !history'>Loading activity…</p>

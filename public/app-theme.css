@@ -81,3 +81,22 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root { --material-opacity: 100%; }
 }
+
+:root[data-reduce-transparency='true'] {
+  --material-opacity: 100%;
+}
+
+:root[data-increase-contrast='true'] {
+  --line: rgba(60, 60, 67, .32);
+  --line-soft: rgba(60, 60, 67, .2);
+}
+
+:root.dark[data-increase-contrast='true'] {
+  --line: rgba(255, 255, 255, .26);
+  --line-soft: rgba(255, 255, 255, .16);
+}
+
+:root[data-native-accent='true'] {
+  --accent: var(--native-accent);
+  --accent-fill: var(--native-accent-fill);
+}

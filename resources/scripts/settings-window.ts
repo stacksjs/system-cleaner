@@ -18,10 +18,11 @@
  */
 import { nativeAutoLaunch, nativeWindow } from '@stacksjs/desktop/browser'
 
-import { COLOR_MODES, currentColorMode, setColorMode, watchAppearance } from '../lib/appearance'
+import { COLOR_MODES, currentColorMode, setColorMode, syncSystemAppearanceTraits, watchAppearance } from '../lib/appearance'
 import type { ColorMode } from '../lib/appearance'
 import { SETTINGS_CHANNEL } from '../lib/app-windows'
 import { sendNativeNotice } from '../lib/cleanup-notifications'
+import { hapticSelection, syncDockBadge } from '../lib/native-bridge'
 import { PREF_DEFAULTS, PREFS_KEY, readPref } from '../lib/preferences'
 
 /** Which pane was open when Settings was last closed. */
@@ -125,9 +126,12 @@ function showPane(id: string): void {
     else row.removeAttribute('aria-current')
   }
 
+  const paneTitle = shown.getAttribute('data-pane-title') || id
   const title = document.querySelector<HTMLElement>('.set-pane-title')
   if (title)
-    title.textContent = shown.getAttribute('data-pane-title') || id
+    title.textContent = paneTitle
+  document.title = `Settings — ${paneTitle}`
+  void nativeWindow.setTitle(`Settings — ${paneTitle}`)
 
   // Scrolled to the top, because it is a different screen — not a continuation
   // of the one that was there.
@@ -673,8 +677,10 @@ function wire(): void {
     const option = target.closest<HTMLElement>('[data-option]')
     if (option) {
       const value = option.getAttribute('data-value')
-      if (option.getAttribute('data-option') === 'colorMode' && COLOR_MODES.includes(value as ColorMode))
+      if (option.getAttribute('data-option') === 'colorMode' && COLOR_MODES.includes(value as ColorMode)) {
+        hapticSelection()
         setColorMode(value as ColorMode)
+      }
       return
     }
 
@@ -682,6 +688,7 @@ function wire(): void {
     if (toggle && !toggle.disabled) {
       const id = toggle.getAttribute('data-switch') || ''
       const next = !toggle.hasAttribute('data-on')
+      hapticSelection()
 
       if (id === 'openAtLogin') {
         void toggleOpenAtLogin()
@@ -704,6 +711,8 @@ function wire(): void {
       else if (id in PREF_DEFAULTS) {
         writePref(id, next)
         syncSwitch(id, next)
+        if (id === 'dockBadge' && !next) syncDockBadge(0)
+        if (id === 'matchSystemAccent') void syncSystemAppearanceTraits()
       }
       return
     }
