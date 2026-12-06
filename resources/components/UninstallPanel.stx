@@ -36,7 +36,7 @@
       <span class='tbl-count' x-text="scan ? (scan.remnants.length + ' items · ' + scan.totalRemnantFormatted) : ''"></span>
     </div>
     <div style='display: flex; gap: var(--space-tight);'>
-      <button class='btn btn-sm' @click='toggleAllRemnants()'
+      <button class='btn btn-sm' data-native-select-all @click='toggleAllRemnants()'
         x-text="allRemnantsChosen() ? 'Deselect Leftovers' : 'Select Leftovers'">Select Leftovers</button>
       <button class='btn btn-sm' @click='close()'>Close</button>
     </div>
@@ -240,7 +240,7 @@
         x-text="orphansScanned ? (orphans.length + ' items · ' + fmtBytes(orphanBytes)) : ''">scanning…</span>
     </div>
     <div style='display: flex; gap: var(--space-tight);'>
-      <button class='btn btn-sm' @click='toggleAllOrphans()' x-show='orphans.length > 0'
+      <button class='btn btn-sm' data-native-select-all @click='toggleAllOrphans()' x-show='orphans.length > 0'
         x-text="allOrphansSelected() ? 'Deselect All' : 'Select All'">Select All</button>
       <button class='btn btn-sm' @click='loadOrphans()' :disabled='orphansLoading'
         x-text="orphansScanned ? 'Rescan' : 'Scan for Leftovers'">Scan for Leftovers</button>

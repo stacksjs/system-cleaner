@@ -17,10 +17,10 @@
  */
 import { menu, nativeWindow, printing, spotlight, standardMenus, touchbar, windowEvents } from '@stacksjs/desktop/browser'
 import { openDashboard, openSettings } from '../lib/app-windows'
-import { hapticSelection, setWindowAlwaysOnTop } from '../lib/native-bridge'
+import { centerWindow, hapticSelection, setWindowAlwaysOnTop } from '../lib/native-bridge'
 import { SECTIONS, SETTINGS_PATH, SIDEBAR_SHORTCUTS } from '../lib/sections'
 
-type DashboardCommand = { action: 'navigate', href: string } | { action: 'rescan' | 'sidebar' | 'back' | 'forward' | 'print' | 'float' }
+type DashboardCommand = { action: 'navigate', href: string } | { action: 'rescan' | 'sidebar' | 'back' | 'forward' | 'print' | 'float' | 'center' }
 const isTray = location.pathname === '/app/tray'
 const dashboardChannel = new BroadcastChannel('systemcleaner-dashboard')
 function inDashboard(command: DashboardCommand): boolean {
@@ -38,6 +38,7 @@ dashboardChannel.addEventListener('message', event => {
   if (command.action === 'forward') history.forward()
   if (command.action === 'print') void printScreen()
   if (command.action === 'float') toggleFloatOnTop()
+  if (command.action === 'center') centerActiveWindow()
 })
 
 const SCREENS = [
@@ -125,6 +126,12 @@ function toggleFloatOnTop(): void {
   setWindowAlwaysOnTop(floatingOnTop)
   hapticSelection()
   void (floatingOnTop ? menu.checkItem('win-float') : menu.uncheckItem('win-float')).catch(() => {})
+}
+
+function centerActiveWindow(): void {
+  if (inDashboard({ action: 'center' })) return
+  centerWindow()
+  hapticSelection()
 }
 
 async function printScreen(): Promise<void> {
@@ -234,6 +241,7 @@ function installMenu(hasTray: boolean): void {
         items: [
           ...standardMenus.window().items,
           { separator: true },
+          { id: 'win-center', label: 'Center Window', onClick: centerActiveWindow },
           { id: 'win-float', label: 'Float on Top', shortcut: 'cmd+shift+t', onClick: toggleFloatOnTop },
         ],
       },

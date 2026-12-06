@@ -121,7 +121,7 @@
 <div x-show='scanned' x-cloak>
   <div class='dp-groupbar' x-show='groups.length > 0'>
     <span class='tbl-count' x-text="groups.length + ' group(s)' + (scanTime ? ' · ' + scanTime : '')"></span>
-    <button class='btn btn-sm' @click='selectAllDuplicates()'
+    <button class='btn btn-sm' data-native-select-all @click='selectAllDuplicates()'
       x-text="allDuplicatesSelected() ? 'Deselect All Copies' : 'Select All Extra Copies'">Select All Extra Copies</button>
   </div>
 

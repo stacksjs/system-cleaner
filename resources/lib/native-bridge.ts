@@ -38,6 +38,7 @@ interface CraftExtendedHost {
     window?: {
       setAlwaysOnTop?: (enabled: boolean) => Promise<unknown>
       isAlwaysOnTop?: () => Promise<boolean>
+      center?: () => Promise<unknown>
     }
     power?: {
       thermalState?: () => Promise<string>
@@ -187,6 +188,12 @@ export function setWindowAlwaysOnTop(enabled: boolean): void {
   const fn = craftHost()?.window?.setAlwaysOnTop
   if (typeof fn === 'function')
     void Promise.resolve(fn(enabled)).catch(() => {})
+}
+
+export function centerWindow(): void {
+  const fn = craftHost()?.window?.center
+  if (typeof fn === 'function')
+    void Promise.resolve(fn()).catch(() => {})
 }
 
 export interface DropTargetCopy {

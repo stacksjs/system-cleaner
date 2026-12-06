@@ -41,7 +41,7 @@
   </div>
 
   <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap;'>
-    <button class='btn' @click='toggleAllSafe()'>
+    <button class='btn' data-native-select-all @click='toggleAllSafe()'>
       <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Safe'">Select All Safe</span>
     </button>
     <button class='btn btn-danger btn-icon' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='cleaningBatch' :disabled='cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
@@ -49,7 +49,7 @@
       <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>)</span>
       <span x-cloak x-show='cleaningBatch'>Cleaning&hellip;</span>
     </button>
-    <button class='btn btn-icon btn-warning' data-sandbox-limit='trash' data-sandbox-note='none' onclick='doEmptyTrash()' :aria-busy='emptyingTrash' :disabled='emptyingTrash'>
+    <button class='btn btn-icon btn-warning' data-native-empty-trash data-sandbox-limit='trash' data-sandbox-note='none' onclick='doEmptyTrash()' :aria-busy='emptyingTrash' :disabled='emptyingTrash'>
       <span :class="emptyingTrash ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
       <span x-text="emptyingTrash ? 'Emptying Trash…' : 'Empty Trash'">Empty Trash</span>
     </button>

@@ -294,6 +294,16 @@ function wire(): void {
         history.forward()
         return
       }
+      if ((event.key === 'a' || event.key === 'A') && !isEditable(event.target)) {
+        const trigger = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-native-select-all]'))
+          .find(btn => !btn.disabled && btn.offsetParent !== null)
+        if (trigger) {
+          event.preventDefault()
+          hapticSelection()
+          trigger.click()
+          return
+        }
+      }
       if (event.key === 'Backspace' && !isEditable(event.target)) {
         const trigger = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-native-delete-action]'))
           .find(btn => !btn.disabled && btn.offsetParent !== null)
@@ -320,6 +330,18 @@ function wire(): void {
           search.select()
           return
         }
+      }
+    }
+
+    // Finder's standard ⌘⇧⌫ shortcut triggers Empty Trash on Quick Clean
+    // (still gated by the native confirmation dialog and optional Touch ID).
+    if (event.metaKey && event.shiftKey && !event.altKey && !event.ctrlKey && event.key === 'Backspace' && !isEditable(event.target)) {
+      const emptyTrash = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-native-empty-trash]'))
+        .find(btn => !btn.disabled && btn.offsetParent !== null)
+      if (emptyTrash) {
+        event.preventDefault()
+        emptyTrash.click()
+        return
       }
     }
 

@@ -99,7 +99,7 @@
 
   <div x-cloak x-show='!loading && itemCount > 0'>
     <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap;'>
-      <button class='btn' @click='toggleAllSafe()'>
+      <button class='btn' data-native-select-all @click='toggleAllSafe()'>
         <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Rebuildable'">Select All Rebuildable</span>
       </button>
       <button class='btn btn-icon btn-warning' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='Object.keys(cleaning).length > 0' :disabled='Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
