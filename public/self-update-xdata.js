@@ -58,7 +58,22 @@ window.selfUpdateXData = function () {
         })
         const result = await response.json()
         if (!response.ok || result.success === false) throw new Error(result.error || 'Update request failed.')
+        const prevStage = this.self.stage
         if (id === requestId) this.self = { ...this.self, ...result }
+        if (id === requestId && prevStage === 'downloading' && result.stage === 'ready') {
+          const notify = typeof window !== 'undefined' ? window.nativeNotify : null
+          if (typeof notify === 'function') {
+            void notify(
+              'Click to open Software Update and restart SystemCleaner.',
+              {
+                title: 'SystemCleaner ' + (result.latestVersion || '') + ' is ready to install',
+                subtitle: 'Software Update',
+                type: 'success',
+                route: 'settings:software-update',
+              },
+            )
+          }
+        }
         return id === requestId ? result : null
       }
       catch (error) {

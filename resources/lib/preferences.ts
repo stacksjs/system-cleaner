@@ -26,6 +26,7 @@ export const PREF_DEFAULTS: Record<string, boolean> = {
   notifyOnCleanup: true,
   notifyOnSchedule: true,
   notifyOnUpdate: true,
+  notifyOnLowDisk: true,
   dockBadge: true,
   hapticFeedback: true,
   soundEffects: true,

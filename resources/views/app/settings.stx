@@ -152,6 +152,16 @@
     </div>
     <div class='set-card-row'>
       <span class='set-card-row-text'>
+        <span class='set-card-label'>When startup disk runs low</span>
+        <span class='set-card-hint'>Alert once a day when free storage drops below 15 GB or 92% used.</span>
+      </span>
+      <button class='set-switch' type='button' role='switch' aria-checked='false'
+              aria-label='Notify when startup disk runs low' data-switch='notifyOnLowDisk'>
+        <span class='set-knob' aria-hidden='true'></span>
+      </button>
+    </div>
+    <div class='set-card-row'>
+      <span class='set-card-row-text'>
         <span class='set-card-label'>Badge Dock icon</span>
         <span class='set-card-hint'>Show the count of waiting updates on the SystemCleaner Dock icon.</span>
       </span>

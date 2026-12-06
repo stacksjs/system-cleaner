@@ -1,6 +1,20 @@
 import { clipboard } from '@stacksjs/desktop/browser'
 import type { ControlResult, DnsPreset, ManagedConnection } from '../../app/Support/Vpn/control'
 import type { TunnelInterface, VpnStatus } from '../../app/Support/Vpn/status'
+import { sendNativeNotice } from './cleanup-notifications'
+import { hapticNotification, hapticSelection } from './native-bridge'
+
+function vpnNotify(title: string, body: string, type: 'success' | 'error' | 'info' = 'info'): void {
+  if (type === 'success') hapticNotification('success')
+  else if (type === 'error') hapticNotification('error')
+  else hapticSelection()
+  const win = typeof window !== 'undefined' ? window as unknown as { nativeNotify?: (msg: string, opts?: Record<string, unknown>) => Promise<unknown> } : null
+  if (typeof win?.nativeNotify === 'function') {
+    void win.nativeNotify(body, { title, subtitle: 'VPN', type, route: '/app/vpn' })
+    return
+  }
+  void sendNativeNotice(title, body, 'VPN', { sound: type === 'error' ? 'Basso' : undefined, route: '/app/vpn' })
+}
 
 type Operation = 'connect' | 'disconnect' | 'install'
 type Reading = VpnStatus & {
@@ -208,6 +222,7 @@ function vpnXData() {
       if (!key) return
       try {
         await clipboard.writeText(key)
+        hapticSelection()
         this.copiedKey = true
         window.setTimeout(() => { this.copiedKey = false }, 2000)
       }
@@ -227,10 +242,12 @@ function vpnXData() {
         await request('keygen', {}, 15_000)
         await this.refresh(true)
         this.notice = 'Device identity created. Share your public key with your network administrator.'
+        vpnNotify('VPN Identity Created', this.notice, 'success')
       }
       catch (error) {
         this.failed = true
         this.notice = error instanceof Error ? error.message : 'Could not generate a VPN identity.'
+        vpnNotify('VPN Identity Failed', this.notice, 'error')
       }
       finally {
         this.generatingKey = false
@@ -275,12 +292,21 @@ function vpnXData() {
           catch {
             // The connection can still be used when storage is unavailable.
           }
+          vpnNotify('VPN Connected', this.routing === 'exit' ? 'Traffic is routing through your exit node.' : 'Connected to your private network.', 'success')
+        }
+        else if (action === 'disconnect') {
+          vpnNotify('VPN Disconnected', 'Private tunnel closed.', 'info')
+        }
+        else if (action === 'install') {
+          vpnNotify('Localtunnels Ready', 'VPN core installed and verified.', 'success')
         }
       }
       catch (error) {
         const message = error instanceof Error ? error.message : 'The VPN operation failed.'
         this.failed = message !== 'Cancelled'
         this.notice = this.failed ? message : 'Authorization cancelled.'
+        if (this.failed)
+          vpnNotify('VPN Error', message, 'error')
       }
       finally {
         await this.refresh(true)

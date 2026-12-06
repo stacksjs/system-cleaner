@@ -54,3 +54,30 @@ export function scheduledRunAction(options: { enabled: boolean, lastRunAt: strin
     return 'ignore'
   return options.enabled ? 'announce' : 'remember'
 }
+
+const LOW_DISK_COOLDOWN_MS = 24 * 60 * 60 * 1000
+const LOW_DISK_FREE_THRESHOLD_BYTES = 15 * 1e9
+const LOW_DISK_USED_THRESHOLD_PCT = 92
+
+/**
+ * Whether a startup disk reading warrants a native macOS low-storage alert.
+ * Fires at most once per 24 hours so a nearly-full drive never spams banners.
+ */
+export function shouldAlertLowDisk(options: {
+  enabled: boolean
+  freeBytes: number | null | undefined
+  usedPercent: number | null | undefined
+  lastAlertAt: number | null | undefined
+  now?: number
+}): boolean {
+  if (!options.enabled) return false
+  const free = options.freeBytes
+  const used = options.usedPercent
+  const lowByBytes = typeof free === 'number' && Number.isFinite(free) && free > 0 && free < LOW_DISK_FREE_THRESHOLD_BYTES
+  const lowByPct = typeof used === 'number' && Number.isFinite(used) && used >= LOW_DISK_USED_THRESHOLD_PCT
+  if (!lowByBytes && !lowByPct) return false
+  const now = options.now ?? Date.now()
+  if (typeof options.lastAlertAt === 'number' && Number.isFinite(options.lastAlertAt) && now - options.lastAlertAt < LOW_DISK_COOLDOWN_MS)
+    return false
+  return true
+}

@@ -3,6 +3,7 @@ import { app, globalShortcuts, nativeWindow } from '@stacksjs/desktop/browser'
 import { openDashboard, openSettings } from '../lib/app-windows'
 import { watchAppearance } from '../lib/appearance'
 import { postCleanupNotice, resolveNotificationRoute, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
+import { shouldAlertLowDisk } from '../lib/interruptions'
 import { onNotificationClick } from '../lib/native-bridge'
 import { formatMenuBarStat, PREFS_KEY, readMenuBarStat, readPref } from '../lib/preferences'
 import type { MenuBarReading } from '../lib/preferences'
@@ -65,6 +66,32 @@ function syncTrayTitle(): void {
   void host.tray.setTitle(formatMenuBarStat(readMenuBarStat(), lastReading)).catch(() => {})
 }
 
+const LOW_DISK_KEY = 'systemcleaner-low-disk-alert-at'
+
+function maybeAlertLowDisk(reading: MenuBarReading & { disk?: { freeBytes?: number, usedPercent?: number } | null }): void {
+  const freeBytes = reading?.disk?.freeBytes
+  const usedPercent = reading?.disk?.usedPercent
+  let lastAlertAt: number | null = null
+  try {
+    const raw = localStorage.getItem(LOW_DISK_KEY)
+    if (raw) lastAlertAt = Number(raw)
+  }
+  catch {}
+  if (!shouldAlertLowDisk({ enabled: readPref('notifyOnLowDisk'), freeBytes, usedPercent, lastAlertAt }))
+    return
+  try { localStorage.setItem(LOW_DISK_KEY, String(Date.now())) }
+  catch {}
+  const freeLabel = typeof freeBytes === 'number'
+    ? (freeBytes >= 1e9 ? `${(freeBytes / 1e9).toFixed(1)} GB` : `${Math.round(freeBytes / 1e6)} MB`)
+    : 'Very little'
+  void sendNativeNotice(
+    'Startup disk is running low',
+    `${freeLabel} available. Click to review Quick Clean.`,
+    'Storage Alert',
+    { route: '/app/cleanup' },
+  )
+}
+
 Object.assign(window, {
   trayOpenApp: () => openApp('/app'),
   trayOpenRoute: (href: string) => openApp(href || '/app'),
@@ -72,9 +99,10 @@ Object.assign(window, {
   trayHide: hide,
   trayQuit: () => app.quit(),
   trayUpdateTooltip: (summary: string) => host?.tray?.setTooltip(`SystemCleaner: ${summary}`),
-  trayUpdateReading: (reading: MenuBarReading) => {
+  trayUpdateReading: (reading: MenuBarReading & { disk?: { freeBytes?: number, usedPercent?: number } | null }) => {
     lastReading = reading
     syncTrayTitle()
+    maybeAlertLowDisk(reading)
   },
 })
 
