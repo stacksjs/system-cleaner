@@ -47,9 +47,9 @@ jobs:
           mkdir -p "$runtime_dir"
           curl --fail --location --proto '=https' \
             --output "$runtime_dir/home-app" \
-            "https://github.com/home-lang/home/releases/download/home-app-v0.1.1/home-app-darwin-arm64"
+            "https://github.com/home-lang/home/releases/download/home-app-v0.1.2/home-app-darwin-arm64"
           printf '%s  %s\n' \
-            "08d5ca50ca61af77d90e57c60aaf029c766b5ee25fb33969078eff21481b52ff" \
+            "b1519caf253fdd52cede864dc7699bfc7f0b6c80c14199653ca92e91340fdbb2" \
             "$runtime_dir/home-app" | shasum -a 256 --check
           chmod +x "$runtime_dir/home-app"
           echo "HOME_APP_RUNTIME=$runtime_dir/home-app" >> "$GITHUB_ENV"
