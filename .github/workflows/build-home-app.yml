@@ -1,0 +1,132 @@
+name: Build home-app runtime
+
+# Builds and natively smoke-tests slim `home-app` binaries over `zig-js`
+# (`-Dslim=true -Doptimize=ReleaseSmall -Dstrip=true`) on macOS arm64,
+# Linux x64, and Windows x64 runners. Artifacts are uploaded for pinning
+# into `home-lang/home` releases and `system-cleaner` desktop/CLI builds.
+
+on:
+  workflow_dispatch:
+    inputs:
+      home_ref:
+        description: 'Tag or commit in home-lang/home to build'
+        required: true
+        default: 'home-app-v0.2.0'
+      zig_js_ref:
+        description: 'Tag or commit in zig-utils/zig-js to build'
+        required: true
+        default: 'v0.2.5'
+
+jobs:
+  build:
+    name: Build home-app (${{ matrix.artifact }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-macos.14.0
+            artifact: home-app-darwin-arm64
+            ext: ''
+          - os: ubuntu-latest
+            target: x86_64-linux-gnu.2.31
+            artifact: home-app-linux-x64
+            ext: ''
+          - os: windows-latest
+            target: x86_64-windows-gnu
+            artifact: home-app-windows-x64.exe
+            ext: '.exe'
+
+    steps:
+      - name: Checkout home-lang/home
+        uses: actions/checkout@v4
+        with:
+          repository: home-lang/home
+          ref: ${{ inputs.home_ref }}
+          path: home
+
+      - name: Checkout zig-utils/zig-js
+        uses: actions/checkout@v4
+        with:
+          repository: zig-utils/zig-js
+          ref: ${{ inputs.zig_js_ref }}
+          path: home/deps/zig-js
+
+      - name: Setup Zig 0.18 for zig-js
+        uses: mlugg/setup-zig@v2
+        with:
+          version: '0.18.0-dev.146+35accc06e'
+
+      - name: Build slim zig-js static archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd home/deps/zig-js
+          zig version
+          zig build home-tool-bootstrap \
+            -Dtarget=${{ matrix.target }} \
+            -Doptimize=ReleaseSmall \
+            -Dslim=true
+          ls -lh zig-out/lib/
+
+      - name: Setup Zig 0.17 for home-app
+        uses: mlugg/setup-zig@v2
+        with:
+          version: '0.17.0-dev.2163+89ff10d56'
+
+      - name: Build slim home-app binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd home
+          zig version
+          zig build home-app \
+            -Dtarget=${{ matrix.target }} \
+            -Doptimize=ReleaseSmall \
+            -Dstrip=true \
+            -Dtool-js-engine=zig-js \
+            -Dzig-js-root=deps/zig-js
+
+          BIN="zig-out/bin/home-app${{ matrix.ext }}"
+          if [[ "${{ runner.os }}" == "macOS" ]]; then
+            strip -x "$BIN" || true
+          elif [[ "${{ runner.os }}" == "Linux" ]]; then
+            strip --strip-unneeded "$BIN" || true
+          fi
+          mkdir -p ../dist
+          cp "$BIN" "../dist/${{ matrix.artifact }}"
+          ls -lh "../dist/${{ matrix.artifact }}"
+
+      - name: Smoke test home-app natively
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="dist/${{ matrix.artifact }}"
+          "$BIN" --version
+          OUT="$("$BIN" run home/packages/runtime/test/home_app_smoke.js)"
+          echo "$OUT"
+          if [[ "$OUT" != *"HOME APP RUNTIME SMOKE OK"* ]]; then
+            echo "::error::home_app_smoke.js did not report success"
+            exit 1
+          fi
+
+          cat > compile_smoke.js <<'EOF'
+          console.log('COMPILED_OK:' + process.platform + ':' + process.argv.slice(2).join(','));
+          EOF
+          "$BIN" compile compile_smoke.js -o "dist/compiled_smoke${{ matrix.ext }}"
+          COUT="$("dist/compiled_smoke${{ matrix.ext }}" hello world)"
+          echo "$COUT"
+          if [[ "$COUT" != *"COMPILED_OK:"* || "$COUT" != *"hello,world"* ]]; then
+            echo "::error::compiled standalone binary smoke failed"
+            exit 1
+          fi
+          rm -f compile_smoke.js "dist/compiled_smoke${{ matrix.ext }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+          if-no-files-found: error
