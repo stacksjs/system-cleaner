@@ -331,12 +331,18 @@ export async function cleanDirectory(dirPath: string, rules: PreserveRule[] = PR
   }
   catch (err) {
     const permissionDenied = isPermError(err)
+    const missing = errCode(err) === 'ENOENT'
+    const message = permissionDenied
+      ? PERMISSION_DENIED_MESSAGE
+      : missing
+        ? 'Path does not exist'
+        : (err instanceof Error && err.message ? err.message : 'Unable to inspect path')
     return {
       freedBytes: 0,
       measured: true,
       reclaimedBytes: null,
       heldOpen: false,
-      errors: [permissionDenied ? PERMISSION_DENIED_MESSAGE : 'Path does not exist'],
+      errors: [message],
       kept: [],
       protectedSkipped: 0,
       permissionDenied,
