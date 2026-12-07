@@ -41,19 +41,19 @@ jobs:
       - name: Install Dependencies
         run: bun install
 
-      - name: Install zig-js-runtime (slim macOS 14.0+ arm64 runtime)
+      - name: Install Home home-app runtime (slim macOS 14.0+ arm64 runtime over zig-js)
         run: |
-          runtime_dir="$RUNNER_TEMP/zig-js-runtime"
+          runtime_dir="$RUNNER_TEMP/home-app"
           mkdir -p "$runtime_dir"
           curl --fail --location --proto '=https' \
-            --output "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" \
-            "https://github.com/zig-utils/zig-js/releases/download/v0.2.2/zig-js-runtime-darwin-arm64.tar.gz"
+            --output "$runtime_dir/home-app" \
+            "https://github.com/home-lang/home/releases/download/home-app-v0.1.0/home-app-darwin-arm64"
           printf '%s  %s\n' \
-            "c332d2923e92914d423f38810e3572f6466e9813d52e793e1f7bb350357c62c9" \
-            "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" | shasum -a 256 --check
-          tar -xzf "$runtime_dir/zig-js-runtime-darwin-arm64.tar.gz" -C "$runtime_dir"
-          chmod +x "$runtime_dir/zig-js-runtime"
-          echo "ZIG_JS_RUNTIME=$runtime_dir/zig-js-runtime" >> "$GITHUB_ENV"
+            "72c2db7b36b6d94655df7f665d8c846002d6e3948b1937e305634ce436c5a5cf" \
+            "$runtime_dir/home-app" | shasum -a 256 --check
+          chmod +x "$runtime_dir/home-app"
+          echo "HOME_APP_RUNTIME=$runtime_dir/home-app" >> "$GITHUB_ENV"
+          echo "ZIG_JS_RUNTIME=$runtime_dir/home-app" >> "$GITHUB_ENV"
 
       - name: Store notary credentials
         run: |
@@ -111,7 +111,7 @@ jobs:
           test -s storage/framework/desktop-dmg/update.json
           xcrun stapler validate "$image"
 
-      - name: Build slim macOS CLI binary (zig-js-runtime)
+      - name: Build slim macOS CLI binary (Home home-app)
         run: bun run build:binaries -- --only darwin
 
       - name: Stage macOS release artifacts

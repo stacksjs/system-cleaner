@@ -47,7 +47,10 @@ function resolveZigJsRuntime(): string | null {
   if (process.platform !== 'darwin' || process.env.CLI_RUNTIME === 'bun')
     return null
   const candidates = [
+    process.env.HOME_APP_RUNTIME,
     process.env.ZIG_JS_RUNTIME,
+    Bun.which('home-app'),
+    process.env.HOME ? path.join(process.env.HOME, 'Code/Home/lang/zig-out/bin/home-app') : undefined,
     Bun.which('zig-js-runtime'),
     process.env.HOME ? path.join(process.env.HOME, 'Code/Libraries/zig-js/zig-out/bin/zig-js-runtime') : undefined,
   ].filter((c): c is string => Boolean(c && c.trim()))
