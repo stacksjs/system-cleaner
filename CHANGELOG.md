@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.10...v1.2.11)
+
+## 🐛 Bug Fixes
+
+- **clean,desktop**: upgrade to Home `home-app` v0.1.3 (fixes Quick Clean `fs.promises.lstat` deletion and macOS `os.freemem()` dashboard memory metrics) and surface real non-`ENOENT` errors in `cleanDirectory` ([c68e4991](https://github.com/stacksjs/system-cleaner/commit/c68e4991)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.9...v1.2.10)
 
 ## 🐛 Bug Fixes
