@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.11...v1.2.12)
+
+## 🐛 Bug Fixes
+
+- **desktop,ui**: fix missing icons and stuck hub loading skeletons in the native macOS app (`WKWebView`), and upgrade to Home `home-app` v0.1.5 with native Zig O(N) `Buffer` codecs, quiescent GC, kernel-polled pipes + `SIGCHLD` wake self-pipe, `stream.cancel()`, and HTTP `HEAD`/idle timeout (drops agent memory 31x from ~4.8 GB to ~150 MB and idle CPU from ~13–21% to ~0.1%) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.10...v1.2.11)
 
 ## 🐛 Bug Fixes
