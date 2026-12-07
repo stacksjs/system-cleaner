@@ -97,6 +97,7 @@ jobs:
           BIN="zig-out/bin/home-app${{ matrix.ext }}"
           if [[ "${{ runner.os }}" == "macOS" ]]; then
             strip -x "$BIN" || true
+            codesign --force --sign - "$BIN"
           elif [[ "${{ runner.os }}" == "Linux" ]]; then
             strip --strip-unneeded "$BIN" || true
           fi
@@ -121,9 +122,6 @@ jobs:
           console.log('COMPILED_OK:' + process.platform + ':' + process.argv.slice(2).join(','));
           EOF
           "$BIN" compile compile_smoke.js -o "dist/compiled_smoke${{ matrix.ext }}"
-          if [[ "${{ runner.os }}" == "macOS" ]]; then
-            codesign --force --sign - "dist/compiled_smoke${{ matrix.ext }}"
-          fi
           COUT="$("dist/compiled_smoke${{ matrix.ext }}" hello world)"
           echo "$COUT"
           if [[ "$COUT" != *"COMPILED_OK:"* || "$COUT" != *"hello,world"* ]]; then
