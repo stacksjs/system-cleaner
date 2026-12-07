@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.7...v1.2.8)
+
+## 🚀 Enhancements
+
+- **desktop,cli**: power macOS app, Mac App Store build, and slim macOS CLI with Home `home-app` v0.1.0 runtime over `zig-js` v0.2.2 ([0ef0a7d5](https://github.com/stacksjs/system-cleaner/commit/0ef0a7d5)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.6...v1.2.7)
 
 ## 🐛 Bug Fixes
