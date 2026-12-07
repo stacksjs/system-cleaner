@@ -24,14 +24,17 @@ type Json = Record<string, any>
 const TTL_MS = 60_000
 const cache = new Map<string, { at: number, data: Promise<Json | null> }>()
 
-// Keep background hub metrics to at most 2 concurrent HTTP/1.1 requests so
+// Keep background hub metrics to at most 3 concurrent HTTP/1.1 requests so
 // slow disk walks never saturate the browser's 6-connection per-origin pool
-// and stall SPA page navigations or user-initiated actions.
-const MAX_CONCURRENT_API = 2
+// and stall SPA page navigations or user-initiated actions. Visible panels
+// jump ahead of background metric refreshes, and every request has a hard
+// timeout so a slow endpoint can never wedge the queue on loading skeletons.
+const MAX_CONCURRENT_API = 3
+const API_TIMEOUT_MS = 15_000
 let inFlightApi = 0
 const apiQueue: Array<() => void> = []
 
-function runQueued<T>(task: () => Promise<T>): Promise<T> {
+function runQueued<T>(task: () => Promise<T>, priority = false): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const start = () => {
       inFlightApi++
@@ -42,18 +45,28 @@ function runQueued<T>(task: () => Promise<T>): Promise<T> {
       })
     }
     if (inFlightApi < MAX_CONCURRENT_API) start()
+    else if (priority) apiQueue.unshift(start)
     else apiQueue.push(start)
   })
 }
 
-function api(path: string): Promise<Json | null> {
+function api(path: string, priority = false): Promise<Json | null> {
   const hit = cache.get(path)
   if (hit && Date.now() - hit.at < TTL_MS) return hit.data
-  const data = runQueued(() =>
-    fetch(`/api/${path}`, { method: 'POST', cache: 'no-store' })
+  const data = runQueued(() => {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    const timer = controller ? setTimeout(() => controller.abort(), API_TIMEOUT_MS) : null
+    return fetch(`/api/${path}`, {
+      method: 'POST',
+      cache: 'no-store',
+      signal: controller?.signal,
+    })
       .then(response => (response.ok ? response.json() as Promise<Json> : null))
-      .catch(() => null),
-  )
+      .catch(() => null)
+      .finally(() => {
+        if (timer) clearTimeout(timer)
+      })
+  }, priority)
   const entry = { at: Date.now(), data }
   cache.set(path, entry)
   // A failure is not an answer. The agent is briefly busy during a long walk,
@@ -407,7 +420,7 @@ interface PanelResult {
 
 const PANELS: Record<string, () => Promise<PanelResult>> = {
   async 'cleanup-history'() {
-    const d = await api('cleanup-history')
+    const d = await api('cleanup-history', true)
     if (!d?.success) return { body: [failed('History could not be read')] }
     const runs = ((d.runs as Json[]) || []).filter(run => run.itemCount > 0).slice(0, 4)
     return {
@@ -430,7 +443,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
   },
 
   async 'schedule'() {
-    const d = await api('schedule')
+    const d = await api('schedule', true)
     if (!d?.success) return { body: [failed('The schedule could not be read')] }
     const on = !!d.spec?.enabled && !!d.installed
     const status = el('div', 'hub-status')
@@ -447,7 +460,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
   },
 
   async 'disk'() {
-    const d = await api('dashboard-stats')
+    const d = await api('dashboard-stats', true)
     if (!d?.success || !d.diskTotal || d.diskTotal === '-') return { body: [failed('The disk could not be read')] }
     const meter = el('div', 'hub-meter')
     const fill = el('span', 'hub-meter-fill')
@@ -477,7 +490,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
   },
 
   async 'gauges'() {
-    const d = await api('dashboard-stats')
+    const d = await api('dashboard-stats', true)
     if (!d?.success) return { body: [failed('Live figures are not available')] }
     const gauges = el('div', 'hub-gauges')
     gauges.append(
@@ -491,7 +504,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
   },
 
   async 'processes'() {
-    const d = await api('dashboard-stats')
+    const d = await api('dashboard-stats', true)
     if (!d?.success) return { body: [failed('Process figures are not available')] }
     const processes = (d.processes as Json[] | undefined) || []
     if (processes.length === 0) return { body: [empty({ icon: 'i-f7-chart-bar-alt-fill', title: 'Nothing busy right now', body: 'No process is using a noticeable share of the CPU or memory.' })] }
@@ -506,7 +519,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
   },
 
   async 'updates-breakdown'() {
-    const d = await api('updates-summary')
+    const d = await api('updates-summary', true)
     if (!d?.success) return { body: [empty({ icon: 'i-f7-arrow-down-circle-fill', title: 'Not checked yet', body: 'One check covers macOS, your apps, Homebrew and Pantry.', action: { label: 'Check for updates', href: '/app/updates' } })] }
     // Apps and Pantry are asked only by a check someone starts (they reach the
     // App Store and Pantry's registry), so until then they say so instead of
@@ -526,7 +539,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
   },
 
   async 'extensions'() {
-    const d = await api('extensions-list')
+    const d = await api('extensions-list', true)
     if (!d?.success) return { body: [failed('Extensions could not be listed')] }
     const list = (d.extensions as Json[] | undefined) || []
     if (list.length === 0) return { body: [empty({ icon: 'i-f7-checkmark-shield-fill', kind: 'clear', title: 'No extensions installed', body: 'None of your browsers has an extension, so there is nothing to review.' })] }
@@ -541,7 +554,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
   },
 
   async 'traces'() {
-    const d = await api('privacy-scan')
+    const d = await api('privacy-scan', true)
     if (!d?.success) return { body: [failed('Browsers could not be read')] }
     const items = ((d.items as Json[] | undefined) || []).filter(item => item.sizeBytes > 0)
       .sort((a, b) => b.sizeBytes - a.sizeBytes)
@@ -553,7 +566,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
   },
 
   async 'access'() {
-    const d = await api('permissions')
+    const d = await api('permissions', true)
     if (!d) return { body: [failed('Permissions could not be read')] }
     if (!d.success) {
       const note = el('p', 'hub-panel-note', d.reason || 'Reading what apps were granted needs Full Disk Access.')
@@ -655,18 +668,25 @@ fill()
 
 // The router swaps `[data-stx-content]` in place, and its navigate event can
 // land before the new page is in the DOM, so the swap itself is the signal.
+// Schedule via setTimeout(0) instead of requestAnimationFrame because WebKit
+// pauses rAF in occluded or transitioning WKWebView windows, which previously
+// left freshly-swapped hub panels stuck on skeleton bars.
 let queued = false
+function scheduleFill(): void {
+  if (queued) return
+  queued = true
+  setTimeout(() => {
+    queued = false
+    fill()
+  }, 0)
+}
+
 const content = document.querySelector('[data-stx-content]')
 if (content) {
-  new MutationObserver(() => {
-    if (queued) return
-    queued = true
-    requestAnimationFrame(() => {
-      queued = false
-      fill()
-    })
-  }).observe(content, { childList: true })
+  new MutationObserver(scheduleFill).observe(content, { childList: true })
 }
+window.addEventListener('stx:after-navigate', scheduleFill)
+window.addEventListener('popstate', scheduleFill)
 
 // A failed panel's "Try again": put the placeholder back and draw it anew.
 // Failures are never cached, so the retry really asks the agent again.
@@ -687,5 +707,5 @@ setInterval(() => {
   if (!document.hidden) fillMetrics()
 }, TTL_MS)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) fillMetrics()
+  if (!document.hidden) fill()
 })

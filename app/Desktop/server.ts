@@ -17,6 +17,7 @@
 
 import type { Router } from '@stacksjs/bun-router'
 import { Database } from 'bun:sqlite'
+import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import process from 'node:process'
@@ -177,6 +178,27 @@ export async function startAgentServer(options: AgentServerOptions) {
 
   await registerApiRoutes(collector)
 
+  // Hash `/_stx/generated.css` once at startup so HTML views reference it with
+  // a version query string (`/_stx/generated.css?v=<hash>`) and the server can
+  // send `immutable` caching. STX's client router re-appends that `<link>` on
+  // every SPA navigation; without immutable caching, WebKit detaches the
+  // stylesheet and re-fetches 189 KB of icon rules on every click, dropping
+  // every icon whenever the agent is busy. The version hash still busts cache
+  // cleanly across app self-updates on the same remembered loopback port.
+  let generatedCssHash = ''
+  try {
+    const genPath = path.join(webRoot, '_stx', 'generated.css')
+    if (fs.existsSync(genPath)) {
+      generatedCssHash = crypto
+        .createHash('sha256')
+        .update(fs.readFileSync(genPath))
+        .digest('hex')
+        .slice(0, 12)
+    }
+  }
+  catch { /* Best-effort; falls back to unversioned no-cache. */ }
+  const generatedCssHref = generatedCssHash ? `/_stx/generated.css?v=${generatedCssHash}` : ''
+
   // A function, not one shared Response: a body can be sent once, so a single
   // instance answered the first miss with a 404 and every later one with a
   // 500 when Bun found its body already consumed.
@@ -235,12 +257,33 @@ export async function startAgentServer(options: AgentServerOptions) {
       if (!file)
         return notFound()
 
+      const ext = path.extname(file).toLowerCase()
+      const contentType = MIME[ext] ?? 'application/octet-stream'
+
+      // Versioned generated CSS + content-hashed STX chunks/scripts/styles are
+      // immutable for this bundle version.
+      const isImmutableAsset = (
+        (url.pathname === '/_stx/generated.css' && generatedCssHash !== '' && url.searchParams.get('v') === generatedCssHash)
+        || /^\/_stx\/[\w-]+\.[a-f0-9]{8}\.(?:js|css)$/.test(url.pathname)
+        || /\.stx-[a-f0-9]{8,}\.(?:js|css|ico)$/.test(url.pathname)
+      )
+
+      if (ext === '.html' && generatedCssHref) {
+        const html = fs.readFileSync(file, 'utf8')
+          .replaceAll('href="/_stx/generated.css"', `href="${generatedCssHref}"`)
+          .replaceAll("href='/_stx/generated.css'", `href='${generatedCssHref}'`)
+        return new Response(html, {
+          headers: {
+            'Content-Type': contentType,
+            'Cache-Control': 'no-cache',
+          },
+        })
+      }
+
       return new Response(Bun.file(file), {
         headers: {
-          'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
-          // STX names its generated CSS and scripts by content hash. The
-          // warmed assets can be reused across windows and bundle updates.
-          'Cache-Control': /^\/_stx\/[\w-]+\.[a-f0-9]{8}\.(?:js|css)$/.test(url.pathname)
+          'Content-Type': contentType,
+          'Cache-Control': isImmutableAsset
             ? 'private, max-age=31536000, immutable'
             : 'no-cache',
         },

@@ -89,23 +89,31 @@ const SCREENS: Record<string, Array<Warm | (() => Promise<void>)>> = {
  * second lane, slowest and most visited first.
  */
 const IDLE_LANES: string[][] = [
-  ['/app/developer'],
-  ['/app/applications', '/app/clean', '/app/cleanup', '/app/orphans', '/app/extensions', '/app/updates', '/app/maintenance'],
+  ['/app/clean', '/app/updates', '/app/cleanup', '/app/orphans', '/app/extensions', '/app/applications', '/app/maintenance', '/app/developer'],
 ]
 
 /** A screen warmed recently is not warmed again; the agent's caches last minutes. */
 const FRESH_MS = 90_000
+const PREFETCH_TIMEOUT_MS = 20_000
 /** When each screen's warm-up last finished every one of its requests. */
 const warmedAt = new Map<string, number>()
 /** Screens whose warm-up is running now, so a second trigger joins it. */
 const warming = new Map<string, Promise<void>>()
 
 function post(warm: Warm): Promise<void> {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null
+  const timer = controller ? setTimeout(() => controller.abort(), PREFETCH_TIMEOUT_MS) : null
   return fetch(`/api/${warm.path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(warm.body ?? {}),
-  }).then(response => response.arrayBuffer()).then(() => {}, () => {})
+    signal: controller?.signal,
+  })
+    .then(response => response.arrayBuffer())
+    .then(() => {}, () => {})
+    .finally(() => {
+      if (timer) clearTimeout(timer)
+    })
 }
 
 /**
@@ -186,7 +194,7 @@ async function warmAll(): Promise<void> {
 // The menu bar popover loads this layout's scripts too; it has no screens to
 // open, so it warms nothing.
 if (location.pathname !== '/app/tray' && document.querySelector('#app-sidebar')) {
-  setTimeout(() => idle(() => { void warmAll() }), 2500)
+  setTimeout(() => idle(() => { void warmAll() }), 5000)
   // A window opened behind others starts hidden, and `warm` declines to run
   // while hidden; a lane cut short that way is picked up when it is shown.
   document.addEventListener('visibilitychange', () => {
