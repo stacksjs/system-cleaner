@@ -9,127 +9,13 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    name: Release
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Use cached node_modules
-        uses: actions/cache@v6
-        with:
-          path: node_modules
-          key: node-modules-${{ hashFiles('**/bun.lock') }}
-          restore-keys: |
-            node-modules-
-
-      - name: Install Dependencies
-        run: bun install
-
-      # Windows CLI is cross-compiled here; macOS arm64 CLI is built with slim
-      # zig-js-runtime (and ad-hoc signed for Apple Silicon) on the macos-15 job.
-      - name: Build Windows CLI binary
-        run: bun run build:binaries -- --only windows
-
-      - name: Stage CLI release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-cli
-          path: packages/cli/bin/*.zip
-          if-no-files-found: error
-          retention-days: 1
-
+  # Signed & notarized macOS desktop DMG + slim macOS arm64 CLI (Home + zig-js).
   desktop:
-    name: Desktop app
+    name: macOS desktop & CLI
     uses: ./.github/workflows/desktop-dmg.yml
     secrets: inherit
 
-  # The Windows desktop bundle, which until now existed only as a CI artifact.
-  #
-  # v0.3.7 shipped the Windows CLI and said the desktop app was macOS-only,
-  # because craft's Windows runtime never initialised COM and the window never
-  # opened. That is fixed upstream and floored at v0.0.175 in
-  # `scripts/build-desktop-windows.ts`, so there is something worth publishing.
-  #
-  # Unsigned, deliberately and visibly: there is no Windows signing identity
-  # configured, SmartScreen will warn, and the release notes say so. An
-  # unsigned .dmg is not worth attaching because Gatekeeper refuses it outright
-  # — a Windows user can still choose to run this one, and the checksum is
-  # their integrity signal.
-  desktop-windows:
-    name: Windows desktop app
-    needs: views
-    runs-on: windows-latest
-
-    permissions:
-      contents: write
-
-    # Bash, as `ci.yml`'s Windows job does, and for the reason v0.3.8 found the
-    # hard way. `./buddy` is a shell script with no extension; under the
-    # runner's default PowerShell, `./buddy migrate:regenerate --force` reports
-    # success and does nothing at all, and the build then stopped on the
-    # migrations that step was supposed to write:
-    #
-    #     error: no migrations in D:\a\system-cleaner\system-cleaner\database\migrations
-    #
-    # A step that cannot run should fail, not pass quietly. Until buddy says so
-    # itself, the shell that can run it is the guard.
-    defaults:
-      run:
-        shell: bash
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Install Dependencies
-        run: bun install
-
-      - name: Build client scripts
-        run: bun run build:scripts
-
-      - name: Generate migrations
-        run: ./buddy migrate:regenerate --force
-
-      # Rendered on Linux by the job above. `./buddy build:views` exits 0 on
-      # Windows in a third of a second having written nothing, so a bundle
-      # built after it there carries no pages at all.
-      - name: Take the rendered views
-        uses: actions/download-artifact@v4
-        with:
-          name: rendered-views
-          path: dist
-
-      # `--skip-prepare` because the preparation it skips is `./buddy
-      # build:views`, which the step above supplies, and because `./buddy` is a
-      # shell script that Windows cannot spawn.
-      - name: Build the Windows desktop bundle
-        run: bun scripts/build-desktop-windows.ts --skip-prepare
-        env:
-          # Inlined into the launcher at compile time (app/Desktop/bughq-key.ts).
-          BUGHQ_KEY: ${{ secrets.BUGHQ_KEY }}
-
-      - name: Stage Windows release artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-windows
-          path: storage/framework/desktop-windows/*.zip
-          if-no-files-found: error
-          retention-days: 1
-
-  # The views the Windows bundle serves, rendered where the renderer works.
+  # Prerendered platform-independent UI views shared by Linux & Windows bundles.
   views:
     name: Views
     runs-on: ubuntu-latest
@@ -163,11 +49,150 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Publish once, after every platform has built successfully. Pantry owns
-  # release attachment and computes checksums over the complete asset set.
+  # Slim Linux x64 desktop bundle + Linux x64 CLI (Home home-app v0.2.0 over zig-js).
+  desktop-linux:
+    name: Linux desktop & CLI
+    needs: views
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Use cached node_modules
+        uses: actions/cache@v6
+        with:
+          path: node_modules
+          key: node-modules-${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            node-modules-
+
+      - name: Install Dependencies
+        run: bun install
+
+      - name: Install Home home-app runtime (slim Linux x64 over zig-js)
+        run: |
+          runtime_dir="$RUNNER_TEMP/home-app"
+          mkdir -p "$runtime_dir"
+          curl --fail --location --proto '=https' \
+            --output "$runtime_dir/home-app-linux-x64" \
+            "https://github.com/home-lang/home/releases/download/home-app-v0.2.0/home-app-linux-x64"
+          printf '%s  %s\n' \
+            "49b0c889a2d68f49507bea7deae80c34fc748c0014dfa56ffea04ad64f2cfda7" \
+            "$runtime_dir/home-app-linux-x64" | sha256sum --check
+          chmod +x "$runtime_dir/home-app-linux-x64"
+          echo "HOME_APP_RUNTIME=$runtime_dir/home-app-linux-x64" >> "$GITHUB_ENV"
+          echo "HOME_APP_RUNTIME_LINUX_X64=$runtime_dir/home-app-linux-x64" >> "$GITHUB_ENV"
+
+      - name: Build slim Linux CLI binary (Home home-app)
+        run: |
+          bun run build:binaries -- --only linux --keep
+          ./packages/cli/bin/system-cleaner-linux-x64 --version
+          rm -f ./packages/cli/bin/system-cleaner-linux-x64
+
+      - name: Generate migrations
+        run: ./buddy migrate:regenerate --force
+
+      - name: Take the rendered views
+        uses: actions/download-artifact@v4
+        with:
+          name: rendered-views
+          path: dist
+
+      - name: Build slim Linux desktop bundle
+        run: bun scripts/build-desktop-linux.ts --skip-prepare
+        env:
+          BUGHQ_KEY: ${{ secrets.BUGHQ_KEY }}
+
+      - name: Stage Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            storage/framework/desktop-linux/*.tar.gz
+            packages/cli/bin/system-cleaner-linux-x64.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  # Slim Windows x64 desktop bundle + Windows x64 CLI (Home home-app v0.2.0 over zig-js).
+  desktop-windows:
+    name: Windows desktop & CLI
+    needs: views
+    runs-on: windows-latest
+
+    permissions:
+      contents: write
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install Dependencies
+        run: bun install
+
+      - name: Install Home home-app runtime (slim Windows x64 over zig-js)
+        run: |
+          runtime_dir="$RUNNER_TEMP/home-app"
+          mkdir -p "$runtime_dir"
+          curl --fail --location --proto '=https' \
+            --output "$runtime_dir/home-app-windows-x64.exe" \
+            "https://github.com/home-lang/home/releases/download/home-app-v0.2.0/home-app-windows-x64.exe"
+          printf '%s  %s\n' \
+            "89e4afdece132bb58084ad53083b8936e72a5696683c0e6b87658bae0ed8ea89" \
+            "$runtime_dir/home-app-windows-x64.exe" | sha256sum --check
+          win_runtime="$(cygpath -w "$runtime_dir/home-app-windows-x64.exe")"
+          echo "HOME_APP_RUNTIME=$win_runtime" >> "$GITHUB_ENV"
+          echo "HOME_APP_RUNTIME_WINDOWS_X64=$win_runtime" >> "$GITHUB_ENV"
+
+      - name: Build slim Windows CLI binary (Home home-app)
+        run: |
+          bun run build:binaries -- --only windows --keep
+          ./packages/cli/bin/system-cleaner-windows-x64.exe --version
+          rm -f ./packages/cli/bin/system-cleaner-windows-x64.exe
+
+      - name: Build client scripts
+        run: bun run build:scripts
+
+      - name: Generate migrations
+        run: ./buddy migrate:regenerate --force
+
+      - name: Take the rendered views
+        uses: actions/download-artifact@v4
+        with:
+          name: rendered-views
+          path: dist
+
+      - name: Build slim Windows desktop bundle
+        run: bun scripts/build-desktop-windows.ts --skip-prepare
+        env:
+          BUGHQ_KEY: ${{ secrets.BUGHQ_KEY }}
+
+      - name: Stage Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            storage/framework/desktop-windows/*.zip
+            packages/cli/bin/system-cleaner-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  # Publish once, after macOS, Linux, and Windows have all built successfully.
   publish:
     name: Publish release
-    needs: [release, desktop, desktop-windows]
+    needs: [desktop, desktop-linux, desktop-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -185,10 +210,13 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           version="${RELEASE_TAG#v}"
+          ls -lh release-assets
           test -s "release-assets/SystemCleaner-${version}.dmg"
           test -s release-assets/update.json
           test -s release-assets/system-cleaner-darwin-arm64.zip
+          test -s release-assets/system-cleaner-linux-x64.zip
           test -s release-assets/system-cleaner-windows-x64.zip
+          test -s "release-assets/SystemCleaner-${version}-linux-x64.tar.gz"
           test -s "release-assets/SystemCleaner-${version}-windows-x64.zip"
 
       - name: Publish all assets through Pantry
@@ -199,6 +227,7 @@ jobs:
           release-tag: ${{ github.ref_name }}
           release-files: |
             release-assets/*.zip
+            release-assets/*.tar.gz
             release-assets/*.dmg
             release-assets/update.json
           release-checksums: sha256

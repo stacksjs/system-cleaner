@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import process from 'node:process'
-import { formatBytes, freeSpaceOf, getDirSize, isCleanable, isPathSafe, isWithin } from '@system-cleaner/core'
+import { buildLinuxPaths, formatBytes, freeSpaceOf, getDirSize, isCleanable, isLinux, isPathSafe, isWithin } from '@system-cleaner/core'
 import type { CleanOptions, CleanResult, CleanTarget } from './types'
 import { CLEAN_TARGETS } from './categories'
 import type { PreserveRule } from './preserve'
@@ -300,7 +300,19 @@ export async function emptyTrash(): Promise<CleanResult> {
   if (!trashTarget) {
     return { targetId: 'trash', targetName: 'Trash', freedBytes: 0, freedFormatted: '0 B', reclaimedBytes: null, heldOpen: false, errors: ['Trash target not found'], skipped: [], success: false }
   }
-  return cleanTarget(trashTarget)
+  const result = await cleanTarget(trashTarget)
+  // On Linux, also remove FreeDesktop `.trashinfo` metadata alongside `Trash/files`.
+  if (isLinux && result.success) {
+    const infoDir = buildLinuxPaths().trashInfo
+    try {
+      const entries = await fs.promises.readdir(infoDir)
+      for (const entry of entries) {
+        await fs.promises.rm(path.join(infoDir, entry), { force: true }).catch(() => {})
+      }
+    }
+    catch { /* Trash/info may not exist yet */ }
+  }
+  return result
 }
 
 /**

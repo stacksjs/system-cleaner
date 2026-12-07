@@ -1,6 +1,6 @@
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { exec, isWindows } from '@system-cleaner/core'
+import { exec, isLinux, isWindows } from '@system-cleaner/core'
 import type { ProcessInfo } from './types'
 import { parseTasklist, toProcessInfo } from './processes-windows'
 
@@ -72,12 +72,30 @@ async function parseProcessList(filterLowUsage: boolean, limit?: number): Promis
     return limit ? kept.slice(0, limit) : kept
   }
 
-  const result = await exec('ps -Arc -o user=,pid=,pcpu=,pmem=,command= 2>/dev/null', { timeout: 3000 })
+  // GNU `ps` on Linux rejects BSD `-Arc` and `command=` differs from `args=`.
+  const psCmd = isLinux
+    ? 'ps -eo user=,pid=,pcpu=,pmem=,args= --sort=-pcpu 2>/dev/null'
+    : 'ps -Arc -o user=,pid=,pcpu=,pmem=,command= 2>/dev/null'
+
+  const result = await exec(psCmd, { timeout: 3000 })
   if (!result.ok)
     return []
 
-  const lines = result.stdout.split('\n').filter(Boolean)
-  const totalMem = os.totalmem()
+  return parseUnixPsOutput(result.stdout, os.totalmem(), filterLowUsage, limit)
+}
+
+/**
+ * Parse `ps -o user=,pid=,pcpu=,pmem=,command=` (macOS) or
+ * `ps -eo user=,pid=,pcpu=,pmem=,args=` (Linux) into `ProcessInfo[]`.
+ * Exported so unit tests can verify both macOS and Linux ps output on any OS.
+ */
+export function parseUnixPsOutput(
+  stdout: string,
+  totalMem: number,
+  filterLowUsage: boolean,
+  limit?: number,
+): ProcessInfo[] {
+  const lines = stdout.split('\n').filter(Boolean)
   const procs: ProcessInfo[] = []
 
   for (const line of lines) {
@@ -86,7 +104,9 @@ async function parseProcessList(filterLowUsage: boolean, limit?: number): Promis
       continue
 
     const user = parts[0]
-    const pid = Number.parseInt(parts[1])
+    const pid = Number.parseInt(parts[1], 10)
+    if (!Number.isFinite(pid))
+      continue
     const cpu = Number.parseFloat(parts[2]) || 0
     const mem = Number.parseFloat(parts[3]) || 0
     const command = parts.slice(4).join(' ')

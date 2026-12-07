@@ -22,17 +22,34 @@ describe('desktop agent static asset caching', () => {
         const htmlRes = await fetch(`${server.url.origin}/app/clean`)
         expect(htmlRes.status).toBe(200)
         expect(htmlRes.headers.get('cache-control')).toBe('no-cache')
+        expect(htmlRes.headers.get('x-content-type-options')).toBe('nosniff')
+        expect(htmlRes.headers.get('referrer-policy')).toBe('no-referrer')
+        const htmlEtag = htmlRes.headers.get('etag')
+        expect(htmlEtag).toBeTruthy()
         const html = await htmlRes.text()
         const match = html.match(/href="(\/_stx\/generated\.css\?v=[a-f0-9]{12})"/)
         expect(match).not.toBeNull()
 
+        const htmlNotModified = await fetch(`${server.url.origin}/app/clean`, {
+          headers: { 'If-None-Match': htmlEtag! },
+        })
+        expect(htmlNotModified.status).toBe(304)
+        expect(htmlNotModified.headers.get('x-content-type-options')).toBe('nosniff')
+
         const versionedCss = await fetch(`${server.url.origin}${match![1]}`)
         expect(versionedCss.status).toBe(200)
         expect(versionedCss.headers.get('cache-control')).toBe('private, max-age=31536000, immutable')
+        expect(versionedCss.headers.get('x-content-type-options')).toBe('nosniff')
 
         const unversionedCss = await fetch(`${server.url.origin}/_stx/generated.css`)
         expect(unversionedCss.status).toBe(200)
         expect(unversionedCss.headers.get('cache-control')).toBe('no-cache')
+        const cssEtag = unversionedCss.headers.get('etag')
+        expect(cssEtag).toBeTruthy()
+        const cssNotModified = await fetch(`${server.url.origin}/_stx/generated.css`, {
+          headers: { 'If-None-Match': cssEtag! },
+        })
+        expect(cssNotModified.status).toBe(304)
 
         const wrongVersionCss = await fetch(`${server.url.origin}/_stx/generated.css?v=000000000000`)
         expect(wrongVersionCss.status).toBe(200)

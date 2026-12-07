@@ -50,12 +50,17 @@ function write(key: string, value: string): void {
 }
 
 async function post(endpoint: string): Promise<SelfUpdateStatus | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15_000)
   try {
-    const response = await fetch(`/api/self-update/${endpoint}`, { method: 'POST' })
+    const response = await fetch(`/api/self-update/${endpoint}`, { method: 'POST', signal: controller.signal })
     return response.ok ? await response.json() as SelfUpdateStatus : null
   }
   catch {
     return null
+  }
+  finally {
+    clearTimeout(timer)
   }
 }
 

@@ -1,5 +1,17 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.12...v1.2.13)
+
+## 🚀 Enhancements
+
+- **desktop,cli**: upgrade all three platforms (macOS arm64, Linux x64, and Windows x64) to slim Home `home-app` v0.2.0 over `zig-js` (`-Dslim=true -Doptimize=ReleaseSmall`) — shrinking the macOS runtime from 14 MB to 5.4 MB, the Windows desktop app from ~61 MB to ~8 MB (with PE GUI subsystem patching for zero console flash), the Windows CLI from ~54 MB to ~3.6 MB, and adding a slim Linux x64 desktop bundle (`SystemCleaner-1.2.13-linux-x64.tar.gz`) and Linux x64 CLI (`system-cleaner-linux-x64.zip`) _(by Chris)_
+- **linux**: implement user-scope XDG clean targets (`buildLinuxTargets`), FreeDesktop.org Trash (`$XDG_DATA_HOME/Trash/{files,info}` + `.trashinfo` collision handling), direct `/proc/meminfo` memory accounting, GNU `ps` process monitoring, Linux browser privacy/extension detection, and Linux system root protections (`/proc`, `/sys`, `/dev`, `/boot`, `/lib`, `/lib64`) _(by Chris)_
+- **clean,monitor,desktop**: add macOS `Dia`, `Vivaldi`, `Opera`, and `Zen` browser support; fix Firefox cache & extension scanning on Windows and Linux; eliminate macOS-only `sysctl`/`vm_stat` subprocess calls on Linux & Windows; add `AbortController` timeouts across background UI fetches (`platform-gate`, `tray`, `auto-update`, `schedule-notice`, `activity-visits`); and add `ETag`/`304 Not Modified`, HTML caching, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer` in the desktop agent server _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.11...v1.2.12)
 
 ## 🐛 Bug Fixes

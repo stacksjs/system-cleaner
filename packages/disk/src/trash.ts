@@ -5,17 +5,18 @@ import process from 'node:process'
 import { promisify } from 'node:util'
 import { appleScriptEscape, exec, SANDBOXED } from '@system-cleaner/core'
 import { recycle } from './recycle-windows'
+import { moveManyToFreeDesktopTrash, moveToFreeDesktopTrash } from './trash-linux'
 import { trashWithFoundation } from './trash-native'
 
 /**
  * Which recoverable-deletion mechanism this platform has.
  *
- * macOS has a native Trash command, with Finder for older versions. Windows has the Recycle
- * Bin, reachable only through the shell API that maintains its restore
- * records. Linux has neither here, so a delete there stays a refusal rather
- * than becoming a permanent `rm` nobody asked for.
+ * macOS uses `/usr/bin/trash` (or Finder/Foundation in sandbox). Windows uses
+ * the Recycle Bin shell API. Linux implements the FreeDesktop.org Trash
+ * specification (`$XDG_DATA_HOME/Trash/{files,info}`).
  */
 const IS_WINDOWS = process.platform === 'win32'
+const IS_LINUX = process.platform === 'linux'
 const SYSTEM_TRASH = '/usr/bin/trash'
 const hasSystemTrash = process.platform === 'darwin' && fs.existsSync(SYSTEM_TRASH)
 const runFile = promisify(execFile)
@@ -50,7 +51,9 @@ export async function moveToTrash(
 
   const outcome = IS_WINDOWS
     ? await recycle([absPath], 30_000)
-    : await viaFinder(absPath)
+    : IS_LINUX
+      ? await moveToFreeDesktopTrash(absPath)
+      : await viaFinder(absPath)
 
   if (outcome.ok)
     return { success: true }
@@ -208,7 +211,9 @@ export async function moveManyToTrash(
 
     const result = IS_WINDOWS
       ? await recycle(batch.map(p => path.resolve(p)))
-      : await viaFinderBatch(batch)
+      : IS_LINUX
+        ? await moveManyToFreeDesktopTrash(batch)
+        : await viaFinderBatch(batch)
 
     if (result.ok) {
       succeeded.push(...batch)

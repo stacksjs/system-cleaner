@@ -119,7 +119,9 @@ async function load(): Promise<PlatformState | null> {
   if (cached) return cached
   if (inFlight) return inFlight
 
-  inFlight = fetch('/api/platform', { method: 'POST' })
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10_000)
+  inFlight = fetch('/api/platform', { method: 'POST', signal: controller.signal })
     .then(r => r.json())
     .then((r: { success?: boolean, platform?: string, capabilities?: Capabilities, sandbox?: SandboxState }) => {
       // An older agent has no /platform route. Treat that as "everything
@@ -130,7 +132,10 @@ async function load(): Promise<PlatformState | null> {
       return cached
     })
     .catch(() => null)
-    .finally(() => { inFlight = null })
+    .finally(() => {
+      clearTimeout(timer)
+      inFlight = null
+    })
 
   return inFlight
 }
@@ -435,6 +440,7 @@ function start(): void {
   // so the gate has to run again on navigation. popstate alone misses a
   // pushState, which is how the rail navigates.
   window.addEventListener('popstate', () => { void gate() })
+  window.addEventListener('stx:after-navigate', () => { setTimeout(() => { void gate() }, 0) })
 
   const main = document.querySelector('[data-stx-content]')
   if (main) {

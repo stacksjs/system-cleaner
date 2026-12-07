@@ -39,6 +39,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
 import { stageDesktopWeb } from './desktop-resources'
+import { bundleForHomeApp, patchPeSubsystemGui } from './home-app-bundle'
 
 const ROOT = process.cwd()
 const APP_NAME = process.env.DESKTOP_APP_NAME || 'SystemCleaner'
@@ -280,37 +281,56 @@ fs.cpSync(migrations, path.join(resources, 'migrations'), { recursive: true })
  */
 const ON_WINDOWS = process.platform === 'win32'
 
-const icon = ON_WINDOWS ? buildIco(path.join(OUT_DIR, `${APP_NAME}.ico`)) : null
-if (ON_WINDOWS && !icon)
-  console.warn('[windows] no favicon PNGs found; shipping without an icon')
+const homeAppRuntime = process.env.DESKTOP_RUNTIME === 'bun'
+  ? null
+  : [process.env.HOME_APP_RUNTIME_WINDOWS_X64, process.env.HOME_APP_RUNTIME, process.env.ZIG_JS_RUNTIME]
+      .find((candidate): candidate is string => Boolean(candidate && candidate.trim() && fs.existsSync(candidate)))
+    ?? null
 
-const branding = ON_WINDOWS
-  ? [
-      ...(icon ? [`--windows-icon=${icon}`] : []),
-      `--windows-title=${APP_NAME}`,
-      '--windows-publisher=Stacks',
-      `--windows-version=${APP_VERSION}.0`,
-      '--windows-description=Reclaim disk space and keep your machine tidy',
-      `--windows-copyright=(c) ${new Date().getFullYear()} Stacks`,
-    ]
-  : []
+const launcherOut = path.join(STAGE, `${APP_NAME}.exe`)
+if (homeAppRuntime) {
+  console.log(`[windows] bundling launcher with slim Home runtime (${path.basename(homeAppRuntime)})`)
+  const bundleSource = await bundleForHomeApp(path.join(ROOT, 'app/Desktop/launcher.ts'), launcherOut)
+  fs.writeFileSync(path.join(resources, 'launcher.bundle.js'), bundleSource)
+  const exeBytes = Buffer.from(fs.readFileSync(homeAppRuntime))
+  if (!patchPeSubsystemGui(exeBytes))
+    console.warn('[windows] warning: could not patch PE GUI subsystem on home-app binary')
+  fs.writeFileSync(launcherOut, exeBytes)
+  console.log(`[windows] staged SystemCleaner.exe (${(exeBytes.length / 1e6).toFixed(2)} MB) + launcher.bundle.js (${(Buffer.byteLength(bundleSource) / 1024).toFixed(1)} KB)`)
+}
+else {
+  const icon = ON_WINDOWS ? buildIco(path.join(OUT_DIR, `${APP_NAME}.ico`)) : null
+  if (ON_WINDOWS && !icon)
+    console.warn('[windows] no favicon PNGs found; shipping without an icon')
 
-if (!ON_WINDOWS)
-  console.warn(`[windows] cross-building from ${process.platform}: no icon and no version metadata. Build on Windows for a release bundle.`)
+  const branding = ON_WINDOWS
+    ? [
+        ...(icon ? [`--windows-icon=${icon}`] : []),
+        `--windows-title=${APP_NAME}`,
+        '--windows-publisher=Stacks',
+        `--windows-version=${APP_VERSION}.0`,
+        '--windows-description=Reclaim disk space and keep your machine tidy',
+        `--windows-copyright=(c) ${new Date().getFullYear()} Stacks`,
+      ]
+    : []
 
-console.log('[windows] compiling the launcher')
-run('bun', [
-  'build',
-  path.join(ROOT, 'app/Desktop/launcher.ts'),
-  '--compile',
-  '--target=bun-windows-x64',
-  // Without this, launching the app opens a command prompt beside the window:
-  // a compiled Bun binary is a console subsystem executable.
-  '--windows-hide-console',
-  ...branding,
-  '--outfile',
-  path.join(STAGE, `${APP_NAME}.exe`),
-])
+  if (!ON_WINDOWS)
+    console.warn(`[windows] cross-building from ${process.platform}: no icon and no version metadata. Build on Windows for a release bundle.`)
+
+  console.log('[windows] compiling the launcher (Bun fallback)')
+  run('bun', [
+    'build',
+    path.join(ROOT, 'app/Desktop/launcher.ts'),
+    '--compile',
+    '--target=bun-windows-x64',
+    // Without this, launching the app opens a command prompt beside the window:
+    // a compiled Bun binary is a console subsystem executable.
+    '--windows-hide-console',
+    ...branding,
+    '--outfile',
+    launcherOut,
+  ])
+}
 
 // ── 4. The Craft runtime ────────────────────────────────────────
 const version = craftVersion()

@@ -1,5 +1,6 @@
 import type { CleanTarget } from './types'
 import { HOME, isPermissionGated, isWithinHome, macPaths, PLATFORM, SANDBOXED } from '@system-cleaner/core'
+import { LINUX_TARGETS } from './categories-linux'
 import { WINDOWS_TARGETS } from './categories-windows'
 import { c, iconForCategory, t } from './target-factory'
 
@@ -414,7 +415,11 @@ const MACOS_TARGETS: CleanTarget[] = [
  * and the screen is replaced with a sentence saying so. A table nobody reaches
  * is better than a half-right one that deletes something.
  */
-const PLATFORM_TARGETS: CleanTarget[] = PLATFORM === 'windows' ? WINDOWS_TARGETS : MACOS_TARGETS
+const PLATFORM_TARGETS: CleanTarget[] = PLATFORM === 'windows'
+  ? WINDOWS_TARGETS
+  : PLATFORM === 'linux'
+    ? LINUX_TARGETS
+    : MACOS_TARGETS
 
 /**
  * The App Store edition reaches only the home folder the person granted, and

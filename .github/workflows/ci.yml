@@ -271,6 +271,20 @@ jobs:
       # name, which is the point of building it: the binary proves the
       # toolchain and is honest about its gaps, instead of shipping something
       # that reports 0 B reclaimable and looks like a clean machine.
+      - name: Install Home home-app runtime (slim Windows x64 over zig-js)
+        run: |
+          runtime_dir="$RUNNER_TEMP/home-app"
+          mkdir -p "$runtime_dir"
+          curl --fail --location --proto '=https' \
+            --output "$runtime_dir/home-app-windows-x64.exe" \
+            "https://github.com/home-lang/home/releases/download/home-app-v0.2.0/home-app-windows-x64.exe"
+          printf '%s  %s\n' \
+            "89e4afdece132bb58084ad53083b8936e72a5696683c0e6b87658bae0ed8ea89" \
+            "$runtime_dir/home-app-windows-x64.exe" | sha256sum --check
+          win_runtime="$(cygpath -w "$runtime_dir/home-app-windows-x64.exe")"
+          echo "HOME_APP_RUNTIME=$win_runtime" >> "$GITHUB_ENV"
+          echo "HOME_APP_RUNTIME_WINDOWS_X64=$win_runtime" >> "$GITHUB_ENV"
+
       - name: Build the Windows preview binary
         run: bun run build:binaries --preview --only windows --keep
 

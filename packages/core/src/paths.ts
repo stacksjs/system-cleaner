@@ -104,9 +104,10 @@ function canonical(resolvedPath: string): string {
   let head = resolvedPath
   const tail: string[] = []
 
+  const realpathFn = fs.realpathSync.native ?? fs.realpathSync
   while (true) {
     try {
-      return tail.length === 0 ? fs.realpathSync.native(head) : path.join(fs.realpathSync.native(head), ...tail)
+      return tail.length === 0 ? realpathFn(head) : path.join(realpathFn(head), ...tail)
     }
     catch {
       const parent = path.dirname(head)
@@ -181,7 +182,7 @@ const SYSTEM_ROOTS: string[] = IS_WINDOWS
         path.win32.join(HOME, 'AppData'),
       ]
     })()
-  : ['/', '/System', '/Library', '/Applications', '/Users', '/usr', '/bin', '/sbin', '/var', '/private', '/etc', '/tmp']
+  : ['/', '/System', '/Library', '/Applications', '/Users', '/usr', '/bin', '/sbin', '/var', '/private', '/etc', '/tmp', '/proc', '/sys', '/dev', '/boot', '/lib', '/lib64', '/opt', '/run', '/srv', '/root']
 
 /**
  * The user directories that hold work rather than disposable state.
@@ -592,6 +593,43 @@ export interface WinPaths {
   groupContainers: null
   systemLaunchAgents: null
   systemLaunchDaemons: null
+}
+
+export interface LinuxPaths {
+  home: string
+  cacheHome: string
+  dataHome: string
+  configHome: string
+  stateHome: string
+  trash: string
+  trashFiles: string
+  trashInfo: string
+  thumbnails: string
+}
+
+/**
+ * XDG Base Directory paths on Linux, built from an injectable environment so
+ * tests on any OS can verify every path without mutating `process.env`.
+ */
+export function buildLinuxPaths(env: Record<string, string | undefined> = process.env): LinuxPaths {
+  const home = env.HOME || HOME
+  const cacheHome = env.XDG_CACHE_HOME || path.posix.join(home, '.cache')
+  const dataHome = env.XDG_DATA_HOME || path.posix.join(home, '.local', 'share')
+  const configHome = env.XDG_CONFIG_HOME || path.posix.join(home, '.config')
+  const stateHome = env.XDG_STATE_HOME || path.posix.join(home, '.local', 'state')
+  const trash = path.posix.join(dataHome, 'Trash')
+
+  return {
+    home,
+    cacheHome,
+    dataHome,
+    configHome,
+    stateHome,
+    trash,
+    trashFiles: path.posix.join(trash, 'files'),
+    trashInfo: path.posix.join(trash, 'info'),
+    thumbnails: path.posix.join(cacheHome, 'thumbnails'),
+  }
 }
 
 /**

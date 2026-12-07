@@ -45,12 +45,17 @@ function rememberScheduledRun(ranAt: string | null | undefined): void {
 }
 
 async function readSchedule(): Promise<SchedulePayload | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15_000)
   try {
-    const response = await fetch('/api/schedule', { method: 'POST', cache: 'no-store' })
+    const response = await fetch('/api/schedule', { method: 'POST', cache: 'no-store', signal: controller.signal })
     return response.ok ? await response.json() as SchedulePayload : null
   }
   catch {
     return null
+  }
+  finally {
+    clearTimeout(timer)
   }
 }
 

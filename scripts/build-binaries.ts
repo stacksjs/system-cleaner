@@ -1,59 +1,49 @@
 #!/usr/bin/env bun
 /* eslint-disable ts/no-top-level-await */
 // Compiles the `system-cleaner` CLI into standalone binaries and zips each one
-// for the GitHub release.
+// for the GitHub release across macOS arm64, Linux x64, and Windows x64.
 //
-// The release workflow attaches exactly what this produces, so adding a target
-// here is the only place that needs editing.
-//
-// macOS is the only RELEASE target. The CLI reads `~/Library`, `/Applications`
-// and `df -k`, so a build for anywhere else compiles and then finds nothing on
-// the first command.
-//
-// Windows is built but not released, behind --preview. Now that the CLI
-// refuses a command the platform cannot carry out, that binary fails honestly:
-// `system-cleaner clean` on Windows names the missing feature and exits 1,
-// rather than reporting 0 B reclaimable and looking like a clean machine. That
-// makes it worth compiling in CI, where it guards the toolchain and catches
-// the next change that assumes a POSIX path. It is not worth shipping until
-// the capability flags in @system-cleaner/core turn true.
-// See stacksjs/system-cleaner#23.
-//
-// Apple silicon only, also on purpose: Bun stopped publishing a
-// `bun-darwin-x64` runtime as of 1.4, so `--target=bun-darwin-x64` fails at
-// the download step rather than producing an Intel binary. Re-add the target
-// here if that ever comes back.
+// When a `home-app` runtime binary is available (`HOME_APP_RUNTIME` /
+// `HOME_APP_RUNTIME_<TARGET>`), each CLI is built as a tiny ~5 MB standalone
+// Home + zig-js executable (~2.5 MB zipped) instead of a ~60-100 MB Bun binary.
 
 import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
+import { bundleForHomeApp, writeStandaloneHomeApp } from './home-app-bundle'
 
-const ZIG_JS_BUILTIN_FILTER = /^(?:node:|bun:|fs$|fs\/promises$|path$|os$|process$|crypto$|child_process$|events$|url$|util$|stream\/consumers$|zlib$|tty$|readline$|stream$|buffer$)/
-
-const CLI_SHIMS: Record<string, string> = {
-  'node:buffer': 'module.exports = { Buffer: globalThis.Buffer, default: { Buffer: globalThis.Buffer } };',
-  'buffer': 'module.exports = { Buffer: globalThis.Buffer, default: { Buffer: globalThis.Buffer } };',
-  'node:tty': 'module.exports = { isatty: () => false, ReadStream: class {}, WriteStream: class {} };',
-  'tty': 'module.exports = { isatty: () => false, ReadStream: class {}, WriteStream: class {} };',
-  'node:readline': 'const rl = { createInterface: () => ({ question: (_q, cb) => cb && cb(""), close() {}, on() { return this; }, once() { return this; } }), emitKeypressEvents() {}, cursorTo() {}, clearLine() {}, moveCursor() {}, clearScreenDown() {} }; module.exports = { ...rl, default: rl };',
-  'readline': 'const rl = { createInterface: () => ({ question: (_q, cb) => cb && cb(""), close() {}, on() { return this; }, once() { return this; } }), emitKeypressEvents() {}, cursorTo() {}, clearLine() {}, moveCursor() {}, clearScreenDown() {} }; module.exports = { ...rl, default: rl };',
-  'node:stream': 'const { EventEmitter } = globalThis.__zigjs_require("node:events"); class Stream extends EventEmitter {} module.exports = { Stream, Readable: Stream, Writable: Stream, Duplex: Stream, Transform: Stream, PassThrough: Stream, default: Stream };',
-  'stream': 'const { EventEmitter } = globalThis.__zigjs_require("node:events"); class Stream extends EventEmitter {} module.exports = { Stream, Readable: Stream, Writable: Stream, Duplex: Stream, Transform: Stream, PassThrough: Stream, default: Stream };',
+function hostMatchesTarget(target: string): boolean {
+  if (target.includes('darwin')) return process.platform === 'darwin'
+  if (target.includes('linux')) return process.platform === 'linux'
+  if (target.includes('windows')) return process.platform === 'win32'
+  return false
 }
 
-function resolveZigJsRuntime(): string | null {
-  if (process.platform !== 'darwin' || process.env.CLI_RUNTIME === 'bun')
+function resolveHomeAppRuntime(target: string): string | null {
+  if (process.env.CLI_RUNTIME === 'bun')
     return null
+
+  const targetEnvKey = target.includes('darwin')
+    ? 'HOME_APP_RUNTIME_DARWIN_ARM64'
+    : target.includes('linux')
+      ? 'HOME_APP_RUNTIME_LINUX_X64'
+      : target.includes('windows')
+        ? 'HOME_APP_RUNTIME_WINDOWS_X64'
+        : ''
+
   const candidates = [
-    process.env.HOME_APP_RUNTIME,
-    process.env.ZIG_JS_RUNTIME,
-    Bun.which('home-app'),
-    process.env.HOME ? path.join(process.env.HOME, 'Code/Home/lang/zig-out/bin/home-app') : undefined,
-    Bun.which('zig-js-runtime'),
-    process.env.HOME ? path.join(process.env.HOME, 'Code/Libraries/zig-js/zig-out/bin/zig-js-runtime') : undefined,
+    targetEnvKey ? process.env[targetEnvKey] : undefined,
+    ...(hostMatchesTarget(target)
+      ? [
+          process.env.HOME_APP_RUNTIME,
+          process.env.ZIG_JS_RUNTIME,
+          Bun.which('home-app'),
+          process.env.HOME ? path.join(process.env.HOME, 'Code/Home/lang/zig-out/bin/home-app') : undefined,
+        ]
+      : []),
   ].filter((c): c is string => Boolean(c && c.trim()))
+
   for (const candidate of candidates) {
     if (fs.existsSync(candidate))
       return candidate
@@ -61,83 +51,17 @@ function resolveZigJsRuntime(): string | null {
   return null
 }
 
-async function compileCliWithZigJs(runtimePath: string, outfile: string): Promise<void> {
-  const built = await Bun.build({
-    entrypoints: [ENTRY],
-    target: 'browser',
-    format: 'esm',
-    minify: true,
-    define: {
-      'import.meta.url': JSON.stringify(`file:///${outfile.replace(/^\/+/, '')}`),
-      'import.meta.dir': JSON.stringify(path.dirname(outfile)),
-    },
-    plugins: [{
-      name: 'zigjs-runtime-builtins',
-      setup(build) {
-        build.onResolve({ filter: ZIG_JS_BUILTIN_FILTER }, args => ({
-          path: args.path,
-          namespace: 'zigjs-builtin',
-        }))
-        build.onLoad({ filter: /.*/, namespace: 'zigjs-builtin' }, args => ({
-          contents: CLI_SHIMS[args.path] ?? `module.exports = globalThis.__zigjs_require(${JSON.stringify(args.path)});`,
-          loader: 'js',
-        }))
-      },
-    }],
-  })
-  if (!built.success)
-    throw new Error(`Bundling CLI for zig-js-runtime failed: ${built.logs.map(l => l.message).join('; ')}`)
-  const runtimePrelude = [
-    'if(typeof globalThis.performance==="undefined")globalThis.performance={now:()=>Date.now()};',
-    'if(!globalThis.process.stdin)globalThis.process.stdin={isTTY:false,on(){return this},once(){return this},off(){return this},removeListener(){return this},resume(){return this},pause(){return this},setRawMode(){return this}};',
-    'const _osM=globalThis.__zigjs_require("node:os");if(!_osM.networkInterfaces)_osM.networkInterfaces=()=>({});',
-    'const _oST=globalThis.setTimeout,_oCT=globalThis.clearTimeout,_oSI=globalThis.setInterval,_oCI=globalThis.clearInterval;',
-    'globalThis.clearTimeout=(t)=>_oCT(t&&typeof t==="object"&&"_id" in t?t._id:t);',
-    'globalThis.clearInterval=(t)=>_oCI(t&&typeof t==="object"&&"_id" in t?t._id:t);',
-    'globalThis.setTimeout=(f,d,...a)=>{const id=_oST(f,d,...a);if(id&&typeof id==="object"&&typeof id.unref==="function")return id;return{_id:id,[Symbol.toPrimitive](){return id},unref(){return this},ref(){return this}}};',
-    'globalThis.setInterval=(f,d,...a)=>{const id=_oSI(f,d,...a);if(id&&typeof id==="object"&&typeof id.unref==="function")return id;return{_id:id,[Symbol.toPrimitive](){return id},unref(){return this},ref(){return this}}};',
-  ].join('\n')
-  const rawCode = (await built.outputs[0].text())
-    .replace(/^#![^\n]*\n/, '')
-    .replace(/\bimport\s+([$\w]+)\s+from\s*["'](?:node:)?process["'];?/g, 'const $1=globalThis.process;')
-  const wrapped = `(async () => {\n${runtimePrelude}\n${rawCode}\n})().catch(e => { console.error(e && e.stack ? e.stack : String(e)); process.exit(1); });\n`
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-cli-zigjs-'))
-  try {
-    const bundleFile = path.join(scratch, 'cli.bundle.js')
-    fs.writeFileSync(bundleFile, wrapped)
-    run(runtimePath, ['compile', bundleFile, '-o', outfile])
-  }
-  finally {
-    fs.rmSync(scratch, { recursive: true, force: true })
-  }
-}
-
 const RELEASE_TARGETS = [
   { target: 'bun-darwin-arm64', name: 'system-cleaner-darwin-arm64' },
-  // Shipped from v0.3.6, which is the release that made Windows do anything.
-  // Four capabilities are implemented there - Quick Clean, disk scanning,
-  // Developer Junk and the Recycle Bin - and every command that depends on the
-  // other five refuses by name and exits non-zero rather than reporting an
-  // empty result. It is unsigned: there is no Authenticode certificate for
-  // this project yet, so SmartScreen warns on first run.
+  { target: 'bun-linux-x64', name: 'system-cleaner-linux-x64' },
   { target: 'bun-windows-x64', name: 'system-cleaner-windows-x64' },
 ] as const
 
-/**
- * Nothing is preview-only any more.
- *
- * Kept rather than deleted because `--preview` is still how the Windows CI leg
- * asks for a build, and because the next platform to be half-finished belongs
- * here instead of in the release set.
- */
 const PREVIEW_TARGETS = [] as const
 
 const all: readonly { target: string, name: string }[]
   = process.argv.includes('--preview') ? [...RELEASE_TARGETS, ...PREVIEW_TARGETS] : RELEASE_TARGETS
 
-// `--only <substring>` narrows to one target. The Windows CI leg builds only
-// the Windows binary: cross-compiling the macOS one there costs a runtime
-// download and proves nothing the macOS job has not already proven.
 const onlyAt = process.argv.indexOf('--only')
 const only = onlyAt === -1 ? null : process.argv[onlyAt + 1]
 const TARGETS = only ? all.filter(t => t.target.includes(only)) : all
@@ -158,20 +82,10 @@ if (!fs.existsSync(ENTRY)) {
 
 function run(cmd: string, args: string[]): void {
   const result = spawnSync(cmd, args, { stdio: 'inherit', cwd: ROOT })
-  // `status` is null when the command could not be spawned at all, which reads
-  // as "exited with undefined" and is how a missing `zip` first showed up.
   if (result.status !== 0)
     throw new Error(`${cmd} ${args.join(' ')} exited with ${result.status ?? `${result.error?.message ?? 'spawn failed'}`}`)
 }
 
-/**
- * Zip one file into a flat archive, with whatever this machine has.
- *
- * `zip` is not installed on windows-latest, and the failure is quiet: spawnSync
- * returns status null rather than throwing, so the build reported "exited with
- * undefined" after having compiled the binary successfully. PowerShell's
- * Compress-Archive ships with the runner and produces the same flat layout.
- */
 function archiveFlat(file: string, archive: string): void {
   if (process.platform === 'win32') {
     run('powershell', [
@@ -186,28 +100,22 @@ function archiveFlat(file: string, archive: string): void {
 let built = 0
 
 for (const { target, name } of TARGETS) {
-  // Windows will not execute a file without the extension, and `bun build`
-  // does not add one.
   const binary = path.join(OUT_DIR, target.includes('windows') ? `${name}.exe` : name)
   const archive = `${path.join(OUT_DIR, name)}.zip`
 
   console.warn(`[binaries] building ${name}`)
-  const zigJsRuntime = target === 'bun-darwin-arm64' ? resolveZigJsRuntime() : null
-  if (zigJsRuntime) {
-    await compileCliWithZigJs(zigJsRuntime, binary)
+  const homeAppRuntime = resolveHomeAppRuntime(target)
+  if (homeAppRuntime) {
+    const bundleSource = await bundleForHomeApp(ENTRY, binary)
+    writeStandaloneHomeApp(homeAppRuntime, bundleSource, binary)
+    console.warn(`[binaries] compiled with ${path.basename(homeAppRuntime)} (${(Buffer.byteLength(bundleSource) / 1024).toFixed(1)} KB JS bundle)`)
   }
   else {
     run('bun', ['build', ENTRY, '--compile', `--target=${target}`, '--outfile', binary])
   }
 
-  // Flat archive, so extracting drops the binary in place rather than
-  // recreating `packages/cli/bin/`.
   fs.rmSync(archive, { force: true })
   archiveFlat(binary, archive)
-  // `--keep` leaves the binary beside the archive. CI smoke-tests the Windows
-  // build by running it, and neither `unzip` nor `tar -xf` is a safe bet on
-  // windows-latest - the same assumption that made `zip` fail there. Releases
-  // still ship only the archive.
   if (!process.argv.includes('--keep'))
     fs.rmSync(binary, { force: true })
 

@@ -1,7 +1,7 @@
 {
   "name": "system-cleaner",
   "type": "module",
-  "version": "1.2.12",
+  "version": "1.2.13",
   "private": true,
   "workspaces": [
     "packages/*"
@@ -16,6 +16,7 @@
     "build:app-store": "bun scripts/build-app-store.ts",
     "build:app-store:check": "bun scripts/build-app-store.ts --sandbox-check",
     "build:app:windows": "bun ./scripts/build-desktop-windows.ts",
+    "build:app:linux": "bun ./scripts/build-desktop-linux.ts",
     "release": "./buddy release --skip-github-release",
     "release:patch": "./buddy release --bump patch --no-interaction --skip-github-release",
     "release:minor": "./buddy release --bump minor --no-interaction --skip-github-release",

@@ -198,6 +198,11 @@ export async function startAgentServer(options: AgentServerOptions) {
   }
   catch { /* Best-effort; falls back to unversioned no-cache. */ }
   const generatedCssHref = generatedCssHash ? `/_stx/generated.css?v=${generatedCssHash}` : ''
+  const htmlCache = new Map<string, { mtimeMs: number, html: string, etag: string }>()
+  const securityHeaders = {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  } as const
 
   // A function, not one shared Response: a body can be sent once, so a single
   // instance answered the first miss with a 404 and every later one with a
@@ -268,24 +273,56 @@ export async function startAgentServer(options: AgentServerOptions) {
         || /\.stx-[a-f0-9]{8,}\.(?:js|css|ico)$/.test(url.pathname)
       )
 
-      if (ext === '.html' && generatedCssHref) {
-        const html = fs.readFileSync(file, 'utf8')
-          .replaceAll('href="/_stx/generated.css"', `href="${generatedCssHref}"`)
-          .replaceAll("href='/_stx/generated.css'", `href='${generatedCssHref}'`)
-        return new Response(html, {
+      let etag = ''
+      let fileMtimeMs = 0
+      try {
+        const st = fs.statSync(file)
+        fileMtimeMs = Math.trunc(st.mtimeMs)
+        etag = `W/"${st.size.toString(16)}-${fileMtimeMs.toString(16)}${ext === '.html' && generatedCssHash ? `-${generatedCssHash}` : ''}"`
+      }
+      catch { /* best-effort ETag */ }
+
+      const ifNoneMatch = req.headers.get('if-none-match')
+      if (etag && ifNoneMatch && ifNoneMatch === etag) {
+        return new Response(null, {
+          status: 304,
           headers: {
+            ...securityHeaders,
+            'ETag': etag,
+            'Cache-Control': isImmutableAsset
+              ? 'private, max-age=31536000, immutable'
+              : 'no-cache',
+          },
+        })
+      }
+
+      if (ext === '.html' && generatedCssHref) {
+        let entry = htmlCache.get(file)
+        if (!entry || entry.mtimeMs !== fileMtimeMs) {
+          const html = fs.readFileSync(file, 'utf8')
+            .replaceAll('href="/_stx/generated.css"', `href="${generatedCssHref}"`)
+            .replaceAll("href='/_stx/generated.css'", `href='${generatedCssHref}'`)
+          entry = { mtimeMs: fileMtimeMs, html, etag }
+          htmlCache.set(file, entry)
+        }
+        return new Response(entry.html, {
+          headers: {
+            ...securityHeaders,
             'Content-Type': contentType,
             'Cache-Control': 'no-cache',
+            ...(entry.etag ? { ETag: entry.etag } : {}),
           },
         })
       }
 
       return new Response(Bun.file(file), {
         headers: {
+          ...securityHeaders,
           'Content-Type': contentType,
           'Cache-Control': isImmutableAsset
             ? 'private, max-age=31536000, immutable'
             : 'no-cache',
+          ...(etag ? { ETag: etag } : {}),
         },
       })
     },

@@ -1,6 +1,6 @@
 import * as path from 'node:path'
 import process from 'node:process'
-import { execFile, HOME, isWindows as IS_WINDOWS, pathExists, safeReadDir, safeReadFile } from '@system-cleaner/core'
+import { buildLinuxPaths, execFile, HOME, isLinux as IS_LINUX, isMacOS as IS_MACOS, isWindows as IS_WINDOWS, pathExists, safeReadDir, safeReadFile } from '@system-cleaner/core'
 import type { BrowserProfile } from './types'
 
 /**
@@ -48,10 +48,14 @@ function chromiumProfile(
  * Windows has no second cache location, so `externalCache` is null throughout
  * — the entries that would have pointed at `~/Library/Caches` there.
  */
-function chromiumRoots(): { browser: string, icon: string, base: string, externalCache: string | null }[] {
-  if (IS_WINDOWS) {
-    const local = process.env.LOCALAPPDATA || path.win32.join(HOME, 'AppData', 'Local')
-    const roaming = process.env.APPDATA || path.win32.join(HOME, 'AppData', 'Roaming')
+export function chromiumRoots(
+  platform: 'macos' | 'linux' | 'windows' = IS_WINDOWS ? 'windows' : IS_LINUX ? 'linux' : 'macos',
+  env: Record<string, string | undefined> = process.env,
+): { browser: string, icon: string, base: string, externalCache: string | null }[] {
+  if (platform === 'windows') {
+    const home = env.USERPROFILE || HOME
+    const local = env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local')
+    const roaming = env.APPDATA || path.win32.join(home, 'AppData', 'Roaming')
     return [
       { browser: 'Chrome', icon: 'i-f7-globe', base: path.win32.join(local, 'Google', 'Chrome', 'User Data'), externalCache: null },
       { browser: 'Edge', icon: 'i-f7-globe', base: path.win32.join(local, 'Microsoft', 'Edge', 'User Data'), externalCache: null },
@@ -61,22 +65,76 @@ function chromiumRoots(): { browser: string, icon: string, base: string, externa
     ]
   }
 
-  const support = path.join(HOME, 'Library/Application Support')
+  if (platform === 'linux') {
+    const l = buildLinuxPaths(env)
+    return [
+      { browser: 'Chrome', icon: 'i-f7-globe', base: path.posix.join(l.configHome, 'google-chrome'), externalCache: path.posix.join(l.cacheHome, 'google-chrome') },
+      { browser: 'Chromium', icon: 'i-f7-globe', base: path.posix.join(l.configHome, 'chromium'), externalCache: path.posix.join(l.cacheHome, 'chromium') },
+      { browser: 'Brave', icon: 'i-f7-shield-fill', base: path.posix.join(l.configHome, 'BraveSoftware', 'Brave-Browser'), externalCache: path.posix.join(l.cacheHome, 'BraveSoftware', 'Brave-Browser') },
+      { browser: 'Edge', icon: 'i-f7-globe', base: path.posix.join(l.configHome, 'microsoft-edge'), externalCache: path.posix.join(l.cacheHome, 'microsoft-edge') },
+      { browser: 'Vivaldi', icon: 'i-f7-globe', base: path.posix.join(l.configHome, 'vivaldi'), externalCache: path.posix.join(l.cacheHome, 'vivaldi') },
+      { browser: 'Opera', icon: 'i-f7-globe', base: path.posix.join(l.configHome, 'opera'), externalCache: path.posix.join(l.cacheHome, 'opera') },
+    ]
+  }
+
+  const home = env.HOME || HOME
+  const support = path.join(home, 'Library/Application Support')
+  const caches = path.join(home, 'Library/Caches')
   return [
-    { browser: 'Chrome', icon: 'i-f7-globe', base: path.join(support, 'Google/Chrome'), externalCache: path.join(HOME, 'Library/Caches/Google/Chrome') },
-    { browser: 'Edge', icon: 'i-f7-globe', base: path.join(support, 'Microsoft Edge'), externalCache: path.join(HOME, 'Library/Caches/Microsoft Edge') },
-    { browser: 'Brave', icon: 'i-f7-shield-fill', base: path.join(support, 'BraveSoftware/Brave-Browser'), externalCache: path.join(HOME, 'Library/Caches/BraveSoftware/Brave-Browser') },
-    { browser: 'Arc', icon: 'i-f7-circle-grid-hex-fill', base: path.join(support, 'Arc/User Data'), externalCache: path.join(HOME, 'Library/Caches/company.thebrowser.Browser') },
+    { browser: 'Chrome', icon: 'i-f7-globe', base: path.join(support, 'Google/Chrome'), externalCache: path.join(caches, 'Google/Chrome') },
+    { browser: 'Edge', icon: 'i-f7-globe', base: path.join(support, 'Microsoft Edge'), externalCache: path.join(caches, 'Microsoft Edge') },
+    { browser: 'Brave', icon: 'i-f7-shield-fill', base: path.join(support, 'BraveSoftware/Brave-Browser'), externalCache: path.join(caches, 'BraveSoftware/Brave-Browser') },
+    { browser: 'Arc', icon: 'i-f7-circle-grid-hex-fill', base: path.join(support, 'Arc/User Data'), externalCache: path.join(caches, 'company.thebrowser.Browser') },
+    { browser: 'Dia', icon: 'i-f7-circle-grid-hex-fill', base: path.join(support, 'Dia/User Data'), externalCache: path.join(caches, 'company.thebrowser.dia') },
+    { browser: 'Vivaldi', icon: 'i-f7-globe', base: path.join(support, 'Vivaldi'), externalCache: path.join(caches, 'com.vivaldi.Vivaldi') },
+    { browser: 'Opera', icon: 'i-f7-globe', base: path.join(support, 'com.operasoftware.Opera'), externalCache: path.join(caches, 'com.operasoftware.Opera') },
   ]
 }
 
-/** Where Firefox keeps its profiles, per platform. */
-function firefoxProfilesRoot(): string {
-  if (IS_WINDOWS) {
-    const roaming = process.env.APPDATA || path.win32.join(HOME, 'AppData', 'Roaming')
-    return path.win32.join(roaming, 'Mozilla', 'Firefox', 'Profiles')
+/** Where Firefox-family browsers keep profiles & external caches, per platform. */
+export function firefoxRoots(
+  platform: 'macos' | 'linux' | 'windows' = IS_WINDOWS ? 'windows' : IS_LINUX ? 'linux' : 'macos',
+  env: Record<string, string | undefined> = process.env,
+): { browser: string, icon: string, profilesDir: string, cacheDir: string | null }[] {
+  if (platform === 'windows') {
+    const home = env.USERPROFILE || HOME
+    const roaming = env.APPDATA || path.win32.join(home, 'AppData', 'Roaming')
+    const local = env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local')
+    return [
+      {
+        browser: 'Firefox',
+        icon: 'i-f7-flame-fill',
+        profilesDir: path.win32.join(roaming, 'Mozilla', 'Firefox', 'Profiles'),
+        cacheDir: path.win32.join(local, 'Mozilla', 'Firefox', 'Profiles'),
+      },
+    ]
   }
-  return path.join(HOME, 'Library/Application Support/Firefox/Profiles')
+  if (platform === 'linux') {
+    const l = buildLinuxPaths(env)
+    return [
+      {
+        browser: 'Firefox',
+        icon: 'i-f7-flame-fill',
+        profilesDir: path.posix.join(l.home, '.mozilla', 'firefox'),
+        cacheDir: path.posix.join(l.cacheHome, 'mozilla', 'firefox'),
+      },
+    ]
+  }
+  const home = env.HOME || HOME
+  return [
+    {
+      browser: 'Firefox',
+      icon: 'i-f7-flame-fill',
+      profilesDir: path.join(home, 'Library/Application Support/Firefox/Profiles'),
+      cacheDir: path.join(home, 'Library/Caches/Firefox'),
+    },
+    {
+      browser: 'Zen',
+      icon: 'i-f7-flame-fill',
+      profilesDir: path.join(home, 'Library/Application Support/zen/Profiles'),
+      cacheDir: path.join(home, 'Library/Caches/app.zen-browser.zen'),
+    },
+  ]
 }
 
 export function detectBrowserProfiles(): BrowserProfile[] {
@@ -88,17 +146,21 @@ export function detectBrowserProfiles(): BrowserProfile[] {
       profiles.push(chromiumProfile(browser, icon, profile, externalCache))
   }
 
-  // Firefox
-  const firefoxProfiles = firefoxProfilesRoot()
-  if (pathExists(firefoxProfiles)) {
-    for (const profile of safeReadDir(firefoxProfiles)) {
-      const profilePath = path.join(firefoxProfiles, profile)
+  // Firefox & Gecko-based browsers (Zen on macOS)
+  for (const { browser, icon, profilesDir, cacheDir } of firefoxRoots()) {
+    if (!pathExists(profilesDir)) continue
+    for (const profile of safeReadDir(profilesDir)) {
+      const profilePath = path.join(profilesDir, profile)
+      // On Linux `~/.mozilla/firefox` also holds `profiles.ini` and `Crash Reports`;
+      // only real profile directories contain places.sqlite, cookies.sqlite, or cache2.
+      if (IS_LINUX && !pathExists(path.join(profilePath, 'places.sqlite')) && !pathExists(path.join(profilePath, 'prefs.js')))
+        continue
       profiles.push({
-        browser: 'Firefox',
-        browserIcon: 'i-f7-flame-fill',
+        browser,
+        browserIcon: icon,
         profilePath,
         cachePaths: [
-          path.join(HOME, 'Library/Caches/Firefox'),
+          ...(cacheDir ? [cacheDir] : []),
           path.join(profilePath, 'cache2'),
           path.join(profilePath, 'OfflineCache'),
           path.join(profilePath, 'startupCache'),
@@ -111,24 +173,26 @@ export function detectBrowserProfiles(): BrowserProfile[] {
     }
   }
 
-  // Safari
-  const safariPath = path.join(HOME, 'Library/Safari')
-  if (pathExists(safariPath)) {
-    profiles.push({
-      browser: 'Safari',
-      browserIcon: 'i-f7-compass-fill',
-      profilePath: safariPath,
-      cachePaths: [
-        path.join(HOME, 'Library/Caches/com.apple.Safari'),
-        path.join(HOME, 'Library/Caches/com.apple.Safari.SafeBrowsing'),
-        path.join(HOME, 'Library/Caches/com.apple.WebKit.WebContent'),
-        path.join(HOME, 'Library/Caches/com.apple.WebKit.Networking'),
-      ],
-      cookiePaths: [path.join(HOME, 'Library/Cookies/com.apple.Safari.cookies')],
-      historyPaths: [path.join(safariPath, 'History.db')],
-      serviceWorkerPaths: [path.join(HOME, 'Library/WebKit/com.apple.Safari/WebsiteData')],
-      localStoragePaths: [path.join(safariPath, 'LocalStorage')],
-    })
+  // Safari (macOS only)
+  if (IS_MACOS) {
+    const safariPath = path.join(HOME, 'Library/Safari')
+    if (pathExists(safariPath)) {
+      profiles.push({
+        browser: 'Safari',
+        browserIcon: 'i-f7-compass-fill',
+        profilePath: safariPath,
+        cachePaths: [
+          path.join(HOME, 'Library/Caches/com.apple.Safari'),
+          path.join(HOME, 'Library/Caches/com.apple.Safari.SafeBrowsing'),
+          path.join(HOME, 'Library/Caches/com.apple.WebKit.WebContent'),
+          path.join(HOME, 'Library/Caches/com.apple.WebKit.Networking'),
+        ],
+        cookiePaths: [path.join(HOME, 'Library/Cookies/com.apple.Safari.cookies')],
+        historyPaths: [path.join(safariPath, 'History.db')],
+        serviceWorkerPaths: [path.join(HOME, 'Library/WebKit/com.apple.Safari/WebsiteData')],
+        localStoragePaths: [path.join(safariPath, 'LocalStorage')],
+      })
+    }
   }
 
   return profiles
@@ -140,14 +204,8 @@ export function detectBrowserProfiles(): BrowserProfile[] {
 export function scanChromeExtensions(): ExtensionInfo[] {
   const extensions: ExtensionInfo[] = []
 
-  const chromeBases = [
-    { base: path.join(HOME, 'Library/Application Support/Google/Chrome'), browser: 'Chrome', icon: 'i-f7-globe' },
-    { base: path.join(HOME, 'Library/Application Support/Microsoft Edge'), browser: 'Edge', icon: 'i-f7-app-fill' },
-    { base: path.join(HOME, 'Library/Application Support/BraveSoftware/Brave-Browser'), browser: 'Brave', icon: 'i-f7-shield-lefthalf-fill' },
-    { base: path.join(HOME, 'Library/Application Support/Arc/User Data'), browser: 'Arc', icon: 'i-f7-circle-grid-hex-fill' },
-  ]
-
-  for (const { base, browser, icon } of chromeBases) {
+  for (const { base, browser, icon } of chromiumRoots()) {
+    if (!pathExists(base)) continue
     for (const profile of findChromeProfiles(base)) {
       const extDir = path.join(profile, 'Extensions')
       if (!pathExists(extDir))
@@ -209,38 +267,40 @@ export function scanChromeExtensions(): ExtensionInfo[] {
  */
 export function scanFirefoxExtensions(): ExtensionInfo[] {
   const extensions: ExtensionInfo[] = []
-  const profilesDir = path.join(HOME, 'Library/Application Support/Firefox/Profiles')
 
-  for (const profile of safeReadDir(profilesDir)) {
-    // Check all profile directories that contain extensions.json, not just .default
-    const extFile = path.join(profilesDir, profile, 'extensions.json')
-    if (!pathExists(extFile))
-      continue
+  for (const { browser, icon, profilesDir } of firefoxRoots()) {
+    if (!pathExists(profilesDir)) continue
+    for (const profile of safeReadDir(profilesDir)) {
+      // Check all profile directories that contain extensions.json, not just .default
+      const extFile = path.join(profilesDir, profile, 'extensions.json')
+      if (!pathExists(extFile))
+        continue
 
-    const raw = safeReadFile(extFile)
-    if (!raw)
-      continue
+      const raw = safeReadFile(extFile)
+      if (!raw)
+        continue
 
-    try {
-      const data = JSON.parse(raw)
-      for (const addon of (data.addons || [])) {
-        if (addon.type !== 'extension')
-          continue
-        extensions.push({
-          id: `firefox-${addon.id}`,
-          name: addon.defaultLocale?.name || addon.id,
-          version: addon.version || '-',
-          description: (addon.defaultLocale?.description || '').slice(0, 120),
-          browser: 'Firefox',
-          browserIcon: 'i-f7-flame-fill',
-          extId: addon.id,
-          permissions: 0,
-          hostPermissions: 0,
-          path: path.join(profilesDir, profile, 'extensions', `${addon.id}.xpi`),
-        })
+      try {
+        const data = JSON.parse(raw)
+        for (const addon of (data.addons || [])) {
+          if (addon.type !== 'extension')
+            continue
+          extensions.push({
+            id: `${browser.toLowerCase()}-${addon.id}`,
+            name: addon.defaultLocale?.name || addon.id,
+            version: addon.version || '-',
+            description: (addon.defaultLocale?.description || '').slice(0, 120),
+            browser,
+            browserIcon: icon,
+            extId: addon.id,
+            permissions: 0,
+            hostPermissions: 0,
+            path: path.join(profilesDir, profile, 'extensions', `${addon.id}.xpi`),
+          })
+        }
       }
+      catch { /* skip broken profile */ }
     }
-    catch { /* skip broken profile */ }
   }
 
   return extensions
@@ -288,14 +348,29 @@ function findChromeProfiles(basePath: string): string[] {
   return profiles
 }
 
-/** Process names to check before touching a browser's profile. */
+/** Process names to check before touching a browser's profile (macOS). */
 const BROWSER_PROCESSES: Record<string, string[]> = {
-  'Chrome': ['Google Chrome'],
-  'Safari': ['Safari'],
-  'Firefox': ['firefox'],
-  'Edge': ['Microsoft Edge'],
-  'Brave': ['Brave Browser'],
-  'Arc': ['Arc'],
+  Chrome: ['Google Chrome'],
+  Safari: ['Safari'],
+  Firefox: ['firefox'],
+  Zen: ['zen', 'zen-bin'],
+  Edge: ['Microsoft Edge'],
+  Brave: ['Brave Browser'],
+  Arc: ['Arc'],
+  Dia: ['Dia'],
+  Vivaldi: ['Vivaldi'],
+  Opera: ['Opera'],
+}
+
+/** Linux executable names as reported by `ps -A -o comm=`. */
+const LINUX_BROWSER_PROCESSES: Record<string, string[]> = {
+  Chrome: ['chrome', 'google-chrome'],
+  Chromium: ['chromium', 'chromium-browser'],
+  Firefox: ['firefox', 'firefox-bin'],
+  Edge: ['msedge', 'microsoft-edge'],
+  Brave: ['brave', 'brave-browser'],
+  Vivaldi: ['vivaldi', 'vivaldi-bin'],
+  Opera: ['opera'],
 }
 
 /** The same browsers, by the image name Windows reports for them. */
@@ -337,7 +412,11 @@ export async function runningBrowsers(): Promise<string[]> {
   if (names === null)
     return [BROWSER_PROBE_FAILED]
 
-  const table = IS_WINDOWS ? WINDOWS_BROWSER_PROCESSES : BROWSER_PROCESSES
+  const table = IS_WINDOWS
+    ? WINDOWS_BROWSER_PROCESSES
+    : IS_LINUX
+      ? LINUX_BROWSER_PROCESSES
+      : BROWSER_PROCESSES
   const running: string[] = []
 
   for (const [browser, processes] of Object.entries(table)) {

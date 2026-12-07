@@ -73,8 +73,10 @@ async function refreshTrayDockBadge(): Promise<void> {
     syncDockBadge(0)
     return
   }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15_000)
   try {
-    const res = await fetch('/api/updates-summary', { method: 'POST', cache: 'no-store' })
+    const res = await fetch('/api/updates-summary', { method: 'POST', cache: 'no-store', signal: controller.signal })
     const data = await res.json() as { success?: boolean, total?: number }
     if (data?.success && typeof data.total === 'number') {
       lastPendingUpdates = data.total
@@ -82,6 +84,7 @@ async function refreshTrayDockBadge(): Promise<void> {
     }
   }
   catch {}
+  finally { clearTimeout(timer) }
 }
 
 const LOW_DISK_KEY = 'systemcleaner-low-disk-alert-at'
@@ -136,12 +139,24 @@ Object.assign(window, {
 async function install(): Promise<void> {
   watchAppearance()
   if (!nativeWindow.available || !host?.tray) return
-  const response = await fetch('/api/platform', { method: 'POST', cache: 'no-store' })
-  const info = await response.json() as { platform?: string }
+  const platformCtrl = new AbortController()
+  const platformTimer = setTimeout(() => platformCtrl.abort(), 10_000)
+  let info: { platform?: string } = {}
+  try {
+    const response = await fetch('/api/platform', { method: 'POST', cache: 'no-store', signal: platformCtrl.signal })
+    info = await response.json() as { platform?: string }
+  }
+  finally { clearTimeout(platformTimer) }
   if (info.platform !== 'macos') return
   const tray = host.tray
   // AppKit tints the brand artwork as a template for the menu bar and selection.
-  const icon = await fetch('/images/tray-template.png')
+  const iconCtrl = new AbortController()
+  const iconTimer = setTimeout(() => iconCtrl.abort(), 10_000)
+  let icon: Response
+  try {
+    icon = await fetch('/images/tray-template.png', { signal: iconCtrl.signal })
+  }
+  finally { clearTimeout(iconTimer) }
   if (!icon.ok) throw new Error('Could not load the SystemCleaner menu-bar icon.')
   const bytes = new Uint8Array(await icon.arrayBuffer())
   await tray.setIcon(`data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`)

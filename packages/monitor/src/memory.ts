@@ -1,12 +1,96 @@
+import * as fs from 'node:fs'
 import * as os from 'node:os'
-import { exec } from '@system-cleaner/core'
+import { exec, isLinux, isMacOS } from '@system-cleaner/core'
 import type { MemoryMetrics } from './types'
 
 /**
- * Collect memory metrics using vm_stat for detailed breakdown
+ * Parse Linux `/proc/meminfo` (values in kB) into `MemoryMetrics`.
+ * Exported as a pure parser so unit tests can verify accounting on any OS.
+ */
+export function parseProcMeminfo(raw: string): MemoryMetrics | null {
+  const kb = new Map<string, number>()
+  for (const line of raw.split('\n')) {
+    const m = /^(\w+):\s+(\d+)\s+kB/i.exec(line.trim())
+    if (m) kb.set(m[1], Number.parseInt(m[2], 10) * 1024)
+  }
+
+  const totalBytes = kb.get('MemTotal') ?? 0
+  if (totalBytes <= 0)
+    return null
+
+  const available = kb.get('MemAvailable')
+  const free = available !== undefined
+    ? available
+    : (kb.get('MemFree') ?? 0) + (kb.get('Buffers') ?? 0) + (kb.get('Cached') ?? 0)
+  const freeBytes = Math.min(totalBytes, Math.max(0, free))
+  const usedBytes = Math.max(0, totalBytes - freeBytes)
+  const usagePercent = Math.round((usedBytes / totalBytes) * 100)
+
+  const swapTotalBytes = kb.get('SwapTotal') ?? 0
+  const swapFreeBytes = kb.get('SwapFree') ?? swapTotalBytes
+  const swapUsedBytes = Math.max(0, swapTotalBytes - swapFreeBytes)
+
+  let pressure: 'nominal' | 'warning' | 'critical' = 'nominal'
+  if (usagePercent > 90)
+    pressure = 'critical'
+  else if (usagePercent > 75)
+    pressure = 'warning'
+
+  return {
+    totalBytes,
+    usedBytes,
+    freeBytes,
+    activeBytes: kb.get('Active') ?? usedBytes,
+    wiredBytes: kb.get('KernelStack') ?? 0,
+    compressedBytes: 0,
+    swapUsedBytes,
+    swapTotalBytes,
+    usagePercent,
+    pressure,
+  }
+}
+
+/**
+ * Collect memory metrics:
+ * - macOS: `vm_stat` + `sysctl` (Activity Monitor accounting: active + wired + compressed)
+ * - Linux: `/proc/meminfo` directly (0 subprocesses)
+ * - Windows: `os.totalmem()` / `os.freemem()` directly (0 subprocesses)
  */
 export async function getMemoryMetrics(): Promise<MemoryMetrics> {
+  if (isLinux) {
+    try {
+      const raw = await fs.promises.readFile('/proc/meminfo', 'utf8')
+      const parsed = parseProcMeminfo(raw)
+      if (parsed)
+        return parsed
+    }
+    catch { /* fall back to os.totalmem/freemem */ }
+  }
+
   const totalBytes = os.totalmem()
+
+  if (!isMacOS) {
+    const freeBytes = Math.min(totalBytes, Math.max(0, os.freemem()))
+    const usedBytes = Math.max(0, totalBytes - freeBytes)
+    const usagePercent = totalBytes > 0 ? Math.round((usedBytes / totalBytes) * 100) : 0
+    const pressure: 'nominal' | 'warning' | 'critical' = usagePercent > 90
+      ? 'critical'
+      : usagePercent > 75
+        ? 'warning'
+        : 'nominal'
+    return {
+      totalBytes,
+      usedBytes,
+      freeBytes,
+      activeBytes: usedBytes,
+      wiredBytes: 0,
+      compressedBytes: 0,
+      swapUsedBytes: 0,
+      swapTotalBytes: 0,
+      usagePercent,
+      pressure,
+    }
+  }
 
   const [vmStat, swap, pressureResult] = await Promise.all([
     parseVmStat(),
