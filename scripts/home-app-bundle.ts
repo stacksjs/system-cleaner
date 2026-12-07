@@ -21,6 +21,7 @@ export const HOME_APP_CLI_SHIMS: Record<string, string> = {
 const RUNTIME_PRELUDE = [
   'if(typeof globalThis.performance==="undefined")globalThis.performance={now:()=>Date.now()};',
   'if(!globalThis.process.stdin)globalThis.process.stdin={isTTY:false,on(){return this},once(){return this},off(){return this},removeListener(){return this},resume(){return this},pause(){return this},setRawMode(){return this}};',
+  'if(globalThis.Bun&&!globalThis.Bun.stdout){const _so={_std:1},_se={_std:2},_bw=globalThis.Bun.write.bind(globalThis.Bun);globalThis.Bun.stdout=_so;globalThis.Bun.stderr=_se;globalThis.Bun.write=async(d,data)=>{if(d===_so||d===_se){const t=typeof data==="string"?data:new TextDecoder().decode(data instanceof Uint8Array?data:new Uint8Array(data));(d===_se?globalThis.process.stderr:globalThis.process.stdout).write(t);return t.length}return _bw(d,data)}};',
   'const _fsM=globalThis.__zigjs_require("node:fs");if(_fsM&&_fsM.realpathSync&&!_fsM.realpathSync.native)_fsM.realpathSync.native=_fsM.realpathSync;',
   'const _osM=globalThis.__zigjs_require("node:os");if(!_osM.networkInterfaces)_osM.networkInterfaces=()=>({});',
   'const _oST=globalThis.setTimeout,_oCT=globalThis.clearTimeout,_oSI=globalThis.setInterval,_oCI=globalThis.clearInterval;',

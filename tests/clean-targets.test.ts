@@ -79,7 +79,9 @@ describe('clean target risk', () => {
   it('leaves plain caches safe', () => {
     const ids = PLATFORM === 'windows'
       ? ['user-temp', 'npm-cache', 'chrome-cache']
-      : ['user-caches', 'npm-cache', 'chrome-cache', 'trash']
+      : PLATFORM === 'linux'
+        ? ['linux-thumbnails', 'npm-cache', 'chrome-cache', 'trash']
+        : ['user-caches', 'npm-cache', 'chrome-cache', 'trash']
 
     for (const id of ids) {
       const target = getCleanTarget(id)

@@ -108,13 +108,19 @@ jobs:
         env:
           BUGHQ_KEY: ${{ secrets.BUGHQ_KEY }}
 
-      - name: Stage Linux release artifacts
+      - name: Stage Linux desktop release artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-linux
-          path: |
-            storage/framework/desktop-linux/*.tar.gz
-            packages/cli/bin/system-cleaner-linux-x64.zip
+          path: storage/framework/desktop-linux/*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Stage Linux CLI release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-cli-linux
+          path: packages/cli/bin/system-cleaner-linux-x64.zip
           if-no-files-found: error
           retention-days: 1
 
@@ -179,13 +185,19 @@ jobs:
         env:
           BUGHQ_KEY: ${{ secrets.BUGHQ_KEY }}
 
-      - name: Stage Windows release artifacts
+      - name: Stage Windows desktop release artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-windows
-          path: |
-            storage/framework/desktop-windows/*.zip
-            packages/cli/bin/system-cleaner-windows-x64.zip
+          path: storage/framework/desktop-windows/*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Stage Windows CLI release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-cli-windows
+          path: packages/cli/bin/system-cleaner-windows-x64.zip
           if-no-files-found: error
           retention-days: 1
 

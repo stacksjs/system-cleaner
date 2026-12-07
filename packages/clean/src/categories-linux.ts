@@ -2,7 +2,7 @@ import type { CleanTarget } from './types'
 import * as path from 'node:path'
 import process from 'node:process'
 import { buildLinuxPaths } from '@system-cleaner/core'
-import { t } from './target-factory'
+import { c, t } from './target-factory'
 
 /**
  * User-scope Linux cleaning targets following the XDG Base Directory
@@ -80,6 +80,16 @@ export function buildLinuxTargets(env: Record<string, string | undefined> = proc
     t('puppeteer-cache', 'Puppeteer Browsers', cache('puppeteer'), 'developer', 'Downloaded Puppeteer browser binaries', true),
     t('pre-commit-cache', 'pre-commit Cache', cache('pre-commit'), 'developer', 'pre-commit hook environments', true),
     t('gh-cache', 'GitHub CLI Cache', cache('gh'), 'developer', 'GitHub CLI API cache', true),
+
+    // ═══════════════════════════════════════════════════════════════
+    // CAUTION — stores that nothing rebuilds automatically
+    // ═══════════════════════════════════════════════════════════════
+    c('claude-code-projects', 'Claude Code Session History', home('.claude', 'projects'), 'developer', 'Claude Code conversation transcripts (your memory folder is kept)', true),
+    c('codex-sessions', 'Codex CLI Sessions', home('.codex', 'sessions'), 'developer', 'OpenAI Codex CLI conversation history', true),
+    c('codex-archived-sessions', 'Codex Archived Sessions', home('.codex', 'archived_sessions'), 'developer', 'Archived OpenAI Codex CLI sessions', true),
+    c('ollama-models', 'Ollama Models', home('.ollama', 'models'), 'developer', 'Downloaded local LLM weights (re-downloadable)', true),
+    c('lmstudio-models', 'LM Studio Models', home('.cache', 'lm-studio', 'models'), 'developer', 'Downloaded LM Studio model weights', true),
+    c('vagrant-boxes', 'Vagrant Boxes', home('.vagrant.d', 'boxes'), 'developer', 'Cached Vagrant VM base images', true),
 
     // ═══════════════════════════════════════════════════════════════
     // TRASH (FreeDesktop.org Trash Spec)

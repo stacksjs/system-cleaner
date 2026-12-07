@@ -158,8 +158,13 @@ describe('the platform selector', () => {
       expect(ids.has('user-temp'), 'Windows must get the Windows table').toBe(true)
       expect(ids.has('user-caches'), 'the macOS table must not be served on Windows').toBe(false)
     }
+    else if (PLATFORM === 'linux') {
+      expect(ids.has('linux-thumbnails'), 'Linux must get the Linux XDG table').toBe(true)
+      expect(ids.has('user-caches'), 'the macOS table must not be served on Linux').toBe(false)
+      expect(ids.has('user-temp')).toBe(false)
+    }
     else {
-      expect(ids.has('user-caches'), 'macOS and Linux keep the macOS table').toBe(true)
+      expect(ids.has('user-caches'), 'macOS gets the macOS table').toBe(true)
       expect(ids.has('user-temp')).toBe(false)
     }
   })
