@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.8...v1.2.9)
+
+## 🚀 Enhancements
+
+- **desktop**: upgrade to Home `home-app` v0.1.1 with native Zig `Buffer.indexOf` (~430x faster launcher startup, instant menu-bar tray launch) ([724c0bf9](https://github.com/stacksjs/system-cleaner/commit/724c0bf9)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.7...v1.2.8)
 
 ## 🚀 Enhancements
