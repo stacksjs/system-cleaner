@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.9...v1.2.10)
+
+## 🐛 Bug Fixes
+
+- **desktop**: upgrade to Home `home-app` v0.1.2 to fix native `fetch()` redirects to GitHub Release assets during self-update checks ([51158ecb](https://github.com/stacksjs/system-cleaner/commit/51158ecb)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.8...v1.2.9)
 
 ## 🚀 Enhancements
