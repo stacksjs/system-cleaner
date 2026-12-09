@@ -127,6 +127,17 @@ describe('preservedFor', () => {
     expect(out.kept).toContain('-Users-b-lib')
   })
 
+  it('preserves kept folders when passed through a symlinked root path', async () => {
+    const alias = path.join(ROOT, 'projects-alias')
+    fs.symlinkSync(PROJECTS, alias)
+    const keepViaAlias = [path.join(alias, '-Users-a-app', 'memory')]
+    const out = { errors: [] as string[], kept: [] as string[] }
+    await removeContentsAsync(alias, keepViaAlias, out)
+    expect(out.errors).toEqual([])
+    expect(exists('-Users-a-app/memory/note.md')).toBe(true)
+    expect(exists('-Users-a-app/1111.jsonl')).toBe(false)
+  })
+
   it('cleanDirectory handles an already-empty directory without errors', async () => {
     const first = await cleanDirectory(PROJECTS, [])
     expect(first.errors).toEqual([])

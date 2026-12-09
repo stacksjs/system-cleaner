@@ -114,6 +114,7 @@ export function removeContents(
   skip: RegExp[] = [],
 ): void {
   const base = real(dir)
+  const realKeep = keep.map(real)
   for (const entry of fs.readdirSync(dir)) {
     if (skip.some(r => r.test(entry))) {
       out.kept.push(entry)
@@ -125,13 +126,13 @@ export function removeContents(
       out.protectedSkipped?.push(entry)
       continue
     }
-    if (keep.some(kept => isWithin(realEntry, kept))) {
+    if (realKeep.some(kept => isWithin(realEntry, kept))) {
       out.kept.push(realEntry)
       continue
     }
-    if (keep.some(kept => isWithin(kept, realEntry))) {
+    if (realKeep.some(kept => isWithin(kept, realEntry))) {
       try {
-        removeContents(entryPath, keep, out)
+        removeContents(entryPath, realKeep, out)
       }
       catch (err) {
         if (errCode(err) === 'ENOENT') continue
@@ -169,6 +170,7 @@ export async function removeContentsAsync(
   skip: RegExp[] = [],
 ): Promise<void> {
   const base = real(dir)
+  const realKeep = keep.map(real)
   const entries = await fs.promises.readdir(dir)
   const toRemove: Array<{ entry: string, entryPath: string }> = []
 
@@ -183,13 +185,13 @@ export async function removeContentsAsync(
       out.protectedSkipped?.push(entry)
       continue
     }
-    if (keep.some(kept => isWithin(realEntry, kept))) {
+    if (realKeep.some(kept => isWithin(realEntry, kept))) {
       out.kept.push(realEntry)
       continue
     }
-    if (keep.some(kept => isWithin(kept, realEntry))) {
+    if (realKeep.some(kept => isWithin(kept, realEntry))) {
       try {
-        await removeContentsAsync(entryPath, keep, out)
+        await removeContentsAsync(entryPath, realKeep, out)
       }
       catch (err) {
         if (errCode(err) === 'ENOENT') continue
