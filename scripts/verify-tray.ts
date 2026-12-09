@@ -7,7 +7,7 @@ import puppeteer from 'puppeteer'
 const base = process.env.BASE_URL || 'http://127.0.0.1:50297'
 const browser = await puppeteer.launch({ headless: true })
 const page = await browser.newPage()
-await page.setViewport({ width: 360, height: 460 })
+await page.setViewport({ width: 352, height: 424 })
 const errors: string[] = []
 page.on('pageerror', error => errors.push(String(error)))
 mkdirSync('.shots/tray', { recursive: true })
@@ -100,7 +100,7 @@ try {
     ? request.respond({ contentType: 'application/json', body: JSON.stringify({ platform: 'macos' }) })
     : request.continue())
   await dashboard.goto(`${base}/__health`)
-  await dashboard.setContent(`<a data-rail-item href='/app'>Dashboard</a>`)
+  await dashboard.setContent(`<a data-rail-item href='/app'>Overview</a>`)
   await dashboard.evaluate(() => {
     Object.assign(window, { craft: { menu: { set: () => { throw new Error('Only the tray owns the macOS menu') } } } })
     document.querySelector('a')?.addEventListener('click', event => {
@@ -112,7 +112,7 @@ try {
   await dashboard.addScriptTag({ url: `${base}/app-menu.js` })
   await page.evaluate(() => {
     const calls = (window as unknown as { trayCalls: { method: string, value?: { menus: { items: { label?: string, id?: string }[] }[] } }[] }).trayCalls
-    const item = calls.find(call => call.method === 'app-menu')?.value?.menus.flatMap(menu => menu.items).find(item => item.label === 'Dashboard')
+    const item = calls.find(call => call.method === 'app-menu')?.value?.menus.flatMap(menu => menu.items).find(item => item.label === 'Overview')
     window.dispatchEvent(new CustomEvent('craft:menu:action', { detail: { id: item?.id } }))
   })
   await dashboard.waitForFunction(() => document.body.dataset.navigated === 'true')
