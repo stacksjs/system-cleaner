@@ -6,6 +6,8 @@ import { execFile, HOME, isSystemProtectedCache, isWithin, SANDBOXED } from '@sy
 const RM_BIN = process.platform !== 'win32' && !SANDBOXED && fs.existsSync('/bin/rm') ? '/bin/rm' : null
 const RM_BATCH_SIZE = 48
 const RM_ARG_BYTES = 32_768
+const IS_HOME_APP = typeof (globalThis as Record<string, unknown>).__zigjs_require === 'function'
+  || (typeof Bun !== 'undefined' && (Bun as unknown as { revision?: string }).revision === 'home-zig-js')
 
 /**
  * Folders that survive a clean even when a target or a raw path covers them.
@@ -229,11 +231,11 @@ export async function removeContentsAsync(
   }
 
   // On non-sandboxed POSIX, run `/bin/rm -rf -- ...` in a native child process
-  // so deleting 100k+ file trees (`node_modules`, `.zig-cache`, `DerivedData`)
-  // happens completely off the JS event loop (in slim `home-app`, `fs.promises.rm`
-  // runs synchronously and previously froze the HTTP agent for 20+ seconds,
-  // causing WKWebView `Load failed` drops and `git` timeouts).
-  if (RM_BIN && toRemove.length > 0) {
+  // whenever running in `home-app` (where `fs.promises.rm` executes synchronously
+  // on the HTTP server thread) or on larger directories under Bun, so deleting
+  // 100k+ file trees (`node_modules`, `.zig-cache`, `DerivedData`) never freezes
+  // the agent or causes WKWebView `Load failed` drops and `git` timeouts.
+  if (RM_BIN && toRemove.length > 0 && (IS_HOME_APP || toRemove.length >= 8)) {
     const chunks: Array<Array<{ entry: string, entryPath: string }>> = []
     let current: Array<{ entry: string, entryPath: string }> = []
     let argBytes = 0
