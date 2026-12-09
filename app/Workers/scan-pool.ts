@@ -57,6 +57,7 @@ async function runWorker({ request, hardTimeoutMs }: WorkerRequest, signal: Abor
   let timedOut = false
   let stopped: Promise<void> | undefined
   let lastProgressMtimeMs = -1
+  let lastProgressSize = -1
   const STDERR_CAP = 4096
   let stderrTail = ''
   const proc = spawn(command, [...args, JSON.stringify({ ...request, progressFile, outputDirectory })], {
@@ -73,9 +74,10 @@ async function runWorker({ request, hardTimeoutMs }: WorkerRequest, signal: Abor
   })
   function progress(force = false): void {
     try {
-      const mtimeMs = fs.statSync(progressFile).mtimeMs
-      if (!force && mtimeMs === lastProgressMtimeMs) return
-      lastProgressMtimeMs = mtimeMs
+      const stat = fs.statSync(progressFile)
+      if (!force && stat.mtimeMs === lastProgressMtimeMs && stat.size === lastProgressSize) return
+      lastProgressMtimeMs = stat.mtimeMs
+      lastProgressSize = stat.size
       publish(JSON.parse(fs.readFileSync(progressFile, 'utf8')))
     }
     catch { /* The worker has not published its first snapshot yet. */ }

@@ -19,6 +19,8 @@ export interface ScanSession {
   finishedAt?: number
   progress: ScanProgress
   result?: ScanResult
+  /** True when the caller already holds `result` for this finished session id. */
+  resultOmitted?: boolean
 }
 interface Job<Request> {
   session: ScanSession
@@ -55,8 +57,28 @@ export class ScanJobs<Request> {
     return this.jobs.get(kind)?.session.status
   }
 
-  sessions(): ScanSession[] {
-    return [...this.jobs.values()].map(job => structuredClone(job.session))
+  sessions(knownResults?: Record<string, string>): ScanSession[] {
+    return [...this.jobs.values()].map((job) => {
+      const s = job.session
+      if (knownResults && !isScanActive(s.status) && s.result && knownResults[s.kind] === s.id) {
+        return {
+          id: s.id,
+          kind: s.kind,
+          status: s.status,
+          parameters: structuredClone(s.parameters),
+          createdAt: s.createdAt,
+          startedAt: s.startedAt,
+          finishedAt: s.finishedAt,
+          progress: {
+            scanned: s.progress.scanned,
+            path: s.progress.path,
+            measuredBytes: s.progress.measuredBytes,
+          },
+          resultOmitted: true,
+        }
+      }
+      return structuredClone(s)
+    })
   }
 
   /** Lightweight read for the single active scan without cloning completed results. */
@@ -71,6 +93,7 @@ export class ScanJobs<Request> {
             scanned: job.session.progress.scanned,
             path: job.session.progress.path,
             measuredBytes: job.session.progress.measuredBytes,
+            snapshot: job.session.progress.snapshot ? structuredClone(job.session.progress.snapshot) : undefined,
           },
         }
       }

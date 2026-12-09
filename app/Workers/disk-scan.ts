@@ -161,22 +161,53 @@ function formatDuration(ms: number): string {
  * once the stream closes, which is to say once the scan is already over. A file
  * the parent reads when asked is both simpler and actually live.
  */
+function writeProgressFile(file: string, payload: string): void {
+  const temp = `${file}.next`
+  try {
+    fs.writeFileSync(temp, payload)
+    if (typeof fs.renameSync === 'function') {
+      fs.renameSync(temp, file)
+      return
+    }
+  }
+  catch {
+    // Fall back to direct write if renameSync is missing or blocked (e.g.
+    // older home-app runtime or Windows file scanner lock).
+  }
+  try { fs.rmSync(temp, { force: true }) }
+  catch { /* best-effort cleanup */ }
+  fs.writeFileSync(file, payload)
+}
+
 function progressReporter(file: string | undefined) {
   let latest: Record<string, unknown> = { scanned: 0, path: '', measuredBytes: 0 }
-  function write(update: Record<string, unknown>): void {
-    latest = { ...latest, ...update }
+  let lastFlushedAt = 0
+  let lastFlushedKey = ''
+
+  function flush(force = false): void {
     if (!file) return
+    const key = `${latest.scanned}:${latest.measuredBytes}:${latest.path}`
+    const now = Date.now()
+    if (!force && key === lastFlushedKey && now - lastFlushedAt < 100) return
+    lastFlushedAt = now
+    lastFlushedKey = key
     try {
-      fs.writeFileSync(`${file}.next`, JSON.stringify(latest))
-      fs.renameSync(`${file}.next`, file)
+      writeProgressFile(file, JSON.stringify(latest))
     }
     catch {
       // A failed progress write must not abort the scan.
     }
   }
+
   return {
-    onProgress: (scanned: number, currentPath: string, measuredBytes = 0) => write({ scanned, path: currentPath, measuredBytes }),
-    onSnapshot: (snapshot: object) => write({ snapshot: { success: true, ...snapshot } }),
+    onProgress: (scanned: number, currentPath: string, measuredBytes = 0) => {
+      latest = { ...latest, scanned, path: currentPath, measuredBytes }
+      flush(false)
+    },
+    onSnapshot: (snapshot: object) => {
+      latest = { ...latest, snapshot: { success: true, ...snapshot } }
+      flush(true)
+    },
   }
 }
 

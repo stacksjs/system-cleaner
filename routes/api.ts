@@ -541,8 +541,16 @@ export default async function (router: Router) {
     };
   }
 
-  await router.post('/scan-state', async () => {
-    const scans = await Promise.all(scanJobs.sessions().map(presentScanSession));
+  await router.post('/scan-state', async (req: Request) => {
+    const body = await readJsonBody<{ knownResults?: unknown }>(req);
+    const knownResults: Record<string, string> | undefined
+      = body?.knownResults && typeof body.knownResults === 'object' && !Array.isArray(body.knownResults)
+        ? Object.fromEntries(
+            Object.entries(body.knownResults as Record<string, unknown>)
+              .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length > 0),
+          )
+        : undefined;
+    const scans = await Promise.all(scanJobs.sessions(knownResults).map(presentScanSession));
     return Response.json({ success: true, scans }, { headers: { 'Cache-Control': 'private, no-store' } });
   });
 

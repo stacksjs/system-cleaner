@@ -151,3 +151,32 @@ it('reattaches a new page to the same progress and options, and retains cancelle
   expect(cancelledId).toBe('scan-1')
   expect(shown).toMatchObject({ status: 'cancelled', result: { matched: 2, cancelled: true } })
 })
+
+it('omits already-known completed results on scan-state polling and preserves active snapshots', async () => {
+  const jobs = new ScanJobs<string>(async (_req, _signal, publish) => {
+    publish({ scanned: 12, path: '/home', measuredBytes: 4096, snapshot: { success: true, totalBytes: 4096 } })
+    expect(jobs.activeProgress()?.progress.snapshot).toMatchObject({ success: true, totalBytes: 4096 })
+    return { success: true, totalBytes: 8192 }
+  })
+
+  await jobs.start('tree', 'home')
+  const full = jobs.sessions()
+  expect(full[0].result).toMatchObject({ success: true, totalBytes: 8192 })
+
+  const compact = jobs.sessions({ tree: full[0].id })
+  expect(compact[0].result).toBeUndefined()
+  expect(compact[0].resultOmitted).toBe(true)
+
+  const client = new ScanSessions((async (_url, options) => {
+    const body = JSON.parse(String(options!.body || '{}'))
+    return Response.json({ success: true, scans: jobs.sessions(body.knownResults) })
+  }) as typeof fetch)
+  clients.push(client)
+
+  let latest: ScanSession | undefined
+  client.subscribe('tree', value => { latest = value })
+  await client.refresh()
+  expect(latest?.result).toMatchObject({ success: true, totalBytes: 8192 })
+  await client.refresh()
+  expect(latest?.result).toMatchObject({ success: true, totalBytes: 8192 })
+})

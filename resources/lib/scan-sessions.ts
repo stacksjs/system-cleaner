@@ -37,12 +37,24 @@ export class ScanSessions {
     if (this.pending) return this.pending
     const generation = this.generation
     this.pending = (async () => {
-      const response = await this.post('/api/scan-state', {})
+      const knownResults: Record<string, string> = {}
+      for (const [kind, existing] of this.sessions) {
+        if (!activeScan(existing) && existing.id && existing.result)
+          knownResults[kind] = existing.id
+      }
+      const response = await this.post('/api/scan-state', Object.keys(knownResults).length ? { knownResults } : {})
       if (generation !== this.generation) return
       for (const session of response.scans as ScanSession[]) {
         if (this.awaitingStart.has(session.kind)) {
           if (session.id === this.awaitingStart.get(session.kind)) continue
           this.awaitingStart.delete(session.kind)
+        }
+        if (session.resultOmitted) {
+          const cached = this.sessions.get(session.kind)
+          if (cached && cached.id === session.id && cached.result) {
+            session.result = cached.result
+            delete session.resultOmitted
+          }
         }
         if (this.cancelling.has(session.id) && activeScan(session)) session.status = 'cancelling'
         this.emit(session)
