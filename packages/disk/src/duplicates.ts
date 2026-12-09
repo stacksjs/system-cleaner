@@ -256,7 +256,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
       const now = Date.now()
       if (now >= nextProgressAt) {
         onProgress?.(scanned, full)
-        nextProgressAt = now + PROGRESS_INTERVAL_MS
+        nextProgressAt = Date.now() + PROGRESS_INTERVAL_MS
       }
 
       if (entry.isSymbolicLink())
@@ -394,10 +394,10 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
             })),
         })
         if (Date.now() >= nextSnapshotAt) {
-          nextSnapshotAt = Date.now() + PROGRESS_INTERVAL_MS
           options.onSnapshot?.({ groups: groups.slice().sort((a, b) => b.wastedBytes - a.wastedBytes).slice(0, limit), scanned,
           groupCount: groups.length, duplicateCount, wastedBytes, wastedFormatted: formatBytes(wastedBytes),
           truncated: truncated || groups.length > limit, scanTimeMs: Date.now() - started })
+          nextSnapshotAt = Date.now() + PROGRESS_INTERVAL_MS
         }
       }
     }

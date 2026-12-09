@@ -247,7 +247,14 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
   }
 
   function snapshot(): LargeFileScanResult {
-    return { files: heap.slice().sort((a, b) => b.sizeBytes - a.sizeBytes || a.path.localeCompare(b.path)), scanned, matched, totalBytes, truncated, scanTimeMs: Date.now() - started }
+    return {
+      files: heap.slice().sort((a, b) => b.sizeBytes - a.sizeBytes || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+      scanned,
+      matched,
+      totalBytes,
+      truncated,
+      scanTimeMs: Date.now() - started,
+    }
   }
 
   function consider(
@@ -289,9 +296,9 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
       return true
     }
     if (now >= nextProgressAt) {
-      nextProgressAt = now + PROGRESS_INTERVAL_MS
       onProgress?.(scanned, currentPath ?? '')
-      options.onSnapshot?.(snapshot())
+      if (matched > 0) options.onSnapshot?.(snapshot())
+      nextProgressAt = Date.now() + PROGRESS_INTERVAL_MS
     }
     return false
   }

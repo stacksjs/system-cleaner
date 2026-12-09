@@ -180,4 +180,41 @@ describe('scanDirectory', () => {
     expect(r.tree.sizeBytes).toBeGreaterThanOrEqual(18 * 64 * 1024)
     expect((r.tree.children ?? []).some(c => c.name === '-dash-1' && c.sizeBytes >= 64 * 1024)).toBe(true)
   })
+
+  it('schedules the next progress tick after onProgress returns to avoid O(N^2) stalls', async () => {
+    const dir = path.join(ROOT, 'slow-progress')
+    fs.mkdirSync(dir, { recursive: true })
+    for (let i = 0; i < 60; i++)
+      fs.writeFileSync(path.join(dir, `f-${i}.txt`), 'x')
+
+    const realNow = Date.now
+    let fakeNow = realNow()
+    let calls = 0
+    let entryReads = 0
+    Date.now = () => {
+      // Advance past the initial 250ms interval after a few ticks so onProgress fires once.
+      if (++entryReads === 5) fakeNow += 300
+      return fakeNow
+    }
+    try {
+      const r = await scanDirectory(dir, {
+        structureDepth: 3,
+        timeoutMs: 60_000,
+        onProgress: () => {
+          calls++
+          // Simulate a callback slower than PROGRESS_INTERVAL_MS (250ms). If
+          // nextProgressAt were updated before the callback ran, every remaining
+          // file in the loop would immediately fire onProgress again.
+          fakeNow += 300
+        },
+      })
+
+      expect(r.aborted).toBe(false)
+      expect(r.totalFiles).toBe(60)
+      expect(calls).toBe(1)
+    }
+    finally {
+      Date.now = realNow
+    }
+  })
 })

@@ -252,6 +252,55 @@ try {
     assert((res.tree.children || []).some(c => c.name === '-dash-1' && c.sizeBytes >= 16_384), 'dash-prefixed dir measured')
   })
 
+  await test('disk: scanDirectory, scanLargeFiles, and findDuplicates stay fast with progress/snapshots on 1,200+ entries', async () => {
+    const perfRoot = path.join(tmpRoot, 'perf-tree')
+    for (let d = 0; d < 40; d++) {
+      const sub = path.join(perfRoot, 'dir-' + String(d).padStart(2, '0'), 'nested')
+      fs.mkdirSync(sub, { recursive: true })
+      for (let f = 0; f < 30; f++) {
+        fs.writeFileSync(path.join(sub, 'file-' + String(f).padStart(2, '0') + '.txt'), 'payload-' + d + '-' + f)
+      }
+    }
+
+    let progressCalls = 0
+    let snapshotCalls = 0
+    const t0 = Date.now()
+    const treeRes = await scanDirectory(perfRoot, {
+      maxDepth: 5,
+      timeoutMs: 10_000,
+      onProgress: () => { progressCalls++ },
+      onSnapshot: () => { snapshotCalls++ },
+    })
+    const treeMs = Date.now() - t0
+    assert(!treeRes.aborted && treeRes.unmeasuredFolders === 0, 'perf scan completed without abort or unmeasured: ' + JSON.stringify({ aborted: treeRes.aborted, unmeasured: treeRes.unmeasuredFolders }))
+    assert(treeRes.tree.sizeBytes > 0 && snapshotCalls >= 1, 'perf scan measured bytes and emitted snapshot')
+    assert(treeMs < 5_000, 'scanDirectory on 1,200 files under home-app took too long: ' + treeMs + 'ms (progressCalls=' + progressCalls + ')')
+
+    const t1 = Date.now()
+    const largeRes = scanLargeFiles({
+      roots: [perfRoot],
+      minSizeBytes: 1,
+      timeoutMs: 10_000,
+      onProgress: () => {},
+      onSnapshot: () => {},
+    })
+    const largeMs = Date.now() - t1
+    assert(!largeRes.truncated && largeRes.scanned >= 1_200, 'scanLargeFiles scanned all 1,200 files')
+    assert(largeMs < 3_000, 'scanLargeFiles on 1,200 files under home-app took too long: ' + largeMs + 'ms')
+
+    const t2 = Date.now()
+    const dupRes = findDuplicates({
+      roots: [perfRoot],
+      minSizeBytes: 1,
+      timeoutMs: 10_000,
+      onProgress: () => {},
+      onSnapshot: () => {},
+    })
+    const dupMs = Date.now() - t2
+    assert(!dupRes.truncated && dupRes.scanned >= 1_200, 'findDuplicates scanned all 1,200 files')
+    assert(dupMs < 3_000, 'findDuplicates on 1,200 files under home-app took too long: ' + dupMs + 'ms')
+  })
+
   await test('disk: scanLargeFiles finds matching files and collapses .app bundles', () => {
     const dir = path.join(tmpRoot, 'large')
     fs.mkdirSync(path.join(dir, 'MyApp.app', 'Contents'), { recursive: true })

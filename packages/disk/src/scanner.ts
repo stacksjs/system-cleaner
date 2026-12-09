@@ -181,10 +181,11 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
 
   function report(now: number, dirPath: string): void {
     if (now < nextProgressAt) return
-    nextProgressAt = now + PROGRESS_INTERVAL_MS
     currentPath = dirPath
     onProgress?.(totalFiles + totalFolders, dirPath, measuredBytes)
-    publishSnapshot()
+    // Schedule the next tick *after* the callback finishes so a slow write can
+    // never turn the per-entry loop into an O(N^2) reporting storm.
+    nextProgressAt = Date.now() + PROGRESS_INTERVAL_MS
   }
 
   const rootEntry: DiskEntry = {
@@ -200,12 +201,27 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
     // Project without mutating the in-flight tree. Bound the wire payload and
     // preserve omitted bytes in the parent, just as the final chart does.
     const sizes = new WeakMap<DiskEntry, number>()
-    function knownSize(entry: DiskEntry): number {
-      const bytes = Math.max(entry.sizeBytes, (entry.children ?? []).reduce((sum, child) => sum + knownSize(child), 0))
+    function knownSize(entry: DiskEntry, depth: number): number {
+      const children = entry.children
+      if (!entry.isDirectory || !children || children.length === 0) {
+        sizes.set(entry, entry.sizeBytes)
+        return entry.sizeBytes
+      }
+      // Snapshots only render 3 levels deep; once `du` has reported a deeper
+      // subtree's own total, re-walking tens of thousands of grafted nodes
+      // underneath it only burns CPU without changing any ancestor size.
+      if (depth >= 3 && entry.sizeBytes > 0) {
+        sizes.set(entry, entry.sizeBytes)
+        return entry.sizeBytes
+      }
+      let sum = 0
+      for (let i = 0; i < children.length; i++)
+        sum += knownSize(children[i], depth + 1)
+      const bytes = entry.sizeBytes > sum ? entry.sizeBytes : sum
       sizes.set(entry, bytes)
       return bytes
     }
-    knownSize(rootEntry)
+    knownSize(rootEntry, 0)
     const rootKnown = sizes.get(rootEntry) ?? 0
     if (rootKnown > measuredBytes) measuredBytes = rootKnown
     function copy(entry: DiskEntry): DiskEntry {
@@ -219,7 +235,7 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
       const { source, target, depth } = pending[i]
       if (depth >= 3) continue
       const candidates = (source.children ?? []).filter(child => sizes.get(child)! > 0)
-        .sort((a, b) => sizes.get(b)! - sizes.get(a)! || a.path.localeCompare(b.path))
+        .sort((a, b) => sizes.get(b)! - sizes.get(a)! || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
         .slice(0, depth === 0 ? 80 : 12)
       for (const child of candidates) {
         if (remaining-- <= 0) break
@@ -474,13 +490,26 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
     // without any of the counters below moving. The UI reads a count that has
     // stopped as a scan that has stopped, so progress ticks on its own clock
     // and counts the directory lines `du` is streaming back.
+    // Use a self-rescheduling setTimeout rather than setInterval so a slow
+    // snapshot serialization can never overlap or starve `du` stdout drains.
     publishSnapshot()
-    const ticker = (onProgress || options.onSnapshot)
-      ? setInterval(() => {
-          publishSnapshot()
-          onProgress?.(totalFiles + totalFolders + folders, currentPath, measuredBytes)
-        }, PROGRESS_INTERVAL_MS)
-      : undefined
+    onProgress?.(totalFiles + totalFolders + folders, currentPath, measuredBytes)
+    let tickStopped = false
+    let tickTimer: ReturnType<typeof setTimeout> | undefined
+    const scheduleTick = (): void => {
+      if (tickStopped || (!onProgress && !options.onSnapshot)) return
+      tickTimer = setTimeout(() => {
+        if (tickStopped) return
+        publishSnapshot()
+        onProgress?.(totalFiles + totalFolders + folders, currentPath, measuredBytes)
+        scheduleTick()
+      }, 450)
+    }
+    scheduleTick()
+    const stopTicker = (): void => {
+      tickStopped = true
+      if (tickTimer) clearTimeout(tickTimer)
+    }
 
     if (NEEDS_PORTABLE_SIZER) {
       let next = 0
@@ -508,7 +537,7 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
         await Promise.all(Array.from({ length: Math.min(concurrency, ordered.length) }, portableWorker))
       }
       finally {
-        if (ticker) clearInterval(ticker)
+        stopTicker()
       }
 
       for (let i = Math.min(next, ordered.length); i < ordered.length; i++)
@@ -543,7 +572,7 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
       await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, duWorker))
     }
     finally {
-      if (ticker) clearInterval(ticker)
+      stopTicker()
     }
 
     for (let i = Math.min(nextBatch, batches.length); i < batches.length; i++) {
