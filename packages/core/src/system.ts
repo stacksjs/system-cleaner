@@ -1,9 +1,15 @@
+import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import type { DiskInfo, SystemInfo } from './types'
 import { bootMountPoint, listDisks } from './disks'
 import { NEEDS_PORTABLE_SIZER, sizeOfTree, sizeOfTreeAsync } from './dirsize'
-import { exec, execSync, shellEscape } from './exec'
+import { exec, execFile, execSync } from './exec'
+
+const DU_BIN = fs.existsSync('/usr/bin/du') ? '/usr/bin/du' : 'du'
+const DU_SIZE_BATCH = 8
+const DU_SIZE_ARG_BYTES = 32_768
+const DU_SIZE_CONCURRENCY = 16
 
 let cachedMacOSVersion: string | undefined
 let cachedPhysicalCores: number | undefined
@@ -111,11 +117,33 @@ export async function getPrimaryDiskInfo(): Promise<DiskInfo | null> {
   return disks.find(d => d.mountPoint === boot) || disks[0] || null
 }
 
+function parseDuSingle(stdout: string): number {
+  const line = stdout.trim()
+  if (!line) return 0
+  const tab = line.indexOf('\t')
+  const kib = Number.parseInt(tab >= 0 ? line.slice(0, tab) : line, 10)
+  return Number.isFinite(kib) && kib >= 0 ? kib * 1024 : 0
+}
+
+function parseDuBatch(stdout: string): Map<string, number> {
+  const sizes = new Map<string, number>()
+  for (const line of stdout.split('\n')) {
+    if (!line) continue
+    const tab = line.indexOf('\t')
+    if (tab <= 0) continue
+    const kib = Number.parseInt(line.slice(0, tab), 10)
+    if (!Number.isFinite(kib) || kib < 0) continue
+    sizes.set(line.slice(tab + 1), kib * 1024)
+  }
+  return sizes
+}
+
 /**
  * Get the size of a directory using `du` or a portable walk.
  *
  * Windows does not have `du`. In the Store edition, walk granted folders
- * from the agent that holds access to them. Other builds use `du` for speed.
+ * from the agent that holds access to them. Other builds invoke `du` directly
+ * (no `sh -c ... | cut` pipeline, saving 2 subprocesses per call).
  */
 export async function getDirSize(dirPath: string, timeoutMs = 15_000): Promise<number> {
   // The async form on purpose. `du` ran in another process, so a 15-second
@@ -124,10 +152,10 @@ export async function getDirSize(dirPath: string, timeoutMs = 15_000): Promise<n
   if (NEEDS_PORTABLE_SIZER)
     return await sizeOfTreeAsync(dirPath, { deadline: Date.now() + timeoutMs })
 
-  const result = await exec(`du -sk ${shellEscape(dirPath)} 2>/dev/null | cut -f1`, { timeout: timeoutMs })
-  if (!result.ok)
+  const result = await execFile([DU_BIN, '-sk', '--', dirPath], { timeout: timeoutMs })
+  if (result.exitCode === -1)
     return 0
-  return (Number.parseInt(result.stdout) || 0) * 1024
+  return parseDuSingle(result.stdout)
 }
 
 /**
@@ -137,24 +165,87 @@ export function getDirSizeSync(dirPath: string): number {
   if (NEEDS_PORTABLE_SIZER)
     return sizeOfTree(dirPath, { deadline: Date.now() + 15_000 })
 
-  const out = execSync(`du -sk ${shellEscape(dirPath)} 2>/dev/null | cut -f1`, { timeout: 15_000 })
-  return (Number.parseInt(out) || 0) * 1024
+  const res = spawnSync(DU_BIN, ['-sk', '--', dirPath], { encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'ignore'] })
+  return parseDuSingle(typeof res.stdout === 'string' ? res.stdout : '')
 }
 
 /**
- * Get multiple directory sizes concurrently
+ * Get multiple directory sizes concurrently.
+ *
+ * On POSIX, batches up to 24 directories per `du -sk -- ...` call so sizing
+ * hundreds of project artifacts or app bundles uses a dozen spawns instead of
+ * hundreds of `sh + du + cut` pipelines. If a batch times out, missing paths
+ * fall back to individual measures so one huge folder cannot zero out siblings.
  */
-export async function getDirSizes(paths: string[]): Promise<Record<string, number>> {
+export async function getDirSizes(paths: string[], timeoutMs = 15_000): Promise<Record<string, number>> {
   const results: Record<string, number> = {}
-  const BATCH = 8
+  if (paths.length === 0)
+    return results
 
-  for (let i = 0; i < paths.length; i += BATCH) {
-    const batch = paths.slice(i, i + BATCH)
-    await Promise.all(
-      batch.map(async (p) => {
-        results[p] = await getDirSize(p)
-      }),
-    )
+  if (NEEDS_PORTABLE_SIZER) {
+    const BATCH = 8
+    for (let i = 0; i < paths.length; i += BATCH) {
+      const batch = paths.slice(i, i + BATCH)
+      await Promise.all(
+        batch.map(async (p) => {
+          results[p] = await getDirSize(p, timeoutMs)
+        }),
+      )
+    }
+    return results
+  }
+
+  const chunks: string[][] = []
+  let current: string[] = []
+  let argBytes = 0
+  for (const p of paths) {
+    const len = Buffer.byteLength(p) + 1
+    if (current.length >= DU_SIZE_BATCH || (current.length > 0 && argBytes + len > DU_SIZE_ARG_BYTES)) {
+      chunks.push(current)
+      current = []
+      argBytes = 0
+    }
+    current.push(p)
+    argBytes += len
+  }
+  if (current.length > 0)
+    chunks.push(current)
+
+  let next = 0
+  const fallback: string[] = []
+  await Promise.all(Array.from({ length: Math.min(DU_SIZE_CONCURRENCY, chunks.length) }, async () => {
+    while (true) {
+      const index = next++
+      if (index >= chunks.length) return
+      const chunk = chunks[index]
+      const res = await execFile([DU_BIN, '-sk', '--', ...chunk], { timeout: timeoutMs })
+      const parsed = parseDuBatch(res.stdout)
+      const timedOut = res.exitCode === -1
+      for (const p of chunk) {
+        const bytes = parsed.get(p)
+        if (bytes !== undefined) {
+          results[p] = bytes
+        }
+        else if (timedOut) {
+          fallback.push(p)
+        }
+        else {
+          results[p] = 0
+        }
+      }
+    }
+  }))
+
+  if (fallback.length > 0) {
+    let fbNext = 0
+    await Promise.all(Array.from({ length: Math.min(DU_SIZE_CONCURRENCY, fallback.length) }, async () => {
+      while (true) {
+        const index = fbNext++
+        if (index >= fallback.length) return
+        const p = fallback[index]
+        results[p] = await getDirSize(p, timeoutMs)
+      }
+    }))
   }
 
   return results

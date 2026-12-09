@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { HOME, classifyByGit, formatBytes, getDirSize, pathExists, refusesDeletion } from '@system-cleaner/core'
+import { HOME, classifyByGit, formatBytes, getDirSizes, pathExists, refusesDeletion } from '@system-cleaner/core'
 import type { DiskEntry, DiskUsageByCategory, LargeFile, ProjectArtifact } from './types'
 import { categorizeFile, getAllCategories, getProjectArtifactPatterns } from './categories'
 import { flattenTree, scanDirectory } from './scanner'
@@ -177,9 +177,6 @@ export const DEFAULT_PROJECT_ROOTS: string[] = [
   'Documents',
 ].map(dir => path.join(HOME, dir))
 
-/** How many `du` measures run at once while sizing project artifacts. */
-const SIZE_CONCURRENCY = 16
-
 export async function findProjectArtifacts(
   searchPaths: string[] = DEFAULT_PROJECT_ROOTS,
   maxDepth = 4,
@@ -194,24 +191,21 @@ export async function findProjectArtifacts(
   const patterns = getProjectArtifactPatterns()
   const patternNames = new Set(patterns.map(p => p.dirName))
 
+  const walkState = { visited: 0 }
   for (const searchPath of searchPaths) {
     if (!pathExists(searchPath))
       continue
-    await scanForArtifacts(searchPath, 0, maxDepth, patternNames, patterns, artifacts)
+    await scanForArtifacts(searchPath, 0, maxDepth, patternNames, patterns, artifacts, walkState)
   }
 
-  // Sized through a small pool rather than all at once. Every measure is a
-  // `du` process, and a working machine matches thousands of candidates:
-  // spawning one per match in a single tick froze the agent (and every page
-  // it serves) for seconds while the system juggled thousands of processes.
-  // Sixteen at a time keeps the disk busy without either.
-  const queue = artifacts.slice()
-  await Promise.all(Array.from({ length: Math.min(SIZE_CONCURRENCY, queue.length) }, async () => {
-    for (let artifact = queue.shift(); artifact; artifact = queue.shift()) {
-      artifact.sizeBytes = await getDirSize(artifact.path, 5_000)
-      artifact.sizeFormatted = formatBytes(artifact.sizeBytes)
-    }
-  }))
+  // Size every candidate through batched `du -sk -- ...` calls (or the
+  // portable async sizer on Windows/App Store), avoiding one `sh + du + cut`
+  // pipeline per candidate while keeping concurrency bounded.
+  const measured = await getDirSizes(artifacts.map(a => a.path), 10_000)
+  for (const artifact of artifacts) {
+    artifact.sizeBytes = measured[artifact.path] ?? 0
+    artifact.sizeFormatted = formatBytes(artifact.sizeBytes)
+  }
 
   // Ask git last, in one batch, after the size filter has already thinned the
   // list. Two subprocesses per repository instead of two per candidate: a
@@ -250,6 +244,7 @@ function hasLockfileEntries(entryNames: Set<string>): boolean {
 }
 
 const WALK_CONCURRENCY = 8
+const WALK_YIELD_EVERY = 32
 
 async function scanForArtifacts(
   dirPath: string,
@@ -258,9 +253,13 @@ async function scanForArtifacts(
   patternNames: Set<string>,
   patterns: { dirName: string, type: string, label: string, risk: 'safe' | 'caution' }[],
   artifacts: ProjectArtifact[],
+  walkState: { visited: number },
 ): Promise<void> {
   if (depth > maxDepth)
     return
+
+  if (++walkState.visited % WALK_YIELD_EVERY === 0)
+    await new Promise<void>(resolve => setTimeout(resolve, 0))
 
   // Asynchronous on purpose. This walk runs inside the app's agent, which
   // also serves every page and API call. With `readdirSync` the whole walk ran
@@ -339,7 +338,7 @@ async function scanForArtifacts(
     for (let i = 0; i < subdirs.length; i += WALK_CONCURRENCY) {
       await Promise.all(
         subdirs.slice(i, i + WALK_CONCURRENCY).map(sub =>
-          scanForArtifacts(sub, depth + 1, maxDepth, patternNames, patterns, artifacts),
+          scanForArtifacts(sub, depth + 1, maxDepth, patternNames, patterns, artifacts, walkState),
         ),
       )
     }
