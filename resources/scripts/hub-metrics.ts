@@ -231,6 +231,31 @@ const SOURCES: Source[] = [
     provides: ['privacy'],
     derive: (d): Values => (d.success && typeof d.totalBytes === 'number' ? { privacy: formatBytes(d.totalBytes) } : d.needsHome ? { privacy: 'Needs access' } : {}),
   },
+  {
+    path: 'protection-engines',
+    provides: ['security'],
+    derive: (d): Values => {
+      if (!d.success) return {}
+      const av = Boolean(d.antivirus?.available)
+      const waf = Boolean(d.waf?.available)
+      if (d.hostAudit && typeof d.hostAudit.score === 'number')
+        return { security: `Score ${d.hostAudit.score}` }
+      if (av && waf) return { security: 'zav · zig-waf' }
+      if (av) return { security: 'zav ready' }
+      if (waf) return { security: 'zig-waf ready' }
+      return d.macFirewall?.firewallEnabled === true ? { security: 'Firewall on' } : { security: 'Review' }
+    },
+  },
+  {
+    path: 'vpn-status',
+    provides: ['vpn'],
+    derive: (d): Values => {
+      if (!d.success) return {}
+      if (d.connected) return { vpn: 'Connected' }
+      if (d.core?.healthy) return { vpn: 'Ready' }
+      return { vpn: 'Setup' }
+    },
+  },
 ]
 
 /**
@@ -422,7 +447,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
   async 'cleanup-history'() {
     const d = await api('cleanup-history', true)
     if (!d?.success) return { body: [failed('History could not be read')] }
-    const runs = ((d.runs as Json[]) || []).filter(run => run.itemCount > 0).slice(0, 4)
+    const runs = ((d.runs as Json[]) || []).filter(run => run.itemCount > 0).slice(0, 6)
     return {
       aside: d.runCount ? `${d.lifetimeFreedFormatted} reclaimed so far` : undefined,
       body: runs.length === 0
@@ -468,7 +493,9 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
     meter.append(fill)
     const stats = el('div', 'hub-stats')
     stats.append(stat('Used', d.diskUsed), stat('Free', d.diskAvail), stat('Capacity', d.diskTotal))
-    return { aside: `${Math.round(d.dUsedPct)}% full`, body: [meter, stats] }
+    const explore = row({ icon: 'i-f7-chart-pie-fill', title: 'Explore folder map', sub: 'Find what fills your startup disk', href: '/app/disk' })
+    const large = row({ icon: 'i-f7-doc-on-doc-fill', title: 'Large files & duplicates', sub: 'Inspect big forgotten files and copies', href: '/app/large-files' })
+    return { aside: `${Math.round(d.dUsedPct)}% full`, body: [meter, stats, explore, large] }
   },
 
   async 'quick-wins'() {
@@ -500,7 +527,14 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
     )
     const stats = el('div', 'hub-stats')
     stats.append(stat('Uptime', d.uptimeStr), stat('At login', `${d.enabledStartup} of ${d.totalStartup}`), stat('Memory', `${d.usedMemGB} / ${d.totalMemGB} GB`))
-    return { body: [gauges, stats] }
+    const secondary = el('div', 'hub-stats')
+    const healthLabel = d.healthScore >= 80 ? 'Good' : d.healthScore >= 60 ? 'Fair' : 'Check'
+    secondary.append(
+      stat('Cores', d.cpuCores ? `${d.cpuCores} logical` : '-'),
+      stat('Disk free', d.diskAvail || '-'),
+      stat('Status', healthLabel),
+    )
+    return { body: [gauges, stats, secondary] }
   },
 
   async 'processes'() {
@@ -509,7 +543,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
     const processes = (d.processes as Json[] | undefined) || []
     if (processes.length === 0) return { body: [empty({ icon: 'i-f7-chart-bar-alt-fill', title: 'Nothing busy right now', body: 'No process is using a noticeable share of the CPU or memory.' })] }
     return {
-      body: processes.slice(0, 4).map(proc => row({
+      body: processes.slice(0, 6).map(proc => row({
         title: proc.name,
         sub: `${proc.user} · ${proc.memMB} MB`,
         value: `${Number(proc.cpu).toFixed(1)}%`,
@@ -532,9 +566,13 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
       { title: 'Command Line Tools', icon: 'i-f7-chevron-left-slash-chevron-right', count: d.clToolsCount || 0, checked: true },
     ]
     const complete = d.complete !== false
+    const rows = sources.map(source => row({ icon: source.icon, title: source.title, value: source.count ? String(source.count) : (source.checked ? 'Up to date' : 'Not checked') }))
+    if (!complete) {
+      rows.push(row({ icon: 'i-f7-arrow-down-circle-fill', title: 'Check Apps & Pantry', sub: 'Run a full update sweep across all sources', href: '/app/updates' }))
+    }
     return {
       aside: d.total ? plural(d.total, 'update') : (complete ? 'Everything is up to date' : 'Open Updates to check the rest'),
-      body: sources.map(source => row({ icon: source.icon, title: source.title, value: source.count ? String(source.count) : (source.checked ? 'Up to date' : 'Not checked') })),
+      body: rows,
     }
   },
 
@@ -545,7 +583,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
     if (list.length === 0) return { body: [empty({ icon: 'i-f7-checkmark-shield-fill', kind: 'clear', title: 'No extensions installed', body: 'None of your browsers has an extension, so there is nothing to review.' })] }
     return {
       aside: plural(list.length, 'extension'),
-      body: list.slice(0, 4).map(extension => row({
+      body: list.slice(0, 6).map(extension => row({
         icon: extension.browserIcon || 'i-f7-globe',
         title: extension.name,
         sub: `${extension.browser}${extension.hostPermissions ? ` · reads ${plural(extension.hostPermissions, 'site')}` : ''}`,
@@ -561,28 +599,60 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
     if (items.length === 0) return { body: [empty({ icon: 'i-f7-checkmark-shield-fill', kind: 'clear', title: 'No browsing traces', body: 'Your browsers have no history, cookies or caches worth clearing.' })] }
     return {
       aside: `${formatBytes(d.totalBytes)} in all`,
-      body: items.slice(0, 4).map(item => row({ icon: item.browserIcon || 'i-f7-globe', title: `${item.browser} · ${item.label}`, sub: item.profile, value: item.sizeFormatted })),
+      body: items.slice(0, 6).map(item => row({ icon: item.browserIcon || 'i-f7-globe', title: `${item.browser} · ${item.label}`, sub: item.profile, value: item.sizeFormatted })),
     }
   },
 
   async 'access'() {
-    const d = await api('permissions', true)
-    if (!d) return { body: [failed('Permissions could not be read')] }
-    if (!d.success) {
-      const note = el('p', 'hub-panel-note', d.reason || 'Reading what apps were granted needs Full Disk Access.')
+    const [d, engines, vpn] = await Promise.all([
+      api('permissions', true),
+      api('protection-engines', true),
+      api('vpn-status', true),
+    ])
+    const body: HTMLElement[] = []
+
+    if (d?.success) {
+      const apps = d.apps as Json[]
+      const grants = apps.reduce((sum, app) => sum + (app.grants?.length || 0), 0)
+      const stats = el('div', 'hub-stats')
+      stats.append(stat('Apps', String(apps.length)), stat('Grants', String(grants)), stat('App gone', String(d.missing || 0)))
+      body.push(stats)
+      if (d.missing)
+        body.push(row({ icon: 'i-f7-exclamationmark-triangle-fill', title: `${plural(d.missing, 'grant')} outlived their app`, sub: 'Access still on record for software that is gone', href: '/app/permissions' }))
+    }
+    else {
+      const note = el('p', 'hub-panel-note', d?.reason || 'Reading what apps were granted needs Full Disk Access.')
       const button = el('button', 'hub-panel-button', 'Open Privacy & Security')
       button.type = 'button'
       button.addEventListener('click', () => { void fetch('/api/open-privacy-settings', { method: 'POST' }) })
-      return { body: [note, button] }
+      body.push(note, button)
     }
-    const apps = d.apps as Json[]
-    const grants = apps.reduce((sum, app) => sum + (app.grants?.length || 0), 0)
-    const stats = el('div', 'hub-stats')
-    stats.append(stat('Apps', String(apps.length)), stat('Grants', String(grants)), stat('App gone', String(d.missing || 0)))
-    const body: HTMLElement[] = [stats]
-    if (d.missing)
-      body.push(row({ icon: 'i-f7-exclamationmark-triangle-fill', title: `${plural(d.missing, 'grant')} outlived their app`, sub: 'Access still on record for software that is gone', href: '/app/permissions' }))
-    return { body }
+
+    if (engines?.success) {
+      const avReady = Boolean(engines.antivirus?.available)
+      const wafReady = Boolean(engines.waf?.available)
+      body.push(row({
+        icon: 'i-f7-shield-lefthalf-fill',
+        title: 'zig-anti-virus & zig-waf',
+        sub: avReady || wafReady
+          ? `${avReady ? `zav ${engines.antivirus.version || ''}`.trim() : 'zav not found'} · ${wafReady ? (engines.waf.version || 'zig-waf') : 'zig-waf not found'}`
+          : (engines.macFirewall?.summary || 'On-demand malware & SecLang checks'),
+        value: avReady && wafReady ? 'Ready' : (avReady || wafReady ? 'Partial' : 'Check'),
+        href: '/app/security',
+      }))
+    }
+
+    if (vpn?.success) {
+      body.push(row({
+        icon: 'i-f7-lock-shield-fill',
+        title: 'VPN',
+        sub: vpn.connected ? (vpn.connection?.coordinatorUrl || 'Encrypted tunnel active') : 'Encrypted private network tunnel',
+        value: vpn.connected ? 'Connected' : (vpn.core?.healthy ? 'Ready' : 'Setup'),
+        href: '/app/vpn',
+      }))
+    }
+
+    return { body: body.length > 0 ? body : [failed('Protection status could not be read')] }
   },
 }
 

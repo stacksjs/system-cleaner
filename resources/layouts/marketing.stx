@@ -124,8 +124,8 @@
         --tone-bg1: #2a62d6; --tone-bg2: #12327f; --tone-bg3: #071842;
       }
       [data-tone='protection'] {
-        --tone-a: #ff86c8; --tone-b: #c42a86; --tone-glow: #ff5cb4;
-        --tone-bg1: #a8337a; --tone-bg2: #621348; --tone-bg3: #2e0722;
+        --tone-a: #7ce2cc; --tone-b: #1c6b78; --tone-glow: #3cb8b2;
+        --tone-bg1: #184b58; --tone-bg2: #0c2531; --tone-bg3: #051118;
       }
 
       *, *::before, *::after { box-sizing: border-box; }

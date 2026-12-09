@@ -27,6 +27,7 @@ type Reading = VpnStatus & {
   operation: Operation | null
   needsRestore: boolean
   restriction: string | null
+  companionApp?: { installed: boolean, appPath: string | null, url: string }
 }
 type Routing = 'mesh' | 'exit'
 
@@ -149,7 +150,7 @@ function vpnXData() {
 
     title() {
       const operation = this.operation()
-      if (operation === 'install') return 'Installing Localtunnels'
+      if (operation === 'install') return 'Installing VPN core'
       if (operation === 'connect') return 'Connecting'
       if (operation === 'disconnect') return 'Disconnecting'
       if (!this.reading) return this.statusError ? 'Status unavailable' : 'Checking status'
@@ -165,9 +166,9 @@ function vpnXData() {
       const operation = this.operation()
       if (operation === 'install') return 'Downloading and checking the VPN core.'
       if (operation === 'connect' || operation === 'disconnect') return 'Approve the administrator prompt if macOS asks.'
-      if (!this.reading) return 'Localtunnels VPN'
+      if (!this.reading) return 'Private encrypted VPN'
       if (this.reading.restriction) return this.reading.restriction
-      if (!this.reading.supported) return 'Localtunnels VPN control is available on macOS.'
+      if (!this.reading.supported) return 'VPN control is available on macOS.'
       if (this.reading.connected) {
         if (this.reading.connection?.mode === 'exit') {
           return this.reading.connection.killSwitch
@@ -180,7 +181,7 @@ function vpnXData() {
       if (this.reading.needsRestore) return 'Restore the network settings from the previous exit-node session.'
       if (this.reading.core.updateRequired) return `Update the VPN core to ${this.reading.latestRelease || 'the latest release'} for faster reconnects and reliable exit-node routing.`
       if (!this.reading.core.healthy) return 'Install the VPN core to join your private network.'
-      return 'Connect to your network’s Localtunnels coordinator.'
+      return 'Connect to your private VPN coordinator.'
     },
 
     tone() {
@@ -198,7 +199,15 @@ function vpnXData() {
     setupLabel() {
       if (this.operation() === 'install') return 'Installing…'
       if (this.reading?.core.updateRequired) return `Update to ${this.reading.latestRelease || 'latest'}`
-      return this.reading?.core.available ? 'Repair Localtunnels' : 'Install Localtunnels'
+      return this.reading?.core.available ? 'Repair VPN core' : 'Install VPN core'
+    },
+
+    openCompanionVpn() {
+      void fetch('/api/protection-open-app', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ app: 'vpn' }),
+      }).catch(() => {})
     },
 
     formatUptime(seconds: number | null | undefined) {
@@ -298,7 +307,7 @@ function vpnXData() {
           vpnNotify('VPN Disconnected', 'Private tunnel closed.', 'info')
         }
         else if (action === 'install') {
-          vpnNotify('Localtunnels Ready', 'VPN core installed and verified.', 'success')
+          vpnNotify('VPN Ready', 'VPN core installed and verified.', 'success')
         }
       }
       catch (error) {

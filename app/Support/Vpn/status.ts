@@ -200,7 +200,7 @@ async function probeCore(): Promise<VpnCore> {
       cliPath: null,
       version: null,
       healthy: null,
-      detail: 'Install the Localtunnels core to connect to a coordinator.',
+      detail: 'Install the VPN core to connect to a coordinator.',
     }
   }
 
@@ -231,7 +231,7 @@ async function probeCore(): Promise<VpnCore> {
     updateRequired,
     healthy,
     detail: updateRequired
-      ? `Update Localtunnels to ${VPN_CORE_RELEASE} for faster reconnects and reliable exit-node routing.`
+      ? `Update the VPN core to ${VPN_CORE_RELEASE} for faster reconnects and reliable exit-node routing.`
       : healthy
         ? null
         : (selftest.stderr || selftest.stdout || '').split('\n').filter(Boolean).slice(-1)[0]

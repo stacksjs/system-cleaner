@@ -377,8 +377,8 @@ const localAgent = isLocalAgent()
       --tone-bg1: #2a62d6; --tone-bg2: #12327f; --tone-bg3: #071842;
     }
     [data-tone='protection'], .app-body:has(.topnav[data-tone='protection']) {
-      --tone-a: #ff86c8; --tone-b: #c42a86; --tone-glow: #ff5cb4;
-      --tone-bg1: #a8337a; --tone-bg2: #621348; --tone-bg3: #2e0722;
+      --tone-a: #7ce2cc; --tone-b: #1c6b78; --tone-glow: #3cb8b2;
+      --tone-bg1: #184b58; --tone-bg2: #0c2531; --tone-bg3: #051118;
     }
 
     /* The window itself. Untoned (Settings, a page outside every section) it
@@ -664,6 +664,7 @@ const localAgent = isLocalAgent()
       border: 0; border-radius: 999px; background: #fff; color: var(--tone-bg2);
       font-family: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer;
     }
+    .hub-panel-button + .hub-row { margin-top: var(--space-3); }
 
     .hub-row {
       display: flex; align-items: center; gap: var(--space-3); padding: 8px 6px;
@@ -798,8 +799,8 @@ const localAgent = isLocalAgent()
        rows fit inside (fitRows). Sized by content, the band grew as data
        arrived and, the page being centred, pushed everything above it up
        by forty points mid-load, under the pointer. */
-    .hub-panels { flex: 1 1 0; min-height: clamp(112px, 20cqh, 220px); max-height: clamp(220px, 40cqh, 380px); grid-auto-rows: minmax(0, 1fr); }
-    .hub-panel { min-height: clamp(112px, 20cqh, 220px); }
+    .hub-panels { flex: 1 1 0; min-height: clamp(112px, 19cqh, 204px); max-height: clamp(210px, 36cqh, 316px); grid-auto-rows: minmax(0, 1fr); }
+    .hub-panel { min-height: clamp(112px, 19cqh, 204px); }
     .hub-panel-body { min-height: 0; overflow: hidden; }
     .hub-panel-body > [hidden] { display: none !important; }
 
@@ -1020,13 +1021,13 @@ const localAgent = isLocalAgent()
     .app-body:has(.topnav[data-tone='storage']) { --accent: #0b737b; --accent-fill: #0c7f88; }
     .app-body:has(.topnav[data-tone='performance']) { --accent: #b9381a; --accent-fill: #c9401f; }
     .app-body:has(.topnav[data-tone='apps']) { --accent: #1d5bd6; --accent-fill: #1d5bd6; }
-    .app-body:has(.topnav[data-tone='protection']) { --accent: #a8226f; --accent-fill: #b0287c; }
+    .app-body:has(.topnav[data-tone='protection']) { --accent: #135d6c; --accent-fill: #164f5e; }
     :root.dark .app-body:has(.topnav[data-tone='overview']) { --accent: #c48bff; --accent-fill: #7a2fe0; }
     :root.dark .app-body:has(.topnav[data-tone='cleanup']) { --accent: #5bd98a; --accent-fill: #12804a; }
     :root.dark .app-body:has(.topnav[data-tone='storage']) { --accent: #5fd9cb; --accent-fill: #0b7a83; }
     :root.dark .app-body:has(.topnav[data-tone='performance']) { --accent: #ff9478; --accent-fill: #c4401f; }
     :root.dark .app-body:has(.topnav[data-tone='apps']) { --accent: #6cb2ff; --accent-fill: #1c5ce0; }
-    :root.dark .app-body:has(.topnav[data-tone='protection']) { --accent: #ff86c8; --accent-fill: #b0287c; }
+    :root.dark .app-body:has(.topnav[data-tone='protection']) { --accent: #7ce2cc; --accent-fill: #1c6473; }
     .run-at-load { display: inline-block; width: 13px; height: 13px; color: var(--green); }
     .item-path { max-width: 220px; overflow: hidden; color: var(--tertiary); font: 10px 'SF Mono', Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; }
     .check { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; }

@@ -57,7 +57,7 @@ export function listInstalledVpnClis(): string[] {
 export async function installVpnCore(): Promise<void> {
   const arch = process.arch
   if (!isMacOS || (arch !== 'arm64' && arch !== 'x64'))
-    throw new Error('Localtunnels setup is available on macOS.')
+    throw new Error('VPN setup is available on macOS.')
 
   const root = installRoot()
   await fs.mkdir(root, { recursive: true, mode: 0o700 })
@@ -68,14 +68,14 @@ export async function installVpnCore(): Promise<void> {
       signal: AbortSignal.timeout(90_000),
     })
     if (!response.ok || !response.body)
-      throw new Error(`Localtunnels download failed (HTTP ${response.status}).`)
+      throw new Error(`VPN core download failed (HTTP ${response.status}).`)
     const archive = path.join(staging, 'release.zip')
     await Bun.write(archive, response)
     const digest = new Bun.CryptoHasher('sha256')
     for await (const chunk of Bun.file(archive).stream())
       digest.update(chunk)
     if (digest.digest('hex') !== ASSETS[arch])
-      throw new Error('The Localtunnels download failed its integrity check.')
+      throw new Error('The VPN core download failed its integrity check.')
 
     const payload = path.join(staging, 'payload')
     await fs.mkdir(payload)
@@ -84,7 +84,7 @@ export async function installVpnCore(): Promise<void> {
     })
     const stderr = await new Response(unpack.stderr).text()
     if (await unpack.exited !== 0)
-      throw new Error(stderr.trim() || 'Could not unpack Localtunnels.')
+      throw new Error(stderr.trim() || 'Could not unpack the VPN core.')
     const cli = path.join(payload, 'localtunnels')
     await fs.rename(path.join(payload, filename), cli)
     await fs.chmod(cli, 0o755)
@@ -104,7 +104,7 @@ export async function installVpnCore(): Promise<void> {
       clearTimeout(checkTimer)
     }
     if (checkTimedOut || exitCode !== 0 || !output.includes('VPN core is healthy.'))
-      throw new Error('The downloaded Localtunnels core failed its self-test.')
+      throw new Error('The downloaded VPN core failed its self-test.')
 
     const target = path.dirname(installedVpnCli())
     // Publish only after the executable and its adjacent library both work.

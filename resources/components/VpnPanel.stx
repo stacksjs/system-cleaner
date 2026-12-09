@@ -6,7 +6,7 @@
       </div>
     </div>
     <div class='vpn-hero-text'>
-      <div class='flex gap-2 items-center vpn-provider'><span class='vpn-status-dot' aria-hidden='true'></span> Localtunnels VPN</div>
+      <div class='flex gap-2 items-center vpn-provider'><span class='vpn-status-dot' aria-hidden='true'></span> VPN</div>
       <h2 aria-live='polite' x-text='title()'>Checking status</h2>
       <p x-text='summary()'></p>
       <div class='grid gap-2 vpn-session' x-show='reading?.connected' x-cloak>
@@ -36,7 +36,7 @@
   <div class='vpn-alert' role='status' x-show='!reading?.connected && reading?.externalTunnel' x-cloak>
     <span class='i-f7-info-circle' aria-hidden='true'></span>
     <span>
-      Another Localtunnels interface (<code x-text="reading?.externalTunnel?.name + ' · ' + reading?.externalTunnel?.address"></code>) is active outside SystemCleaner.
+      Another VPN interface (<code x-text="reading?.externalTunnel?.name + ' · ' + reading?.externalTunnel?.address"></code>) is active outside SystemCleaner.
     </span>
   </div>
 
@@ -52,8 +52,8 @@
       </div>
 
       <div class='vpn-setup' x-show='available() && !reading?.core.healthy && !reading?.connection'>
-        <h3 x-text="reading?.core.updateRequired ? 'Update the VPN core' : 'Set up Localtunnels'">Set up Localtunnels</h3>
-        <p>SystemCleaner downloads the Localtunnels CLI and its VPN library from the official release, verifies its SHA-256 digest, and runs a self-test.</p>
+        <h3 x-text="reading?.core.updateRequired ? 'Update the VPN core' : 'Set up VPN'">Set up VPN</h3>
+        <p>SystemCleaner downloads the VPN core and native tunnel library from the official release, verifies its SHA-256 digest, and runs a self-test.</p>
         <button type='button' class='vpn-button vpn-button--primary' @click="act('install')" :disabled='operation()'>
           <span class='i-f7-arrow-down-circle' aria-hidden='true'></span>
           <span x-text='setupLabel()'></span>
@@ -147,7 +147,7 @@
       </div>
     </section>
 
-    <aside class='vpn-diagnostics vpn-surface' aria-label='Localtunnels diagnostics'>
+    <aside class='vpn-diagnostics vpn-surface' aria-label='VPN diagnostics'>
       <div class='flex gap-3 items-start vpn-section-heading'>
         <span class='i-f7-waveform-path-ecg vpn-section-icon' aria-hidden='true'></span>
         <h2>Diagnostics</h2>
@@ -211,4 +211,18 @@
       </div>
     </aside>
   </div>
+
+  <aside class='companion-callout' aria-label='Standalone VPN app' x-show='reading' x-cloak>
+    <div class='companion-callout-icon' aria-hidden='true'>
+      <span class='i-f7-lock-shield-fill'></span>
+    </div>
+    <div class='companion-callout-body'>
+      <strong>Want a dedicated menu-bar VPN?</strong>
+      <p>Our standalone <strong>VPN</strong> app brings one-click region switching, automatic kill switch, menu-bar popover, and companion iOS &amp; Android apps with QR pairing.</p>
+    </div>
+    <button type='button' class='vpn-button vpn-button--quiet' @click='openCompanionVpn()'>
+      <span :class="reading?.companionApp?.installed ? 'i-f7-arrow-up-right-square' : 'i-f7-globe'" aria-hidden='true'></span>
+      <span x-text="reading?.companionApp?.installed ? 'Open VPN App' : 'Explore VPN App'">Explore VPN App</span>
+    </button>
+  </aside>
 </div>

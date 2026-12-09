@@ -372,7 +372,7 @@ export async function generateIdentity(): Promise<{ success: boolean, identity?:
     return { success: true, identity: existing }
   const core = await readCore()
   if (!core.available || !core.cliPath)
-    return { success: false, error: core.detail || 'Install the Localtunnels core first.' }
+    return { success: false, error: core.detail || 'Install the VPN core first.' }
 
   const out = await exec(`${shellEscape(core.cliPath)} vpn:keygen`, { cwd: os.tmpdir(), timeout: 10_000 })
   const identity = readIdentity()
@@ -430,7 +430,7 @@ export async function connect(input: unknown): Promise<ControlResult> {
 
     const core = await readCore()
     if (!core.healthy || !core.cliPath)
-      return { success: false, error: core.detail || 'The Localtunnels core is unavailable.' }
+      return { success: false, error: core.detail || 'The VPN core is unavailable.' }
 
     const previousLog = readRootFile(LOG, 64 * 1024)
     const result = await authorize(buildConnectCommand(core.cliPath, checked.request))

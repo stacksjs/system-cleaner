@@ -74,7 +74,7 @@
 }
 .vpn-emblem { display: block; width: 58px; height: 58px; color: var(--vpn-signal); }
 
-.vpn-content { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; margin-top: 16px; }
+.vpn-content { grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr); align-items: start; margin-top: 16px; }
 .vpn-surface { min-width: 0; padding: clamp(16px, 2.2vw, 24px); border: 1px solid var(--vpn-line); border-radius: 17px; background: var(--surface); }
 .vpn-section-heading { margin-bottom: 18px; }
 .vpn-section-icon {
@@ -231,12 +231,41 @@
 .vpn-compact .vpn-hero-orbits { width: 79px; height: 79px; }
 .vpn-compact .vpn-emblem { width: 32px; height: 32px; }
 .vpn-compact .vpn-diagnostics { display: none; }
+.vpn-compact .companion-callout { display: none; }
 
-@media (max-width: 1080px) {
+.companion-callout {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--vpn-line, var(--line));
+  border-radius: 15px;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 7%, var(--surface)), var(--surface) 60%);
+}
+.companion-callout-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--accent);
+}
+.companion-callout-icon > span { width: 18px; height: 18px; }
+.companion-callout-body { flex: 1; min-width: 0; }
+.companion-callout-body strong { display: block; font-size: 13px; font-weight: 650; color: var(--ink); }
+.companion-callout-body p { margin: 3px 0 0; font-size: 12px; line-height: 1.48; color: var(--secondary); }
+.companion-callout-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+.companion-callout > button { flex: none; white-space: nowrap; }
+
+@media (max-width: 1120px) {
   .vpn-page .vpn-content { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
   .vpn-page .vpn-hero-art { opacity: .35; }
   .vpn-page .vpn-hero { min-height: 176px; }
   .vpn-page .vpn-choices { grid-template-columns: minmax(0, 1fr); }
+  .companion-callout { flex-direction: column; align-items: flex-start; }
 }

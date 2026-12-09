@@ -5,7 +5,7 @@
   <header class='flex gap-4 items-end justify-between main-header vpn-page-header'>
     <div>
       <h1 class='main-title'>VPN</h1>
-      <p class='main-subtitle'>Join an encrypted private network with Localtunnels.</p>
+      <p class='main-subtitle'>Join an encrypted private network or route traffic through an exit node.</p>
     </div>
     <button type='button' class='vpn-button vpn-button--quiet' data-open-vpn-window>
       <span class='i-f7-rectangle-on-rectangle' aria-hidden='true'></span>
