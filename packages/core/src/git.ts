@@ -34,8 +34,9 @@ export function refusesDeletion(d: GitDisposition): boolean {
   return d === 'tracked' || d === 'unknown'
 }
 
-/** Timeout per git call. A repository walk should be milliseconds. */
-const GIT_TIMEOUT_MS = 10_000
+/** Timeout per git call. High enough to survive heavy concurrent SSD unlink bursts. */
+const GIT_TIMEOUT_MS = 25_000
+const GIT_BIN = fs.existsSync('/usr/bin/git') ? '/usr/bin/git' : 'git'
 
 /**
  * The repository that owns a path, or null when nothing does.
@@ -73,7 +74,7 @@ export function repoRootOf(target: string): string | null {
 
 async function git(root: string, args: string[], stdin: string): Promise<{ ok: boolean, stdout: string }> {
   try {
-    const proc = Bun.spawn(['git', '-C', root, ...args], {
+    const proc = Bun.spawn([GIT_BIN, '-C', root, ...args], {
       stdin: new TextEncoder().encode(stdin),
       stdout: 'pipe',
       stderr: 'ignore',

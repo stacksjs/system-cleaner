@@ -1,6 +1,11 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { HOME, isSystemProtectedCache, isWithin } from '@system-cleaner/core'
+import process from 'node:process'
+import { execFile, HOME, isSystemProtectedCache, isWithin, SANDBOXED } from '@system-cleaner/core'
+
+const RM_BIN = process.platform !== 'win32' && !SANDBOXED && fs.existsSync('/bin/rm') ? '/bin/rm' : null
+const RM_BATCH_SIZE = 48
+const RM_ARG_BYTES = 32_768
 
 /**
  * Folders that survive a clean even when a target or a raw path covers them.
@@ -205,19 +210,69 @@ export async function removeContentsAsync(
     toRemove.push({ entry, entryPath })
   }
 
-  for (let i = 0; i < toRemove.length; i += REMOVE_CONCURRENCY) {
-    await Promise.all(toRemove.slice(i, i + REMOVE_CONCURRENCY).map(async ({ entry, entryPath }) => {
-      try {
-        await fs.promises.rm(entryPath, { recursive: true, force: true })
-        out.removedCount = (out.removedCount ?? 0) + 1
-      }
-      catch (err) {
-        if (errCode(err) === 'ENOENT') return
-        if (out.protectedSkipped && isPermErr(err))
-          out.protectedSkipped.push(entry)
-        else
-          out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
-      }
-    }))
+  async function removeEntriesFallback(items: Array<{ entry: string, entryPath: string }>): Promise<void> {
+    for (let i = 0; i < items.length; i += REMOVE_CONCURRENCY) {
+      await Promise.all(items.slice(i, i + REMOVE_CONCURRENCY).map(async ({ entry, entryPath }) => {
+        try {
+          await fs.promises.rm(entryPath, { recursive: true, force: true })
+          out.removedCount = (out.removedCount ?? 0) + 1
+        }
+        catch (err) {
+          if (errCode(err) === 'ENOENT') return
+          if (out.protectedSkipped && isPermErr(err))
+            out.protectedSkipped.push(entry)
+          else
+            out.errors.push(`${entry}: ${err instanceof Error ? err.message : String(err)}`)
+        }
+      }))
+    }
   }
+
+  // On non-sandboxed POSIX, run `/bin/rm -rf -- ...` in a native child process
+  // so deleting 100k+ file trees (`node_modules`, `.zig-cache`, `DerivedData`)
+  // happens completely off the JS event loop (in slim `home-app`, `fs.promises.rm`
+  // runs synchronously and previously froze the HTTP agent for 20+ seconds,
+  // causing WKWebView `Load failed` drops and `git` timeouts).
+  if (RM_BIN && toRemove.length > 0) {
+    const chunks: Array<Array<{ entry: string, entryPath: string }>> = []
+    let current: Array<{ entry: string, entryPath: string }> = []
+    let argBytes = 0
+    for (const item of toRemove) {
+      const len = Buffer.byteLength(item.entryPath) + 1
+      if (current.length >= RM_BATCH_SIZE || (current.length > 0 && argBytes + len > RM_ARG_BYTES)) {
+        chunks.push(current)
+        current = []
+        argBytes = 0
+      }
+      current.push(item)
+      argBytes += len
+    }
+    if (current.length > 0) chunks.push(current)
+
+    for (const chunk of chunks) {
+      const res = await execFile([RM_BIN, '-rf', '--', ...chunk.map(c => c.entryPath)], { timeout: 120_000 })
+      if (res.ok) {
+        out.removedCount = (out.removedCount ?? 0) + chunk.length
+        continue
+      }
+      // Partial failure (e.g. macOS Data Vault EPERM on one sibling): count
+      // every item already removed and only fall back to per-entry fs.promises.rm
+      // on survivors so protectedSkipped and per-entry error messages stay exact.
+      const survivors: Array<{ entry: string, entryPath: string }> = []
+      for (const item of chunk) {
+        try {
+          await fs.promises.lstat(item.entryPath)
+          survivors.push(item)
+        }
+        catch {
+          out.removedCount = (out.removedCount ?? 0) + 1
+        }
+      }
+      if (survivors.length > 0)
+        await removeEntriesFallback(survivors)
+    }
+    return
+  }
+
+  await removeEntriesFallback(toRemove)
 }

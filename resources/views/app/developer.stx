@@ -171,9 +171,11 @@ function _exec(stmt) {
 
 function _api(endpoint, data, signal) {
   return fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}), signal: signal })
-    .then(function(r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
+    .then(async function(r) {
+      let body = null;
+      try { body = await r.json(); } catch {}
+      if (!r.ok) throw new Error((body && body.error) || ('HTTP ' + r.status));
+      return body;
     });
 }
 
@@ -293,7 +295,7 @@ async function doCleanSelected() {
     let heldOpen = false;
     const failed = [];
     const queue = chosen.slice();
-    const CONCURRENCY = Math.min(4, queue.length);
+    const CONCURRENCY = Math.min(2, queue.length);
     await Promise.all(Array.from({ length: CONCURRENCY }, async function() {
       while (queue.length > 0) {
         const item = queue.shift();
@@ -303,7 +305,19 @@ async function doCleanSelected() {
         _exec('markCleaning(' + JSON.stringify(p) + ')');
         advance(done, { current: itemLabel, freedBytes });
         try {
-          const result = await _api('/api/clean-dir', { path: p });
+          let result;
+          try {
+            result = await _api('/api/clean-dir', { path: p });
+          }
+          catch (firstErr) {
+            const msg = String((firstErr && firstErr.message) || '');
+            if (msg === 'Load failed' || msg === 'Failed to fetch') {
+              result = await _api('/api/clean-dir', { path: p });
+            }
+            else {
+              throw firstErr;
+            }
+          }
           freedBytes += result.freedBytes || 0;
           heldOpen = heldOpen || result.heldOpen;
           if (result.success || result.freedBytes || result.measured === false) completed.push(p);

@@ -147,6 +147,21 @@ describe('preservedFor', () => {
     expect(second.errors).toEqual([])
     expect(second.freedBytes).toBe(0)
   })
+
+  it('removeContentsAsync batches many subdirectories including dash-prefixed names safely', async () => {
+    const bulk = path.join(ROOT, 'bulk-modules')
+    fs.mkdirSync(bulk, { recursive: true })
+    for (let i = 0; i < 60; i++) {
+      const sub = path.join(bulk, i % 5 === 0 ? `-dash-${i}` : `pkg-${i}`)
+      fs.mkdirSync(sub, { recursive: true })
+      fs.writeFileSync(path.join(sub, 'index.js'), 'module.exports = 1\n')
+    }
+    const out = { errors: [] as string[], kept: [] as string[], removedCount: 0 }
+    await removeContentsAsync(bulk, [], out)
+    expect(out.errors).toEqual([])
+    expect(out.removedCount).toBe(60)
+    expect(fs.readdirSync(bulk)).toEqual([])
+  })
 })
 
 describe('cleanAll', () => {
