@@ -76,9 +76,10 @@ const SCREENS: Record<string, Array<Warm | (() => Promise<void>)>> = {
   '/app/updates': [{ path: 'updates-summary' }],
   '/app/extensions': [{ path: 'extensions-list', body: {} }, { path: 'extensions-list', body: { sizes: true } }],
 
-  '/app/protection': [{ path: 'privacy-scan' }, { path: 'permissions' }],
+  '/app/protection': [{ path: 'privacy-scan' }, { path: 'permissions' }, { path: 'protection-engines' }, { path: 'vpn-status' }],
   '/app/privacy': [{ path: 'privacy-scan' }, { path: 'kept-cookies' }],
   '/app/permissions': [{ path: 'permissions' }],
+  '/app/security': [{ path: 'protection-engines' }],
   '/app/vpn': [{ path: 'vpn-status' }],
 }
 

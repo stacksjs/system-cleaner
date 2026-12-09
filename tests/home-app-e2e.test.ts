@@ -562,6 +562,25 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
     expect(vpn.json.success).toBe(true)
     expect(typeof vpn.json.connected).toBe('boolean')
     expect(typeof vpn.json.needsRestore).toBe('boolean')
+    expect(vpn.json.companionApp?.name).toBe('VPN')
+
+    const engines = await api('protection-engines')
+    expect(engines.json.success).toBe(true)
+    expect(typeof engines.json.antivirus?.available).toBe('boolean')
+    expect(typeof engines.json.waf?.available).toBe('boolean')
+    expect(engines.json.companionApps?.guardian?.name).toBe('Guardian')
+    expect(engines.json.companionApps?.vpn?.name).toBe('VPN')
+
+    if (engines.json.waf?.available) {
+      const wafCheck = await api('protection-waf-check', {
+        inlineRules: 'SecRuleEngine On\nSecRule ARGS "@rx (?i)or\\s+1=1" "id:1001,phase:2,deny,status:403"',
+        method: 'GET',
+        uri: '/?id=1%20OR%201=1',
+      })
+      expect(wafCheck.json.success).toBe(true)
+      expect(wafCheck.json.report?.valid).toBe(true)
+      expect(wafCheck.json.report?.decision).toBe('BLOCKED')
+    }
   })
 
   it('renders Disk Usage unclipped at 1024px while scanning and across all key routes in real Chromium', async () => {
@@ -624,12 +643,16 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
       expect(layoutScanning.inspectorWidth).toBeGreaterThanOrEqual(180)
       expect(layoutScanning.inspectorRight).toBeLessThanOrEqual(layoutScanning.vw + 1)
 
-      // 2. Spot-check core screens for zero JS pageerrors, zero HTTP 5xx, zero horizontal overflow
-      for (const route of ['/app', '/app/cleanup', '/app/large-files', '/app/duplicates', '/app/applications', '/app/monitor', '/app/settings']) {
+      // 2. Spot-check core screens (including Protection, Security, and VPN) for zero JS pageerrors, zero HTTP 5xx, zero horizontal overflow
+      for (const route of ['/app', '/app/cleanup', '/app/large-files', '/app/duplicates', '/app/applications', '/app/monitor', '/app/protection', '/app/security', '/app/vpn', '/app/settings']) {
         await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded', timeout: 10_000 })
         await new Promise(r => setTimeout(r, 500))
-        const ovf = await page.evaluate(() => ({ vw: window.innerWidth, sw: document.documentElement.scrollWidth }))
+        const ovf = await page.evaluate(() => ({ vw: window.innerWidth, sw: document.documentElement.scrollWidth, text: document.body.innerText }))
         expect(ovf.sw, `no horizontal overflow on ${route}`).toBeLessThanOrEqual(ovf.vw + 1)
+        if (route === '/app/vpn')
+          expect(ovf.text).not.toContain('Localtunnels')
+        if (route === '/app/security')
+          expect(ovf.text).toContain('Guardian')
       }
 
       expect(pageErrors).toEqual([])

@@ -1,0 +1,422 @@
+@extends('layouts/app')
+@section('nav', 'security')
+@section('body')
+
+<!--
+  Malware & Firewall — powered by zig-anti-virus (zav) and zig-waf, alongside
+  macOS Application Firewall & Gatekeeper telemetry, plus a subtle callout for
+  our standalone Guardian security app.
+
+  No `//` comments and no double quotes inside `x-data` (guarded by
+  tests/xdata-parses.test.ts). All state updates assign new values.
+-->
+<div class='vpn-page' x-data="{
+  loading: true,
+  refreshing: false,
+  status: null,
+  statusError: '',
+
+  scanPath: '',
+  scanning: false,
+  scanReport: null,
+  scanError: '',
+
+  auditing: false,
+  auditReport: null,
+  auditError: '',
+
+  wafMode: 'file',
+  wafConfigPath: '',
+  wafInlineRules: '',
+  wafMethod: 'GET',
+  wafUri: '/?id=1%20OR%201=1',
+  wafTesting: false,
+  wafReport: null,
+  wafError: '',
+
+  init() {
+    var q = String.fromCharCode(34);
+    this.wafInlineRules = 'SecRuleEngine On\nSecRule ARGS ' + q + '@rx (?i)(union\\s+select|or\\s+1=1)' + q + ' ' + q + 'id:1001,phase:2,deny,status:403' + q;
+    this.refresh(false);
+  },
+
+  post(endpoint, data) {
+    return fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data || {}),
+    }).then(function(r) {
+      return r.json();
+    });
+  },
+
+  refresh(force) {
+    var self = this;
+    this.refreshing = true;
+    this.post('/api/protection-engines', { refresh: force === true }).then(function(r) {
+      self.loading = false;
+      self.refreshing = false;
+      if (!r || !r.success) {
+        self.statusError = (r && r.error) || 'Could not inspect protection engines.';
+        return;
+      }
+      self.status = r;
+      self.statusError = '';
+      if (r.hostAudit && !self.auditReport) self.auditReport = r.hostAudit;
+      if (!self.wafConfigPath && r.waf && r.waf.defaultConfigPath) {
+        self.wafConfigPath = r.waf.defaultConfigPath;
+      }
+      if (!r.waf || !r.waf.configPaths || r.waf.configPaths.length === 0) {
+        self.wafMode = 'inline';
+      }
+    }).catch(function() {
+      self.loading = false;
+      self.refreshing = false;
+      self.statusError = 'Could not reach the local protection service.';
+    });
+  },
+
+  heroTone() {
+    if (this.scanning || this.auditing || this.wafTesting) return 'working';
+    if (this.status && (this.status.antivirus.available || this.status.waf.available)) return 'connected';
+    return 'idle';
+  },
+
+  heroTitle() {
+    if (this.loading) return 'Checking protection';
+    if (this.scanning) return 'Scanning for threats';
+    if (this.auditing) return 'Auditing Mac hardening';
+    if (this.wafTesting) return 'Testing firewall rules';
+    if (this.scanReport && this.scanReport.infected > 0) return this.scanReport.infected + ' threat(s) found';
+    if (this.auditReport) return 'Security score ' + this.auditReport.score;
+    var av = this.status && this.status.antivirus && this.status.antivirus.available;
+    var waf = this.status && this.status.waf && this.status.waf.available;
+    if (av && waf) return 'Protection engines ready';
+    if (av || waf) return 'Partially configured';
+    return 'System protection active';
+  },
+
+  heroSummary() {
+    if (this.loading) return 'Checking zig-anti-virus, zig-waf, and macOS security controls.';
+    var parts = [];
+    if (this.status && this.status.antivirus && this.status.antivirus.available) {
+      parts.push('zig-anti-virus ' + (this.status.antivirus.version || 'ready'));
+    }
+    if (this.status && this.status.waf && this.status.waf.available) {
+      parts.push(this.status.waf.version || 'zig-waf ready');
+    }
+    if (this.status && this.status.macFirewall && this.status.macFirewall.summary) {
+      parts.push(this.status.macFirewall.summary);
+    }
+    return parts.length ? parts.join(' · ') : 'Scan downloads, check Mac hardening, and test SecLang firewall rules.';
+  },
+
+  runScan() {
+    var self = this;
+    if (this.scanning) return;
+    this.scanning = true;
+    this.scanError = '';
+    this.post('/api/protection-malware-scan', { path: this.scanPath.trim() || undefined }).then(function(r) {
+      self.scanning = false;
+      if (!r || !r.success) {
+        self.scanError = (r && r.error) || 'Malware scan failed.';
+        return;
+      }
+      self.scanReport = r.report;
+    }).catch(function() {
+      self.scanning = false;
+      self.scanError = 'Malware scan could not complete.';
+    });
+  },
+
+  runAudit() {
+    var self = this;
+    if (this.auditing) return;
+    this.auditing = true;
+    this.auditError = '';
+    this.post('/api/protection-host-audit', {}).then(function(r) {
+      self.auditing = false;
+      if (!r || !r.success) {
+        self.auditError = (r && r.error) || 'Host security audit failed.';
+        return;
+      }
+      self.auditReport = r.report;
+    }).catch(function() {
+      self.auditing = false;
+      self.auditError = 'Host security audit could not complete.';
+    });
+  },
+
+  runWaf() {
+    var self = this;
+    if (this.wafTesting) return;
+    this.wafTesting = true;
+    this.wafError = '';
+    var payload = {
+      method: this.wafMethod,
+      uri: this.wafUri.trim() || '/',
+    };
+    if (this.wafMode === 'inline') {
+      payload.inlineRules = this.wafInlineRules;
+    } else if (this.wafConfigPath) {
+      payload.configPath = this.wafConfigPath;
+    }
+    this.post('/api/protection-waf-check', payload).then(function(r) {
+      self.wafTesting = false;
+      if (!r || !r.success) {
+        self.wafError = (r && r.error) || 'WAF validation failed.';
+        return;
+      }
+      self.wafReport = r.report;
+    }).catch(function() {
+      self.wafTesting = false;
+      self.wafError = 'WAF check could not complete.';
+    });
+  },
+
+  openGuardian() {
+    this.post('/api/protection-open-app', { app: 'guardian' }).catch(function() {});
+  },
+
+  severityBadge(sev) {
+    var s = String(sev || '').toLowerCase();
+    if (s === 'critical' || s === 'high') return 'badge badge-red';
+    if (s === 'medium') return 'badge badge-orange';
+    if (s === 'low') return 'badge badge-blue';
+    return 'badge badge-gray';
+  },
+}">
+  <header class='flex gap-4 items-end justify-between main-header vpn-page-header'>
+    <div>
+      <h1 class='main-title'>Malware &amp; Firewall</h1>
+      <p class='main-subtitle'>On-demand anti-malware scanning with zig-anti-virus and SecLang rule verification with zig-waf.</p>
+    </div>
+    <button type='button' class='vpn-button vpn-button--quiet' data-rescan @click='refresh(true)' :disabled='refreshing'>
+      <span class='i-f7-arrow-clockwise' aria-hidden='true'></span>
+      <span x-text="refreshing ? 'Checking…' : 'Refresh status'">Refresh status</span>
+    </button>
+  </header>
+
+  <div class='main-content'>
+    <div class='vpn-panel'>
+      <section class='vpn-hero' aria-label='Security engine status' :data-state='heroTone()'>
+        <div class='vpn-hero-art' aria-hidden='true'>
+          <div class='vpn-hero-orbits'>
+            <span class='i-f7-checkmark-shield-fill vpn-emblem'></span>
+          </div>
+        </div>
+        <div class='vpn-hero-text'>
+          <div class='flex gap-2 items-center vpn-provider'><span class='vpn-status-dot' aria-hidden='true'></span> Protection Engines</div>
+          <h2 aria-live='polite' x-text='heroTitle()'>Checking protection</h2>
+          <p x-text='heroSummary()'></p>
+        </div>
+      </section>
+
+      <div class='vpn-alert' role='status' data-error='true' x-show='statusError' x-cloak>
+        <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+        <span x-text='statusError'></span>
+      </div>
+
+      <div class='card-row' style='margin-top: 16px;' x-show='status' x-cloak>
+        <div class='card'>
+          <div class='card-label'>Antivirus (zig-anti-virus)</div>
+          <div class='card-value' x-text="status?.antivirus?.available ? (status.antivirus.version || 'Ready') : 'Not found'">-</div>
+          <div class='card-detail' x-text="status?.antivirus?.dbName ? ('DB: ' + status.antivirus.dbName) : (status?.antivirus?.available ? 'No .zavdb signature database yet' : 'Install zav or Guardian to enable scans')"></div>
+        </div>
+        <div class='card'>
+          <div class='card-label'>Web Firewall (zig-waf)</div>
+          <div class='card-value' x-text="status?.waf?.available ? (status.waf.version || 'Ready') : 'Not found'">-</div>
+          <div class='card-detail' x-text="status?.waf?.configPaths?.length ? (status.waf.configPaths.length + ' local config(s) detected') : 'Validate & test SecLang rules inline'"></div>
+        </div>
+        <div class='card'>
+          <div class='card-label'>macOS Firewall</div>
+          <div class='card-value' x-text="status?.macFirewall?.firewallEnabled === true ? 'On' : (status?.macFirewall?.firewallEnabled === false ? 'Off' : 'Unknown')">-</div>
+          <div class='card-detail' x-text="status?.macFirewall?.summary || 'Checking macOS security state'"></div>
+        </div>
+        <div class='card'>
+          <div class='card-label'>Host Hardening</div>
+          <div class='card-value' x-text="auditReport ? (auditReport.score + '/100') : 'Ready'">Ready</div>
+          <div class='card-detail' x-text="auditReport ? (auditReport.findings.length + ' finding(s) · ' + auditReport.label) : 'Run a fast macOS audit with zav host'"></div>
+        </div>
+      </div>
+
+      <div class='grid gap-4 security-grid' x-show='status' x-cloak>
+        <section class='vpn-surface' aria-label='Antivirus and host audit'>
+          <div class='flex gap-3 items-start vpn-section-heading'>
+            <span class='i-f7-shield-lefthalf-fill vpn-section-icon' aria-hidden='true'></span>
+            <div>
+              <h2>Antivirus &amp; Host Audit</h2>
+              <p>Powered by <strong>zig-anti-virus</strong> (<code>zav</code>) for low-memory signature scans and macOS persistence checks.</p>
+            </div>
+          </div>
+
+          <div class='grid gap-3'>
+            <div class='vpn-field'>
+              <label for='sec-scan-path'>Folder or file to scan <span>· defaults to ~/Downloads</span></label>
+              <input id='sec-scan-path' type='text' x-model='scanPath' placeholder='~/Downloads (leave blank for default)' autocomplete='off' spellcheck='false' :disabled='scanning || !status?.antivirus?.available'>
+            </div>
+            <div class='flex flex-wrap gap-2 items-center'>
+              <button type='button' class='vpn-button vpn-button--primary' @click='runScan()' :disabled='scanning || !status?.antivirus?.available || !status?.antivirus?.dbPath'>
+                <span class='i-f7-search' aria-hidden='true'></span>
+                <span x-text="scanning ? 'Scanning…' : 'Scan for Malware'">Scan for Malware</span>
+              </button>
+              <button type='button' class='vpn-button vpn-button--quiet' @click='runAudit()' :disabled='auditing || !status?.antivirus?.available'>
+                <span class='i-f7-checkmark-shield' aria-hidden='true'></span>
+                <span x-text="auditing ? 'Auditing…' : 'Run Mac Hardening Audit'">Run Mac Hardening Audit</span>
+              </button>
+            </div>
+          </div>
+
+          <div class='vpn-alert' role='status' data-error='true' x-show='scanError' x-cloak>
+            <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+            <span x-text='scanError'></span>
+          </div>
+
+          <div class='vpn-setup' style='margin-top: 14px;' x-show='scanReport' x-cloak>
+            <div class='flex gap-2 items-center justify-between'>
+              <h3 x-text="scanReport?.infected > 0 ? (scanReport.infected + ' threat(s) detected') : 'No threats found'"></h3>
+              <span :class="scanReport?.infected > 0 ? 'badge badge-red' : 'badge badge-green'" x-text="(scanReport?.scanned || 0) + ' scanned · ' + (scanReport?.durationMs || 0) + 'ms'"></span>
+            </div>
+            <p x-text="scanReport ? ('Target: ' + scanReport.targetPath) : ''"></p>
+            <template x-if='scanReport?.findings?.length'>
+              <ul class='security-list'>
+                <template x-for='f in scanReport.findings' :key='f.path'>
+                  <li>
+                    <span :class="f.status === 'INFECTED' ? 'badge badge-red' : 'badge badge-orange'" x-text='f.status'></span>
+                    <code x-text='f.path'></code>
+                    <span class='dim' x-show='f.detail' x-text='f.detail'></span>
+                  </li>
+                </template>
+              </ul>
+            </template>
+          </div>
+
+          <div class='vpn-alert' role='status' data-error='true' x-show='auditError' x-cloak>
+            <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+            <span x-text='auditError'></span>
+          </div>
+
+          <div class='vpn-setup' style='margin-top: 14px;' x-show='auditReport' x-cloak>
+            <div class='flex gap-2 items-center justify-between'>
+              <h3 x-text="'Host Audit · ' + (auditReport?.score ?? 0) + '/100 (' + (auditReport?.label || '') + ')'"></h3>
+              <span class='badge badge-blue' x-text="(auditReport?.findings?.length || 0) + ' finding(s)'"></span>
+            </div>
+            <p x-show='!auditReport?.findings?.length'>No persistence, privilege, or hardening issues reported.</p>
+            <template x-if='auditReport?.findings?.length'>
+              <ul class='security-list'>
+                <template x-for='item in auditReport.findings.slice(0, 8)' :key='item.check + item.title'>
+                  <li>
+                    <span :class='severityBadge(item.severity)' x-text='item.severity'></span>
+                    <strong x-text='item.title'></strong>
+                    <span class='dim' x-text='item.description'></span>
+                  </li>
+                </template>
+              </ul>
+            </template>
+          </div>
+        </section>
+
+        <section class='vpn-surface' aria-label='Web Application Firewall'>
+          <div class='flex gap-3 items-start vpn-section-heading'>
+            <span class='i-f7-flame-fill vpn-section-icon' aria-hidden='true'></span>
+            <div>
+              <h2>Web Application Firewall</h2>
+              <p>Powered by <strong>zig-waf</strong> for ModSecurity/Coraza-compatible SecLang rule validation and request inspection.</p>
+            </div>
+          </div>
+
+          <div class='grid gap-3'>
+            <div class='tabs' style='margin-bottom: 0;'>
+              <button type='button' class='tab' :class="wafMode === 'file' ? 'active' : ''" @click="wafMode = 'file'" :disabled='!status?.waf?.configPaths?.length'>Local Config</button>
+              <button type='button' class='tab' :class="wafMode === 'inline' ? 'active' : ''" @click="wafMode = 'inline'">Inline Rules</button>
+            </div>
+
+            <div class='vpn-field' x-show="wafMode === 'file'">
+              <label for='sec-waf-conf'>SecLang configuration file</label>
+              <select id='sec-waf-conf' class='vpn-select' x-model='wafConfigPath' :disabled='wafTesting || !status?.waf?.available'>
+                <template x-for='cfg in (status?.waf?.configPaths || [])' :key='cfg'>
+                  <option :value='cfg' x-text='cfg'></option>
+                </template>
+              </select>
+            </div>
+
+            <div class='vpn-field' x-show="wafMode === 'inline'">
+              <label for='sec-waf-inline'>SecLang rules</label>
+              <textarea id='sec-waf-inline' class='security-textarea' rows='4' x-model='wafInlineRules' spellcheck='false' :disabled='wafTesting || !status?.waf?.available'></textarea>
+            </div>
+
+            <div class='grid gap-2 security-req-row'>
+              <div class='vpn-field'>
+                <label for='sec-waf-method'>Method</label>
+                <select id='sec-waf-method' class='vpn-select' x-model='wafMethod' :disabled='wafTesting || !status?.waf?.available'>
+                  <option value='GET'>GET</option>
+                  <option value='POST'>POST</option>
+                  <option value='PUT'>PUT</option>
+                  <option value='DELETE'>DELETE</option>
+                </select>
+              </div>
+              <div class='vpn-field'>
+                <label for='sec-waf-uri'>Test URI</label>
+                <input id='sec-waf-uri' type='text' x-model='wafUri' placeholder='/?id=1%20OR%201=1' autocomplete='off' spellcheck='false' :disabled='wafTesting || !status?.waf?.available'>
+              </div>
+            </div>
+
+            <div class='flex flex-wrap gap-2 items-center'>
+              <button type='button' class='vpn-button vpn-button--primary' @click='runWaf()' :disabled='wafTesting || !status?.waf?.available'>
+                <span class='i-f7-play-fill' aria-hidden='true'></span>
+                <span x-text="wafTesting ? 'Evaluating…' : 'Validate & Test Rules'">Validate &amp; Test Rules</span>
+              </button>
+            </div>
+          </div>
+
+          <div class='vpn-alert' role='status' data-error='true' x-show='wafError' x-cloak>
+            <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+            <span x-text='wafError'></span>
+          </div>
+
+          <div class='vpn-setup' style='margin-top: 14px;' x-show='wafReport' x-cloak>
+            <div class='flex gap-2 items-center justify-between'>
+              <h3 x-text="wafReport?.valid ? ('Valid · ' + (wafReport.ruleCount ?? 0) + ' rule(s)') : 'Validation failed'"></h3>
+              <span :class="wafReport?.decision === 'BLOCKED' ? 'badge badge-red' : (wafReport?.decision === 'ALLOWED' ? 'badge badge-green' : 'badge badge-gray')" x-show='wafReport?.decision' x-text='wafReport?.decision'></span>
+            </div>
+            <pre class='vpn-log' x-text="wafReport ? [wafReport.validateOutput, wafReport.testOutput ? ('Test ' + wafReport.method + ' ' + wafReport.uri + ' → ' + wafReport.testOutput) : ''].filter(Boolean).join('\n') : ''"></pre>
+          </div>
+        </section>
+      </div>
+
+      <aside class='companion-callout' aria-label='Guardian standalone security app' x-show='status' x-cloak>
+        <div class='companion-callout-icon' aria-hidden='true'>
+          <span class='i-f7-checkmark-shield-fill'></span>
+        </div>
+        <div class='companion-callout-body'>
+          <strong>Want always-on protection? Meet Guardian.</strong>
+          <p>Our standalone macOS app built on <code>zig-anti-virus</code> and <code>zig-waf</code> — adding real-time Endpoint Security file watching, signed signature feeds, host hardening baselines, and web firewall fleet management.</p>
+        </div>
+        <button type='button' class='vpn-button vpn-button--quiet' @click='openGuardian()'>
+          <span :class="status?.companionApps?.guardian?.installed ? 'i-f7-arrow-up-right-square' : 'i-f7-globe'" aria-hidden='true'></span>
+          <span x-text="status?.companionApps?.guardian?.installed ? 'Open Guardian' : 'Explore Guardian'">Explore Guardian</span>
+        </button>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<style>
+  .security-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; margin-top: 16px; }
+  .security-req-row { grid-template-columns: 112px minmax(0, 1fr); }
+  .security-textarea {
+    width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid var(--vpn-line);
+    border-radius: 9px; background: var(--surface-soft); color: var(--ink);
+    font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical;
+  }
+  .security-list { margin: 10px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .security-list li {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+    padding-top: 8px; border-top: 1px solid var(--vpn-line); font-size: 11.5px; line-height: 1.45;
+  }
+  .security-list code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; word-break: break-all; }
+  @media (max-width: 1040px) {
+    .security-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+@endsection

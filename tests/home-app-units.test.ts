@@ -122,6 +122,14 @@ import { DiskChanges } from '${path.join(ROOT, 'app/Support/Cleanup/disk-changes
 import { diskSuggestions } from '${path.join(ROOT, 'app/Support/Cleanup/disk-suggestions.ts')}'
 import { discoverAIWorktrees } from '${path.join(ROOT, 'app/Support/Cleanup/disk-worktrees.ts')}'
 import { buildConnectCommand, validateConnectRequest } from '${path.join(ROOT, 'app/Support/Vpn/control.ts')}'
+import {
+  findCompanionApp,
+  parseHostAuditJson,
+  parseWafOutputs,
+  parseZavScanLines,
+  readProtectionEnginesStatus,
+  runWafCheck,
+} from '${path.join(ROOT, 'app/Support/Protection/engines.ts')}'
 import { measurementStream } from '${path.join(ROOT, 'app/Support/measurement-stream.ts')}'
 import { bundleLayout, dataDir } from '${path.join(ROOT, 'app/Desktop/bundle.ts')}'
 import { ensureSchema } from '${path.join(ROOT, 'app/Desktop/server.ts')}'
@@ -475,6 +483,28 @@ try {
     })
     const lines = (await resp.text()).trim().split('\\n').map(l => JSON.parse(l))
     assert(lines.length === 2 && lines[0].sizes['/a'] === 1024 && lines[1].complete === true, 'measurementStream NDJSON')
+  })
+
+  await test('protection: zig-anti-virus, zig-waf, macOS firewall, and Guardian/VPN companion metadata work in home-app', async () => {
+    const status = await readProtectionEnginesStatus(true)
+    assert(typeof status.antivirus.available === 'boolean', 'antivirus status boolean')
+    assert(typeof status.waf.available === 'boolean', 'waf status boolean')
+    assert(findCompanionApp('guardian').name === 'Guardian', 'guardian companion metadata')
+    assert(findCompanionApp('vpn').name === 'VPN', 'vpn companion metadata')
+
+    const parsedAudit = parseHostAuditJson('{"score":91,"label":"good","highest":"low","findings":[]}', 'v0.1.1', 10)
+    assert(parsedAudit && parsedAudit.score === 91, 'parseHostAuditJson')
+    const parsedScan = parseZavScanLines('{"path":"/a","status":"OK","detail":null}', '/a', '/db', 5)
+    assert(parsedScan.scanned === 1 && parsedScan.clean === 1, 'parseZavScanLines')
+    const parsedWaf = parseWafOutputs('ok (2 rule(s))', true, 'BLOCKED')
+    assert(parsedWaf.valid && parsedWaf.ruleCount === 2 && parsedWaf.decision === 'BLOCKED', 'parseWafOutputs')
+
+    if (status.waf.available) {
+      const q = String.fromCharCode(34)
+      const rules = 'SecRuleEngine On\\nSecRule ARGS ' + q + '@rx (?i)or\\\\s+1=1' + q + ' ' + q + 'id:1001,phase:2,deny,status:403' + q
+      const liveWaf = await runWafCheck({ inlineRules: rules, method: 'GET', uri: '/?id=1%20OR%201=1' })
+      assert(liveWaf.ok && liveWaf.report.valid && liveWaf.report.decision === 'BLOCKED', 'live zig-waf test in home-app: ' + JSON.stringify(liveWaf))
+    }
   })
 
   await test('desktop: bundleLayout, dataDir, and ensureSchema apply all SQLite migrations cleanly', () => {

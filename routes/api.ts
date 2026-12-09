@@ -104,6 +104,14 @@ import {
 } from '../app/Support/Vpn/control';
 import { installVpnCore, VPN_CORE_RELEASE } from '../app/Support/Vpn/install';
 import {
+  findCompanionApp,
+  openCompanionApp,
+  readProtectionEnginesStatus,
+  runHostSecurityAudit,
+  runMalwareScan,
+  runWafCheck,
+} from '../app/Support/Protection/engines';
+import {
   bulkDelete,
   cleanupHistory,
   listProtectedPaths,
@@ -3072,6 +3080,7 @@ export default async function (router: Router) {
       needsRestore: !connection && hasPendingVpnRestore(),
       operation: vpnOperation(),
       restriction: sandboxLimit('vpn') || null,
+      companionApp: findCompanionApp('vpn'),
     });
   });
 
@@ -3095,13 +3104,13 @@ export default async function (router: Router) {
     if (limited) return limited;
     const result = await runVpnOperation('install', async () => {
       if (await readManagedConnection())
-        return { success: false, error: 'Disconnect before installing the Localtunnels core.' };
+        return { success: false, error: 'Disconnect before installing the VPN core.' };
       try {
         await installVpnCore();
         return { success: true };
       }
       catch (error) {
-        return { success: false, error: error instanceof Error ? error.message : 'Localtunnels setup failed.' };
+        return { success: false, error: error instanceof Error ? error.message : 'VPN setup failed.' };
       }
       finally {
         invalidateVpnCache();
@@ -3124,5 +3133,72 @@ export default async function (router: Router) {
     if (limited) return limited;
     const result = await vpnDisconnect();
     return Response.json(result, { status: result.success ? 200 : 400 });
+  });
+
+  // ── Protection engines (zig-anti-virus & zig-waf) ─────────────
+
+  await router.post('/protection-engines', async (req: Request) => {
+    const body = await readJsonBody<{ refresh?: unknown }>(req);
+    const status = await readProtectionEnginesStatus(body?.refresh === true);
+    return Response.json({ success: true, ...status });
+  });
+
+  await router.post('/protection-host-audit', async (req: Request) => {
+    if (!isLoopbackJsonRequest(req))
+      return badRequest('Invalid security audit request.', 403);
+    const outcome = await runHostSecurityAudit();
+    if (!outcome.ok)
+      return Response.json({ success: false, error: outcome.error }, { status: 400 });
+    return Response.json({ success: true, report: outcome.report });
+  });
+
+  await router.post('/protection-malware-scan', async (req: Request) => {
+    if (!isLoopbackJsonRequest(req))
+      return badRequest('Invalid malware scan request.', 403);
+    const body = await readJsonBody<{ path?: unknown, dbPath?: unknown, timeoutMs?: unknown }>(req);
+    if (body === null) return badJson();
+    const outcome = await runMalwareScan(
+      typeof body.path === 'string' ? body.path : undefined,
+      {
+        dbPath: typeof body.dbPath === 'string' ? body.dbPath : undefined,
+        timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : undefined,
+      },
+    );
+    if (!outcome.ok)
+      return Response.json({ success: false, error: outcome.error }, { status: 400 });
+    return Response.json({ success: true, report: outcome.report });
+  });
+
+  await router.post('/protection-waf-check', async (req: Request) => {
+    if (!isLoopbackJsonRequest(req))
+      return badRequest('Invalid WAF check request.', 403);
+    const body = await readJsonBody<{
+      configPath?: unknown
+      inlineRules?: unknown
+      method?: unknown
+      uri?: unknown
+      body?: unknown
+    }>(req);
+    if (body === null) return badJson();
+    const outcome = await runWafCheck({
+      configPath: typeof body.configPath === 'string' ? body.configPath : undefined,
+      inlineRules: typeof body.inlineRules === 'string' ? body.inlineRules : undefined,
+      method: typeof body.method === 'string' ? body.method : undefined,
+      uri: typeof body.uri === 'string' ? body.uri : undefined,
+      body: typeof body.body === 'string' ? body.body : undefined,
+    });
+    if (!outcome.ok)
+      return Response.json({ success: false, error: outcome.error }, { status: 400 });
+    return Response.json({ success: true, report: outcome.report });
+  });
+
+  await router.post('/protection-open-app', async (req: Request) => {
+    if (!isLoopbackJsonRequest(req))
+      return badRequest('Invalid companion app request.', 403);
+    const body = await readJsonBody<{ app?: unknown }>(req);
+    if (body === null || (body.app !== 'guardian' && body.app !== 'vpn'))
+      return badRequest('Unknown companion app.', 400);
+    const result = await openCompanionApp(body.app);
+    return Response.json({ success: result.ok, ...result });
   });
 }

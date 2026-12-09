@@ -279,11 +279,11 @@ export const SECTIONS: Section[] = [
     icon: 'i-f7-checkmark-shield-fill',
     headline: 'Decide what can see you',
     headlineMetric: { metric: 'privacy', template: '{value} of browsing traces' },
-    lede: 'Clear your browsing traces, review what apps were allowed to reach, and check the network you are on.',
+    lede: 'Clear browsing traces, review app permissions, scan with zig-anti-virus and zig-waf, and connect over VPN.',
     primary: { label: 'Clean Privacy Traces', short: 'Clean', href: '/app/privacy' },
     panels: [
       { id: 'traces', title: 'Largest browsing traces' },
-      { id: 'access', title: 'App access', link: { label: 'Review', href: '/app/permissions' } },
+      { id: 'access', title: 'Security & access', link: { label: 'Review', href: '/app/permissions' } },
     ],
     tools: [
       {
@@ -305,11 +305,20 @@ export const SECTIONS: Section[] = [
         metricTemplate: '{value} with access',
       },
       {
+        id: 'security',
+        label: 'Malware & Firewall',
+        href: '/app/security',
+        icon: 'i-f7-shield-lefthalf-fill',
+        description: 'Anti-malware scans with zig-anti-virus and SecLang checks with zig-waf.',
+        metric: 'security',
+      },
+      {
         id: 'vpn',
         label: 'VPN',
         href: '/app/vpn',
         icon: 'i-f7-lock-shield-fill',
-        description: 'The state of the VPN connections on this Mac.',
+        description: 'Encrypted private network tunnel and exit-node routing.',
+        metric: 'vpn',
       },
     ],
   },
