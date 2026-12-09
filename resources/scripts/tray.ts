@@ -4,7 +4,7 @@ import { openDashboard, openSettings } from '../lib/app-windows'
 import { watchAppearance } from '../lib/appearance'
 import { postCleanupNotice, resolveNotificationRoute, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { shouldAlertLowDisk } from '../lib/interruptions'
-import { clearNativeClipboard, formatPowerNotice, getMacPowerState, onNotificationClick, syncDockBadge } from '../lib/native-bridge'
+import { clearNativeClipboard, formatPowerNotice, getMacPowerState, hapticSelection, onNotificationClick, syncDockBadge } from '../lib/native-bridge'
 import { formatMenuBarStat, PREFS_KEY, readMenuBarStat, readPref } from '../lib/preferences'
 import type { MenuBarReading } from '../lib/preferences'
 
@@ -28,6 +28,7 @@ function report(error: unknown): void {
 
 function hide(): void { host?.window?.hide?.() }
 async function openApp(href = '/app'): Promise<void> {
+  hapticSelection()
   try {
     await app.showDockIcon()
     await openDashboard(href)
@@ -37,6 +38,7 @@ async function openApp(href = '/app'): Promise<void> {
   catch (error) { report(error) }
 }
 async function settings(pane?: 'software-update'): Promise<void> {
+  hapticSelection()
   try {
     await openSettings(pane)
     hide()

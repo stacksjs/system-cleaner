@@ -305,8 +305,8 @@ craft = Bun.spawn([
   ...windowArgs(platform, {
     url: `http://127.0.0.1:${port}/app${platform === 'darwin' ? '/tray' : ''}${afterUpdate ? '?updated=1' : ''}`,
     title: APP_NAME,
-    width: platform === 'darwin' ? 360 : 1400,
-    height: platform === 'darwin' ? 460 : 900,
+    width: platform === 'darwin' ? 352 : 1400,
+    height: platform === 'darwin' ? 424 : 900,
     trayPopover: platform === 'darwin',
     devtools: process.env.SYSTEM_CLEANER_DEVTOOLS === '1',
     // With this on, `craft.exited` below no longer fires when the window
