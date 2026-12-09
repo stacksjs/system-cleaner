@@ -1,5 +1,5 @@
 import * as os from 'node:os'
-import { exec } from '@system-cleaner/core'
+import { exec, execFile } from '@system-cleaner/core'
 import type { GpuMetrics } from './types'
 
 let cachedGpuInfo: { model: string, vendor: string, vramMB: number } | null = null
@@ -31,8 +31,8 @@ async function getGpuInfo(): Promise<{ model: string, vendor: string, vramMB: nu
   if (cachedGpuInfo && Date.now() - cacheTime < CACHE_TTL)
     return cachedGpuInfo
 
-  const result = await exec(
-    'system_profiler SPDisplaysDataType 2>/dev/null',
+  const result = await execFile(
+    ['/usr/sbin/system_profiler', 'SPDisplaysDataType'],
     { timeout: 10_000 },
   )
 
@@ -88,8 +88,8 @@ async function getGpuUsage(): Promise<{ percent: number, temperature?: number }>
 }
 
 async function getAppleSiliconGpuUsage(): Promise<{ percent: number, temperature?: number }> {
-  // Try ioreg first — doesn't require sudo, fast
-  const ioResult = await exec('ioreg -r -d 1 -c IOAccelerator 2>/dev/null | grep "PerformanceStatistics" -A 20', { timeout: 3000 })
+  // Direct ioreg invocation avoids spawning `/bin/sh` + `grep` on every poll tick.
+  const ioResult = await execFile(['/usr/sbin/ioreg', '-r', '-d', '1', '-c', 'IOAccelerator'], { timeout: 3000 })
   if (ioResult.ok) {
     const utilizationMatch = ioResult.stdout.match(/"Device Utilization %"\s*=\s*(\d+)/)
     if (utilizationMatch) {

@@ -547,7 +547,7 @@ export async function listAppPermissions(options: PermissionScanOptions = {}): P
 
   const apps = [...byClient.values()]
   for (const app of apps)
-    app.grants.sort((a, b) => a.label.localeCompare(b.label))
+    app.grants.sort((a, b) => compareLabel(a.label, b.label))
 
   // Grants whose app is gone lead: that is the one thing System Settings
   // cannot show, and the reason to open this screen.
@@ -556,7 +556,7 @@ export async function listAppPermissions(options: PermissionScanOptions = {}): P
       return a.installed === 'no' ? -1 : 1
     if (a.apple !== b.apple)
       return a.apple ? 1 : -1
-    return a.name.localeCompare(b.name)
+    return compareLabel(a.name, b.name)
   })
 
   return {
@@ -564,6 +564,12 @@ export async function listAppPermissions(options: PermissionScanOptions = {}): P
     unavailable: false,
     systemStoreUnreadable: stores.some(store => store.scope === 'system' && !store.ok),
   }
+}
+
+function compareLabel(a: string, b: string): number {
+  const al = a.toLowerCase()
+  const bl = b.toLowerCase()
+  return al < bl ? -1 : al > bl ? 1 : 0
 }
 
 /** A TCC service name, as `tccutil` will accept it. */

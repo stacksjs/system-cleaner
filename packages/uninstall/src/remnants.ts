@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { HOME, getDirSize, macPaths, safeReadDir, formatBytes } from '@system-cleaner/core'
+import { HOME, getDirSizes, macPaths, safeReadDir, formatBytes } from '@system-cleaner/core'
 import type { AppInfo, AppRemnant, RemnantType } from './types'
 
 interface RemnantSearchLocation {
@@ -206,22 +206,31 @@ export function findRemnantPaths(app: AppInfo): string[] {
 export async function findRemnants(app: AppInfo): Promise<AppRemnant[]> {
   const candidates = [...(await remnantCandidatesAsync(app))]
   const remnants: AppRemnant[] = []
+  const dirEntries: AppRemnant[] = []
 
-  const SIZE_BATCH = 8
-  for (let offset = 0; offset < candidates.length; offset += SIZE_BATCH) {
-    const batch = await Promise.all(candidates.slice(offset, offset + SIZE_BATCH).map(async ([remnantPath, type]) => {
+  const STAT_BATCH = 24
+  for (let offset = 0; offset < candidates.length; offset += STAT_BATCH) {
+    const batch = await Promise.all(candidates.slice(offset, offset + STAT_BATCH).map(async ([remnantPath, type]) => {
       try {
         const stat = await fs.promises.lstat(remnantPath)
-        const sizeBytes = stat.isDirectory() ? await getDirSize(remnantPath, 5_000).catch(() => 0) : stat.size
-        return { path: remnantPath, type, sizeBytes, exists: true }
+        return { path: remnantPath, type, sizeBytes: stat.isDirectory() ? 0 : stat.size, isDir: stat.isDirectory() }
       }
       catch {
         return null
       }
     }))
-    for (const remnant of batch) {
-      if (remnant) remnants.push(remnant)
+    for (const item of batch) {
+      if (!item) continue
+      const entry: AppRemnant = { path: item.path, type: item.type, sizeBytes: item.sizeBytes, exists: true }
+      remnants.push(entry)
+      if (item.isDir) dirEntries.push(entry)
     }
+  }
+
+  if (dirEntries.length > 0) {
+    const measured = await getDirSizes(dirEntries.map(d => d.path), 5_000)
+    for (const entry of dirEntries)
+      entry.sizeBytes = measured[entry.path] ?? 0
   }
 
   return remnants.sort((a, b) => b.sizeBytes - a.sizeBytes)

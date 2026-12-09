@@ -63,7 +63,7 @@ export async function discoverApps(includeSystemApps = false): Promise<AppInfo[]
     }
   }
 
-  return apps.sort((a, b) => a.name.localeCompare(b.name))
+  return apps.sort((a, b) => compareNames(a.name, b.name))
 }
 
 /**
@@ -246,10 +246,16 @@ export async function discoverStartupItems(): Promise<StartupItem[]> {
       return a.targetMissing ? -1 : 1
     if (a.disabled !== b.disabled)
       return a.disabled ? 1 : -1
-    return a.name.localeCompare(b.name)
+    return compareNames(a.name, b.name)
   })
 
   return items
+}
+
+function compareNames(a: string, b: string): number {
+  const al = a.toLowerCase()
+  const bl = b.toLowerCase()
+  return al < bl ? -1 : al > bl ? 1 : 0
 }
 
 /**

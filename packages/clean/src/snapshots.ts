@@ -269,7 +269,9 @@ export async function listLocalSnapshots(): Promise<LocalSnapshotScan> {
     const bt = b.createdAt ? b.createdAt.getTime() : -1
     if (at !== bt)
       return bt - at
-    return a.name.localeCompare(b.name)
+    const al = a.name.toLowerCase()
+    const bl = b.name.toLowerCase()
+    return al < bl ? -1 : al > bl ? 1 : 0
   })
 
   return { snapshots, volumes: [...SNAPSHOT_VOLUMES], unavailable: false }

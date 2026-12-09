@@ -138,10 +138,16 @@ export async function classifyByGit(candidates: string[]): Promise<Map<string, G
     for (const p of paths) result.set(p, 'unknown')
   }
 
-  for (const [root, paths] of byRepo) {
+  const repoEntries = [...byRepo.entries()]
+  const GIT_CONCURRENCY = 8
+  let nextRepo = 0
+
+  async function classifyRepo(root: string, paths: string[]): Promise<void> {
     // Compare realpaths, because /tmp is a symlink to /private/tmp on macOS
     // and a containment test across the two never matches.
-    const realRoot = fs.realpathSync(root)
+    let realRoot: string
+    try { realRoot = fs.realpathSync(root) }
+    catch { return }
     const contained: { input: string, real: string }[] = []
     for (const p of paths) {
       let real: string
@@ -151,12 +157,12 @@ export async function classifyByGit(candidates: string[]): Promise<Map<string, G
         contained.push({ input: p, real })
     }
     if (contained.length === 0)
-      continue
+      return
 
     const check = await git(root, ['check-ignore', '-v', '--non-matching', '-z', '--stdin'],
       `${contained.map(c => c.real).join('\0')}\0`)
     if (!check.ok)
-      continue
+      return
 
     // `-z` emits four NUL-terminated fields per record: source, line,
     // pattern, pathname.
@@ -180,11 +186,11 @@ export async function classifyByGit(candidates: string[]): Promise<Map<string, G
         result.set(c.input, 'ignored')
     }
     if (leftovers.length === 0)
-      continue
+      return
 
     const tracked = await git(root, ['ls-files', '-z', '--', ...leftovers.map(c => c.real)], '')
     if (!tracked.ok)
-      continue
+      return
 
     // git answered: anything it did not name is genuinely untracked, so the
     // leftovers can come down off `unknown`.
@@ -202,6 +208,15 @@ export async function classifyByGit(candidates: string[]): Promise<Map<string, G
       }
     }
   }
+
+  await Promise.all(Array.from({ length: Math.min(GIT_CONCURRENCY, repoEntries.length) }, async () => {
+    while (true) {
+      const index = nextRepo++
+      if (index >= repoEntries.length) return
+      const [root, paths] = repoEntries[index]
+      await classifyRepo(root, paths)
+    }
+  }))
 
   return result
 }

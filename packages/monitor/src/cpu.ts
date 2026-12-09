@@ -1,12 +1,15 @@
 import * as os from 'node:os'
-import { exec, execSync, isMacOS } from '@system-cleaner/core'
+import { execFile, execSync, isMacOS } from '@system-cleaner/core'
 import type { CpuMetrics } from './types'
 
 let lastCpuTimes: { idle: number, total: number }[] | null = null
 let cachedTopology: { pCores: number, eCores: number } | null = null
 let topologyCacheTime = 0
 let cachedPhysicalCores: number | null = null
+let cachedTemp: number | undefined
+let tempCacheTime = 0
 const TOPOLOGY_CACHE_TTL = 600_000 // 10 minutes
+const TEMP_CACHE_TTL = 5_000 // 5 seconds
 
 /**
  * Processor utilisation, measured rather than inferred, on any platform.
@@ -115,11 +118,11 @@ export async function getCpuMetrics(): Promise<CpuMetrics> {
 
   lastCpuTimes = currentTimes
 
-  // P/E core topology (cached)
-  const { pCores, eCores } = await detectCoreTopology()
-
-  // CPU temperature via ioreg (Apple Silicon) — non-blocking, best-effort
-  const temperature = await getCpuTemperature()
+  // Run topology and temperature probes concurrently (both cached).
+  const [{ pCores, eCores }, temperature] = await Promise.all([
+    detectCoreTopology(),
+    getCpuTemperature(),
+  ])
 
   return {
     modelName: cpus[0]?.model || 'Unknown',
@@ -154,8 +157,8 @@ async function detectCoreTopology(): Promise<{ pCores: number, eCores: number }>
   }
 
   const [pResult, eResult] = await Promise.all([
-    exec('sysctl -n hw.perflevel0.logicalcpu 2>/dev/null'),
-    exec('sysctl -n hw.perflevel1.logicalcpu 2>/dev/null'),
+    execFile(['/usr/sbin/sysctl', '-n', 'hw.perflevel0.logicalcpu']),
+    execFile(['/usr/sbin/sysctl', '-n', 'hw.perflevel1.logicalcpu']),
   ])
 
   cachedTopology = {
@@ -171,23 +174,32 @@ async function detectCoreTopology(): Promise<{ pCores: number, eCores: number }>
  * Matches Mole's approach: ioreg → sysctl thermal level → undefined.
  */
 async function getCpuTemperature(): Promise<number | undefined> {
-  // Apple Silicon macOS: ioreg for battery temperature (proxy for SoC temp)
+  if (tempCacheTime > 0 && Date.now() - tempCacheTime < TEMP_CACHE_TTL)
+    return cachedTemp
+
+  // Apple Silicon macOS: direct ioreg avoids spawning /bin/sh + grep on every poll.
   if (isMacOS && os.arch() === 'arm64') {
-    const result = await exec('ioreg -rn AppleSmartBattery 2>/dev/null | grep Temperature', { timeout: 2000 })
+    const result = await execFile(['/usr/sbin/ioreg', '-rn', 'AppleSmartBattery'], { timeout: 2000 })
     if (result.ok) {
       const match = result.stdout.match(/"Temperature"\s*=\s*(\d+)/)
       if (match) {
-        return Number.parseInt(match[1]) / 100
+        cachedTemp = Number.parseInt(match[1]) / 100
+        tempCacheTime = Date.now()
+        return cachedTemp
       }
     }
 
     // Fallback: sysctl thermal level → estimate
-    const thermalResult = await exec('sysctl -n machdep.xcpm.cpu_thermal_level 2>/dev/null', { timeout: 1000 })
+    const thermalResult = await execFile(['/usr/sbin/sysctl', '-n', 'machdep.xcpm.cpu_thermal_level'], { timeout: 1000 })
     if (thermalResult.ok) {
       const level = Number.parseInt(thermalResult.stdout) || 0
-      return 45 + level * 0.5
+      cachedTemp = 45 + level * 0.5
+      tempCacheTime = Date.now()
+      return cachedTemp
     }
   }
 
+  tempCacheTime = Date.now()
+  cachedTemp = undefined
   return undefined
 }

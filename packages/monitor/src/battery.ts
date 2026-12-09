@@ -1,12 +1,12 @@
-import { exec } from '@system-cleaner/core'
+import { execFile } from '@system-cleaner/core'
 import type { BatteryMetrics } from './types'
 
 /**
  * Collect battery metrics
  */
 export async function getBatteryMetrics(): Promise<BatteryMetrics | null> {
-  // Check if battery is present
-  const pmResult = await exec('pmset -g batt 2>/dev/null', { timeout: 3000 })
+  // Direct pmset invocation avoids spawning a shell on every poll tick.
+  const pmResult = await execFile(['/usr/bin/pmset', '-g', 'batt'], { timeout: 3000 })
   if (!pmResult.ok || !pmResult.stdout.includes('InternalBattery'))
     return null
 
@@ -63,8 +63,8 @@ async function getBatteryHealth(): Promise<{
   if (cachedBatteryHealth && Date.now() - batteryHealthCachedAt < BATTERY_HEALTH_TTL_MS)
     return cachedBatteryHealth
 
-  const result = await exec(
-    'system_profiler SPPowerDataType 2>/dev/null',
+  const result = await execFile(
+    ['/usr/sbin/system_profiler', 'SPPowerDataType'],
     { timeout: 10_000 },
   )
 
