@@ -24,6 +24,25 @@ const uptimeLabel = derived(() => {
   const hours = Math.floor(seconds / 3600)
   return hours >= 24 ? 'Up ' + Math.floor(hours / 24) + 'd ' + hours % 24 + 'h' : 'Up ' + hours + 'h ' + Math.floor(seconds % 3600 / 60) + 'm'
 })
+const diskPercent = derived(() => reading()?.disk?.usedPercent || 0)
+const diskTone = derived(() => diskPercent() >= 95 ? 'red' : (diskPercent() >= 85 ? 'orange' : 'blue'))
+const diskState = derived(() => diskPercent() >= 95 ? 'is-critical' : (diskPercent() >= 85 ? 'is-tight' : ''))
+const diskBadge = derived(() => {
+  const pct = diskPercent()
+  if (pct >= 95) return pct + '% · Low'
+  if (pct >= 85) return pct + '% · Tight'
+  return pct + '% used'
+})
+const memState = derived(() => (reading()?.memory.usedPercent || 0) >= 92 ? 'is-critical' : ((reading()?.memory.usedPercent || 0) >= 80 ? 'is-tight' : ''))
+const cpuState = derived(() => (reading()?.cpu.percent || 0) >= 90 ? 'is-critical' : ((reading()?.cpu.percent || 0) >= 75 ? 'is-tight' : ''))
+const footStatus = derived(() => {
+  const up = uptimeLabel()
+  if (statusError()) return up + ' · Offline'
+  const at = reading()?.sampledAt
+  if (!at) return up
+  const time = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+  return up + ' · ' + time
+})
 async function refreshTrayStats(): Promise<void> {
   if (refreshing()) return
   refreshing.set(true)
@@ -56,43 +75,144 @@ useEventListener('blur', pauseTrayStats)
 useEventListener('systemcleaner:tray-refresh', refreshTrayStats)
 useEventListener('systemcleaner:tray-error', (event: CustomEvent) => actionError.set(String(event.detail)))
 useEventListener('systemcleaner:tray-power', (event: CustomEvent) => powerBadge.set(String(event.detail || '')))
-useEventListener('keydown', (event: KeyboardEvent) => { if (event.key === 'Escape') trayHide() })
+useEventListener('keydown', (event: KeyboardEvent) => {
+  if (event.key === 'Escape') {
+    trayHide()
+    return
+  }
+  if (event.metaKey && !event.shiftKey && !event.altKey) {
+    const key = event.key.toLowerCase()
+    if (key === 'r') {
+      event.preventDefault()
+      void refreshTrayStats()
+    }
+    else if (key === ',') {
+      event.preventDefault()
+      trayOpenSettings()
+    }
+    else if (key === 'o') {
+      event.preventDefault()
+      trayOpenApp()
+    }
+  }
+})
 </script>
 <section class='tray-panel' aria-label='System overview'>
-  <header class='flex items-center tray-header'>
-    <div class='tray-brand'><BrandMark :size="32" /></div>
-    <div class='tray-heading'><h1>SystemCleaner</h1><span class='tray-host' x-text="reading()?.hostname || 'This Mac'"></span></div>
-    <button class='tray-icon-button' @click='refreshTrayStats()' :disabled='refreshing()' aria-label='Refresh stats' title='Refresh stats'><span class='i-f7-arrow-clockwise' aria-hidden='true'></span></button>
-    <button class='tray-icon-button' @click='trayOpenSettings()' aria-label='Settings' title='Settings'><span class='i-f7-gear-alt' aria-hidden='true'></span></button>
+  <header class='tray-header'>
+    <div class='tray-brand'><BrandMark :size="20" /></div>
+    <div class='tray-heading'>
+      <h1>SystemCleaner</h1>
+      <span class='tray-host' x-text="reading()?.hostname || 'This Mac'"></span>
+    </div>
+    <div class='tray-header-actions'>
+      <button type='button' class='tray-icon-button' :class="refreshing() ? 'is-spinning' : ''" @click='refreshTrayStats()' :disabled='refreshing()' aria-label='Refresh stats' title='Refresh stats (⌘R)'><span class='i-f7-arrow-clockwise' aria-hidden='true'></span></button>
+      <button type='button' class='tray-icon-button' @click='trayOpenSettings()' aria-label='Settings' title='Settings (⌘,)'><span class='i-f7-gear-alt' aria-hidden='true'></span></button>
+    </div>
   </header>
-  <div class='tray-error' role='status' :if='statusError() || actionError()' x-text='statusError() || actionError()'></div>
-  <div class='tray-power' role='status' :if='powerBadge()'><span class='i-f7-bolt-fill' aria-hidden='true'></span><span x-text='powerBadge()'></span></div>
+
+  <div class='tray-error' role='status' :if='statusError() || actionError()'>
+    <span class='i-f7-exclamationmark-triangle-fill' aria-hidden='true'></span>
+    <span x-text='statusError() || actionError()'></span>
+  </div>
+  <div class='tray-power' role='status' :if='powerBadge()'>
+    <span class='i-f7-bolt-fill' aria-hidden='true'></span>
+    <span x-text='powerBadge()'></span>
+  </div>
+
   <div class='tray-metrics'>
-    <section class='tray-metric tray-metric-clickable' role='button' tabindex='0' @click="trayOpenRoute('/app/disk')" @keydown.enter.prevent="trayOpenRoute('/app/disk')" aria-label='Storage — open Disk Usage'>
-      <div class='tray-metric-heading'><span class='i-f7-tray-2-fill' aria-hidden='true'></span>Storage</div>
-      <div class='tray-value'><strong data-stat='disk-free' x-text='byteLabel(reading()?.disk?.freeBytes)'></strong><small>available</small></div>
-      <progress class='tray-meter' max='100' :value='reading()?.disk?.usedPercent || 0' :class="(reading()?.disk?.usedPercent || 0) >= 95 ? 'is-critical' : ((reading()?.disk?.usedPercent || 0) >= 85 ? 'is-tight' : '')" aria-label='Storage used'></progress>
-      <div class='tray-detail'><span x-text="reading()?.disk ? byteLabel(reading().disk.usedBytes) + ' used' : 'Storage unavailable'"></span><span x-text="reading()?.disk ? byteLabel(reading().disk.totalBytes) + ' total' : ''"></span></div>
-    </section>
-    <section class='tray-metric tray-metric-clickable' role='button' tabindex='0' @click="trayOpenRoute('/app/monitor')" @keydown.enter.prevent="trayOpenRoute('/app/monitor')" aria-label='Memory — open System Monitor'>
-      <div class='tray-metric-heading'><span class='i-f7-square-stack-3d-up-fill' aria-hidden='true'></span>Memory</div>
-      <div class='tray-value'><strong data-stat='memory-used' x-text='byteLabel(reading()?.memory.usedBytes)'></strong><small>used <span x-text="reading() ? '· ' + reading().memory.usedPercent + '%' : ''"></span></small></div>
-      <progress class='tray-meter' max='100' :value='reading()?.memory.usedPercent || 0' aria-label='Memory used'></progress>
-      <div class='tray-detail'><span x-text="reading() ? byteLabel(reading().memory.availableBytes) + ' available' : 'Reading memory…'"></span><span x-text="reading() ? byteLabel(reading().memory.totalBytes) + ' total' : ''"></span></div>
-    </section>
-    <section class='tray-metric tray-metric-clickable' role='button' tabindex='0' @click="trayOpenRoute('/app/processes')" @keydown.enter.prevent="trayOpenRoute('/app/processes')" aria-label='CPU — open Processes'>
-      <div class='tray-metric-heading'><span class='i-f7-gauge' aria-hidden='true'></span>CPU</div>
-      <div class='tray-value'><strong data-stat='cpu' x-text="reading() ? reading().cpu.percent + '%' : '-'"></strong><small>in use</small></div>
-      <progress class='tray-meter' max='100' :value='reading()?.cpu.percent || 0' aria-label='CPU in use'></progress>
-      <div class='tray-detail'><span x-text="reading()?.cpu.model || 'Reading processor…'"></span><span x-text="reading() ? reading().cpu.cores + ' cores' : ''"></span></div>
-    </section>
+    <button type='button' class='tray-metric tray-metric-clickable tray-metric-hero' @click="trayOpenRoute('/app/disk')" aria-label='Storage — open Disk Usage'>
+      <span class='tray-metric-top'>
+        <span class='tray-metric-heading'>
+          <span class='tray-tile' :data-tone='diskTone()' aria-hidden='true'><span class='i-f7-tray-2-fill'></span></span>
+          Storage
+        </span>
+        <span class='tray-metric-right'>
+          <span class='tray-badge' :class='diskState()' :if='reading()?.disk' x-text='diskBadge()'></span>
+          <span class='i-f7-chevron-right tray-chevron' aria-hidden='true'></span>
+        </span>
+      </span>
+      <span class='tray-value'>
+        <span class='tray-value-main'>
+          <strong data-stat='disk-free' x-text='byteLabel(reading()?.disk?.freeBytes)'></strong>
+          <small>available</small>
+        </span>
+      </span>
+      <progress class='tray-meter' max='100' :value='diskPercent()' :class='diskState()' aria-label='Storage used'></progress>
+      <span class='tray-detail'>
+        <span x-text="reading()?.disk ? byteLabel(reading().disk.usedBytes) + ' used' : 'Storage unavailable'"></span>
+        <span x-text="reading()?.disk ? byteLabel(reading().disk.totalBytes) + ' total' : ''"></span>
+      </span>
+    </button>
+
+    <div class='tray-metrics-grid'>
+      <button type='button' class='tray-metric tray-metric-clickable' @click="trayOpenRoute('/app/monitor')" aria-label='Memory — open System Monitor'>
+        <span class='tray-metric-top'>
+          <span class='tray-metric-heading'>
+            <span class='tray-tile tray-tile-sm' data-tone='indigo' aria-hidden='true'><span class='i-f7-layers-alt-fill'></span></span>
+            Memory
+          </span>
+          <span class='i-f7-chevron-right tray-chevron' aria-hidden='true'></span>
+        </span>
+        <span class='tray-value'>
+          <strong data-stat='memory-used' x-text='byteLabel(reading()?.memory.usedBytes)'></strong>
+          <span class='tray-value-pct' x-text="reading() ? reading().memory.usedPercent + '%' : ''"></span>
+        </span>
+        <progress class='tray-meter' max='100' :value='reading()?.memory.usedPercent || 0' :class='memState()' aria-label='Memory used'></progress>
+        <span class='tray-detail'>
+          <span x-text="reading() ? byteLabel(reading().memory.availableBytes) + ' free' : 'Reading…'"></span>
+          <span x-text="reading() ? byteLabel(reading().memory.totalBytes) : ''"></span>
+        </span>
+      </button>
+
+      <button type='button' class='tray-metric tray-metric-clickable' @click="trayOpenRoute('/app/processes')" aria-label='CPU — open Processes'>
+        <span class='tray-metric-top'>
+          <span class='tray-metric-heading'>
+            <span class='tray-tile tray-tile-sm' data-tone='teal' aria-hidden='true'><span class='i-f7-speedometer'></span></span>
+            CPU
+          </span>
+          <span class='i-f7-chevron-right tray-chevron' aria-hidden='true'></span>
+        </span>
+        <span class='tray-value'>
+          <strong data-stat='cpu' x-text="reading() ? reading().cpu.percent + '%' : '-'"></strong>
+          <small>in use</small>
+        </span>
+        <progress class='tray-meter' max='100' :value='reading()?.cpu.percent || 0' :class='cpuState()' aria-label='CPU in use'></progress>
+        <span class='tray-detail'>
+          <span x-text="reading()?.cpu.model || 'Reading…'"></span>
+          <span x-text="reading() ? reading().cpu.cores + ' cores' : ''"></span>
+        </span>
+      </button>
+    </div>
   </div>
+
   <div class='tray-quick' role='group' aria-label='Quick actions'>
-    <button class='tray-quick-btn' type='button' @click="trayOpenRoute('/app/cleanup')"><span class='i-f7-sparkles' aria-hidden='true'></span>Quick Clean</button>
-    <button class='tray-quick-btn' type='button' @click="trayOpenRoute('/app/disk')"><span class='i-f7-chart-pie-fill' aria-hidden='true'></span>Disk</button>
-    <button class='tray-quick-btn' type='button' @click="trayOpenRoute('/app/updates')"><span class='i-f7-arrow-down-circle-fill' aria-hidden='true'></span>Updates</button>
+    <button class='tray-quick-btn' data-tone='purple' type='button' @click="trayOpenRoute('/app/cleanup')">
+      <span class='tray-quick-disc' aria-hidden='true'><span class='i-f7-sparkles'></span></span>
+      <span>Quick Clean</span>
+    </button>
+    <button class='tray-quick-btn' type='button' @click="trayOpenRoute('/app/disk')">
+      <span class='tray-quick-disc' aria-hidden='true'><span class='i-f7-chart-pie-fill'></span></span>
+      <span>Disk Usage</span>
+    </button>
+    <button class='tray-quick-btn' data-tone='green' type='button' @click="trayOpenRoute('/app/updates')">
+      <span class='tray-quick-disc' aria-hidden='true'><span class='i-f7-arrow-down-circle-fill'></span></span>
+      <span>Updates</span>
+    </button>
   </div>
-  <div class='flex items-center justify-between tray-foot'><span x-text='uptimeLabel()'></span><span x-text="statusError() ? 'Offline' : (reading() ? 'Updated ' + new Date(reading().sampledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '')"></span><button class='tray-quit' @click='trayQuit()'>Quit</button></div>
-  <button class='tray-open' @click='trayOpenApp()'>Open SystemCleaner</button>
+
+  <footer class='tray-footer'>
+    <button type='button' class='tray-open' @click='trayOpenApp()'>
+      <span class='i-f7-macwindow tray-open-icon' aria-hidden='true'></span>
+      <span class='tray-open-label'>Open SystemCleaner</span>
+      <span class='tray-open-kbd' aria-hidden='true'>⌘O</span>
+    </button>
+    <div class='tray-foot'>
+      <span class='tray-foot-meta'>
+        <span class='tray-status-dot' :class="statusError() ? 'is-offline' : ''" aria-hidden='true'></span>
+        <span class='tray-foot-text' x-text='footStatus()'></span>
+      </span>
+      <button type='button' class='tray-quit' @click='trayQuit()'>Quit</button>
+    </div>
+  </footer>
 </section>
 @endsection
