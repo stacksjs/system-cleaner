@@ -124,7 +124,8 @@ export interface ManagedConnection {
   allowLan: boolean
 }
 
-const ROOT = `/private/var/db/org.stacksjs.system-cleaner.vpn.${process.getuid?.()}`
+const CURRENT_UID = process.getuid?.() ?? os.userInfo().uid
+const ROOT = `/private/var/db/org.stacksjs.system-cleaner.vpn.${CURRENT_UID}`
 const SESSION = path.join(ROOT, 'session')
 const LOG = path.join(ROOT, 'tunnel.log')
 const READY = path.join(ROOT, 'ready')
@@ -200,7 +201,7 @@ export function buildConnectCommand(cli: string, request: ConnectRequest): strin
 
   const key = path.join(IDENTITY, 'privatekey')
   const userKey = path.join(vpnDir(), 'privatekey')
-  const readAsUser = `/usr/bin/sudo -n -u ${shellEscape(`#${process.getuid?.()}`)} /bin/cat ${shellEscape(userKey)}`
+  const readAsUser = `/usr/bin/sudo -n -u ${shellEscape(`#${CURRENT_UID}`)} /bin/cat ${shellEscape(userKey)}`
   return [
     'umask 077',
     ...sessionScript(),
