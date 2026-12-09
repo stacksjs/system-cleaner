@@ -327,8 +327,18 @@
   // the poll so a caller that already holds a payload — the rejoin path fetched
   // one to decide whether a scan was running at all — can show it immediately
   // instead of discarding it and waiting for the next tick.
+  var lastProgressKey = '';
+  var lastProgressAt = 0;
+
   function applyProgress(d, keepPrevious) {
     if (!d || !d.scanning || d.kind !== 'tree') return;
+    var progressKey = (d.scanned || 0) + ':' + (d.measuredBytes || 0) + ':' + (d.path || '');
+    var now = Date.now();
+    if (progressKey !== lastProgressKey) {
+      lastProgressKey = progressKey;
+      lastProgressAt = now;
+    }
+    var stalled = (d.scanned === 0 && d.elapsedMs >= 8000) || (lastProgressAt > 0 && now - lastProgressAt >= 15000);
     var fields = {
       scanProgress: fmtCount(d.scanned) + ' items · ' + Math.round(d.elapsedMs / 1000) + 's',
       scanProgressPath: shortenPath(d.path),
@@ -337,7 +347,7 @@
       // is stopped — parked in a syscall macOS will not return from until
       // someone answers a permission prompt. Saying so beats counting seconds
       // up to a timeout the user cannot interpret.
-      scanStalled: false,
+      scanStalled: stalled,
     };
     // The headline climbs while the scan runs. Every byte in it has been
     // measured exactly, so it is the answer so far rather than an estimate —
@@ -404,16 +414,21 @@
     if (newSession) {
       renderedScanId = session.id;
       renderedResult = null;
+      lastProgressKey = '';
+      lastProgressAt = Date.now();
       if (!background) {
         tree = null;
         viewStack = [];
         currentRoot = null;
         window.__diskHovered = null;
         branchColors.clear();
-        patchDiskScope({ hasResults: false, topItems: [], hovered: null, scanInfo: null, scanTotalLabel: '0 B so far' });
+        patchDiskScope({ hasResults: false, topItems: [], hovered: null, scanInfo: null, scanTotalLabel: 'Measuring…' });
       }
     }
-    if (session.id) scanParameters = session.parameters;
+    if (session.id) {
+      scanParameters = session.parameters;
+      patchDiskScope({ scanTargetPath: typeof session.parameters.path === 'string' ? session.parameters.path : '' });
+    }
     const elapsed = Math.max(0, (session.finishedAt || Date.now()) - (session.startedAt || Date.now()));
     const rawScanError = result?.error || '';
     const formattedScanError = rawScanError && typeof window.formatReadableError === 'function'
@@ -531,6 +546,21 @@
   }
 
   window.startDiskScan = () => scanDisk(false);
+  window.chooseDiskFolder = async function() {
+    if (window.__diskLiveScanning || cleanupBusy) return;
+    if (typeof window.nativeChooseFolder !== 'function') return;
+    var picked = await window.nativeChooseFolder('Choose a folder or volume to scan');
+    if (!picked) return;
+    scanParameters = Object.assign({}, scanParameters, { path: picked });
+    patchDiskScope({ scanTargetPath: picked });
+    await scanDisk(false);
+  };
+  window.resetDiskFolder = async function() {
+    if (window.__diskLiveScanning || cleanupBusy) return;
+    scanParameters = Object.assign({}, scanParameters, { path: '' });
+    patchDiskScope({ scanTargetPath: '' });
+    await scanDisk(false);
+  };
   window.cancelDiskScan = function() {
     window.scanSessions.cancel('tree').catch(function(error) { window.nativeAlert('Could not cancel scan', error.message); });
   };

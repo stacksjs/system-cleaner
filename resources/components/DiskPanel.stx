@@ -18,6 +18,12 @@
   scanInfo: null,
   scanTotalLabel: '',
   rootName: '',
+  scanTargetPath: '',
+  scanTargetLabel() {
+    if (!this.scanTargetPath) return 'Home folder';
+    const parts = this.scanTargetPath.split(/[\\/]/).filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : this.scanTargetPath;
+  },
   drilled: false,
   crumbs: [],
   defaultSize: '',
@@ -347,14 +353,20 @@
     </div>
 
     <div class='disk-sidebar-section'>
-      <div class='disk-section-label' x-text="drilled ? rootName : 'Home folder'">Home folder</div>
+      <div class='disk-section-label' x-text="drilled ? rootName : scanTargetLabel()">Home folder</div>
       <div class='disk-total' x-text="scanTotalLabel">-</div>
       <div class='disk-meta' x-text="metaText()">Scan your home folder to see what fills it.</div>
-      <button class='mt-3 btn btn-sm' data-cancel-scan x-show="scanState === 'scanning'" x-cloak
-        @click='cancelDiskScan()' :disabled='cancelling || !scanId' x-text="cancelling ? 'Cancelling…' : 'Cancel scan'">Cancel scan</button>
-      <button class='mt-3 btn btn-icon btn-sm' data-rescan x-show="scanState !== 'scanning' && hasResults" x-cloak @click='startDiskScan()' :disabled='cleanupBusy'>
-        <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Scan again
-      </button>
+      <div class='flex flex-wrap gap-2 mt-3'>
+        <button class='btn btn-sm' data-cancel-scan x-show="scanState === 'scanning'" x-cloak
+          @click='cancelDiskScan()' :disabled='cancelling || !scanId' x-text="cancelling ? 'Cancelling…' : 'Cancel scan'">Cancel scan</button>
+        <button class='btn btn-icon btn-sm' data-rescan x-show="scanState !== 'scanning' && hasResults" x-cloak @click='startDiskScan()' :disabled='cleanupBusy'>
+          <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Scan again
+        </button>
+        <button type='button' class='btn btn-icon btn-sm' x-show="scanState !== 'scanning'" @click='chooseDiskFolder()' :disabled='cleanupBusy' title='Choose a folder or external volume to scan'>
+          <span class='i-f7-folder' aria-hidden='true'></span>Choose&hellip;
+        </button>
+        <button type='button' class='btn btn-sm' x-show="scanState !== 'scanning' && scanTargetPath" x-cloak @click='resetDiskFolder()' :disabled='cleanupBusy'>Home</button>
+      </div>
     </div>
 
     <!-- A scan that ran out of time is a real answer, but only if it says so:
@@ -419,7 +431,7 @@
       <div class='disk-live-path' x-text='scanProgressPath' :title='scanProgressFullPath'></div>
     </div>
 
-    <div id='disk-loading' x-show="!hasResults || scanState === 'error'" style='position: relative; z-index: 1; text-align: center; color: var(--tertiary); font-size: 13px;'>
+    <div id='disk-loading' x-show="!hasResults || scanState === 'error'" style='position: relative; z-index: 1; max-width: 100%; text-align: center; color: var(--tertiary); font-size: 13px;'>
       <div class='disk-empty-glyph' :class="scanState === 'scanning' ? 'is-scanning' : ''">
         <span class='i-f7-chart-pie-fill' aria-hidden='true'></span>
       </div>
@@ -442,7 +454,7 @@
         <div style='margin-top: var(--space-2); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink);'
              x-show='scanProgress' x-text='scanProgress'></div>
         <div class='scan-path' x-show='scanProgressPath' x-text='scanProgressPath'></div>
-        <div style='margin-top: var(--space-2); font-size: 10px; color: var(--tertiary);' x-show='!scanStalled'>Measuring every folder on a large home directory takes a minute or two. The total on the left climbs as it goes.</div>
+        <div style='margin: var(--space-2) auto 0; max-width: 44ch; font-size: 11px; line-height: 1.5; color: var(--tertiary);' x-show='!scanStalled'>Measuring every folder on a large home directory takes a minute or two. The total on the left climbs as it goes.</div>
         <!-- A quiet counter alone cannot identify a permission failure. -->
         <div class='scan-blocked' x-show='scanStalled' x-cloak>
           <strong>Still measuring this folder.</strong> Large folders can take longer. If macOS shows a permission prompt, answer it to continue.
@@ -527,7 +539,7 @@
 .disk-layout { container-type: inline-size; }
 .disk-workspace-header { flex: none; padding: 10px var(--space-4); border-bottom: .5px solid var(--line); }
 .disk-workspace-status { color: var(--secondary); font-size: 11px; }
-.disk-explorer { display: flex; flex: 1; min-height: 0; }
+.disk-explorer { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .disk-cleanup { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); }
 .disk-cleanup h2 { margin: 0 0 4px; font-size: 18px; font-weight: 650; color: var(--ink); }
 .disk-cleanup p { margin: 0; color: var(--secondary); font-size: 12px; }
@@ -566,6 +578,9 @@
 .disk-history-source { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px; background: var(--surface); color: var(--ink); font-size: 12px; }
 .disk-history-source + .disk-history-source { border-top: .5px solid var(--line-soft); }
 .disk-history-source span { display: block; text-align: right; }
+@container (max-width: 880px) {
+  .disk-explorer .disk-sidebar, .disk-explorer .disk-inspector { width: 205px; min-width: 205px; }
+}
 @container (max-width: 750px) {
   .disk-explorer .disk-sidebar, .disk-explorer .disk-inspector { width: 185px; min-width: 185px; }
   .disk-explorer .folder-bar-track { display: none; }

@@ -1068,13 +1068,13 @@ const localAgent = isLocalAgent()
     .ring-score { font-size: 20px; font-weight: 700; }
     .ring-label { font-size: 9px; }
 
-    .disk-layout { display: flex; flex-direction: column; height: 100%; min-height: 520px; }
+    .disk-layout { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 520px; }
     .disk-sidebar, .disk-inspector { display: flex; width: 240px; min-width: 240px; flex-direction: column; overflow: hidden; }
     .disk-sidebar { border-right: .5px solid var(--line); }
     .disk-inspector { border-left: .5px solid var(--line); }
     .disk-sidebar-section { padding: var(--space-3); }
     .disk-sidebar-section + .disk-sidebar-section { border-top: .5px solid var(--line); }
-    .disk-chart { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; overflow: hidden; }
+    .disk-chart { position: relative; display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; padding: 0 var(--space-4); overflow: hidden; }
     .disk-live-status {
       position: absolute; z-index: 2; inset: 12px 16px auto; padding: 10px 12px;
       border: .5px solid var(--line-soft); border-radius: 8px;

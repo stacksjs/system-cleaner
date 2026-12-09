@@ -71,8 +71,14 @@ const savedFields = ['selected', 'filter', 'activeCategory', 'scanRoot', 'custom
 function attachScanPage(page: ScanPage, kind: ScanKind): void {
   Object.assign(page, pageState.get(kind) ?? {})
   let previousId: string | undefined
+  let lastProgressKey = ''
+  let lastProgressAt = 0
   const detach = scanSessions.subscribe(kind, (session) => {
-    if (previousId !== undefined && previousId !== session.id) page.selected = []
+    if (previousId !== undefined && previousId !== session.id) {
+      page.selected = []
+      lastProgressKey = ''
+      lastProgressAt = Date.now()
+    }
     previousId = session.id
     page.scanId = session.id
     page.scanStatus = session.status
@@ -93,12 +99,27 @@ function attachScanPage(page: ScanPage, kind: ScanKind): void {
       page.applyResult({})
       page.scanned = false
     }
-    const elapsed = Math.max(0, Math.round(((session.finishedAt ?? Date.now()) - (session.startedAt ?? Date.now())) / 1000))
+    const elapsedMs = Math.max(0, (session.finishedAt ?? Date.now()) - (session.startedAt ?? Date.now()))
+    const elapsed = Math.round(elapsedMs / 1000)
     const count = session.progress.scanned.toLocaleString()
     page.scanProgress = session.status === 'queued' ? 'Queued behind another scan'
       : `${page.cancelling ? 'Cancelling… · ' : ''}${count} items · ${elapsed}s`
     page.scanProgressPath = session.progress.path
-    page.scanStalled = false
+    if (page.scanning) {
+      const progressKey = `${session.progress.scanned}:${session.progress.measuredBytes}:${session.progress.path}`
+      const now = Date.now()
+      if (progressKey !== lastProgressKey) {
+        lastProgressKey = progressKey
+        lastProgressAt = now
+      }
+      page.scanStalled = (session.progress.scanned === 0 && elapsedMs >= 8000)
+        || (lastProgressAt > 0 && now - lastProgressAt >= 15000)
+    }
+    else {
+      lastProgressKey = ''
+      lastProgressAt = 0
+      page.scanStalled = false
+    }
     if (session.status === 'failed') page.toast(String(session.result?.error || 'Scan failed'), 'error')
   })
   // STX's navigate event follows the content swap and precedes the next
