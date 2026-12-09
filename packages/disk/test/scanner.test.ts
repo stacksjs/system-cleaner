@@ -160,4 +160,24 @@ describe('scanDirectory', () => {
     expect(r.tree.sizeBytes).toBe(0)
     expect(r.tree.unmeasured).toBe(true)
   })
+
+  it('batches many frontier directories accurately including empty and dash-prefixed names', async () => {
+    const dir = path.join(ROOT, 'batched')
+    fs.mkdirSync(dir, { recursive: true })
+    // Exceed DU_BATCH_SIZE (16) across multiple top-level folders to exercise
+    // round-robin interleaving, batched `du --`, and empty frontier handling.
+    for (let i = 0; i < 20; i++) {
+      const top = path.join(dir, i % 2 === 0 ? `alpha-${i}` : `-dash-${i}`)
+      const nested = path.join(top, 'leaf')
+      fs.mkdirSync(nested, { recursive: true })
+      if (i < 18)
+        fs.writeFileSync(path.join(nested, 'data.bin'), Buffer.alloc(64 * 1024))
+    }
+
+    const r = await scanDirectory(dir, { structureDepth: 1, maxDepth: 4 })
+    expect(r.aborted).toBe(false)
+    expect(r.unmeasuredFolders).toBe(0)
+    expect(r.tree.sizeBytes).toBeGreaterThanOrEqual(18 * 64 * 1024)
+    expect((r.tree.children ?? []).some(c => c.name === '-dash-1' && c.sizeBytes >= 64 * 1024)).toBe(true)
+  })
 })

@@ -59,6 +59,15 @@ const MAX_CHILDREN_PER_DIR = 5_000
 const MAX_NODES_PER_MEASURE = 20_000
 
 /**
+ * How many frontier directories sharing the same `reportDepth` are passed to a
+ * single `du` invocation. A home directory's depth-3 frontier routinely holds
+ * 3,000+ folders; batching cuts subprocess spawns by ~16x while keeping each
+ * `du` unit small enough that all 16 parallel workers stay saturated.
+ */
+const DU_BATCH_SIZE = 16
+const DU_BATCH_ARG_BYTES = 32_768
+
+/**
  * Directories reported whole and never descended into. Their size still
  * counts — `du` measures the whole subtree — but the tree does not carry a
  * node per package inside `node_modules`.
@@ -197,6 +206,8 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
       return bytes
     }
     knownSize(rootEntry)
+    const rootKnown = sizes.get(rootEntry) ?? 0
+    if (rootKnown > measuredBytes) measuredBytes = rootKnown
     function copy(entry: DiskEntry): DiskEntry {
       return { name: entry.name, path: entry.path, isDirectory: entry.isDirectory,
         sizeBytes: sizes.get(entry)!, aggregate: entry.aggregate, children: [] }
@@ -280,6 +291,31 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
       const fullPath = path.join(parent.path, entry.name)
 
       try {
+        // Fast path via Dirent: avoid an lstatSync syscall for symlinks and
+        // directories when the filesystem already reported d_type.
+        if (entry.isSymbolicLink())
+          continue
+
+        if (entry.isDirectory()) {
+          totalFolders++
+          const child: DiskEntry = {
+            name: entry.name,
+            path: fullPath,
+            sizeBytes: 0,
+            isDirectory: true,
+            children: [],
+          }
+          children.push(child)
+
+          // Folded directories, and everything past the walk's own depth, are
+          // handed whole to `du`. Nothing is descended into twice.
+          if (skipPatterns.has(entry.name) || depth + 1 >= structureDepth)
+            toMeasure.push({ entry: child, depth: depth + 1 })
+          else
+            queue.push({ entry: child, depth: depth + 1 })
+          continue
+        }
+
         const stats = fs.lstatSync(fullPath)
         if (stats.isSymbolicLink())
           continue
@@ -295,8 +331,6 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
           }
           children.push(child)
 
-          // Folded directories, and everything past the walk's own depth, are
-          // handed whole to `du`. Nothing is descended into twice.
           if (skipPatterns.has(entry.name) || depth + 1 >= structureDepth)
             toMeasure.push({ entry: child, depth: depth + 1 })
           else
@@ -348,9 +382,81 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
   }
 
   /**
-   * Size every frontier directory with `du`, `concurrency` at a time.
+   * Interleave frontier directories round-robin across top-level folders so
+   * parallel workers populate Library, Code, Downloads, etc. together instead
+   * of draining thousands of subdirectories under one folder first.
+   */
+  function interleaveByTopFolder(items: Pending[]): Pending[] {
+    if (items.length <= 2) return items
+    const rootPrefix = rootPath.endsWith(path.sep) ? rootPath : rootPath + path.sep
+    const buckets = new Map<string, Pending[]>()
+    for (const item of items) {
+      const rel = item.entry.path.startsWith(rootPrefix)
+        ? item.entry.path.slice(rootPrefix.length)
+        : item.entry.path
+      const sep = rel.indexOf(path.sep)
+      const key = sep >= 0 ? rel.slice(0, sep) : rel
+      let bucket = buckets.get(key)
+      if (!bucket) {
+        bucket = []
+        buckets.set(key, bucket)
+      }
+      bucket.push(item)
+    }
+    const lists = [...buckets.values()]
+    const interleaved: Pending[] = []
+    let round = 0
+    while (interleaved.length < items.length) {
+      let progressed = false
+      for (const list of lists) {
+        if (round < list.length) {
+          interleaved.push(list[round])
+          progressed = true
+        }
+      }
+      if (!progressed) break
+      round++
+    }
+    return interleaved
+  }
+
+  /** Group interleaved items by their `du -d` report depth into compact batches. */
+  function buildDuBatches(items: Pending[]): Array<{ reportDepth: number, items: Pending[] }> {
+    const byDepth = new Map<number, Pending[]>()
+    for (const item of items) {
+      const reportDepth = skipPatterns.has(item.entry.name) ? 0 : Math.max(0, maxDepth - item.depth)
+      let group = byDepth.get(reportDepth)
+      if (!group) {
+        group = []
+        byDepth.set(reportDepth, group)
+      }
+      group.push(item)
+    }
+
+    const batches: Array<{ reportDepth: number, items: Pending[] }> = []
+    for (const [reportDepth, group] of byDepth) {
+      let current: Pending[] = []
+      let argBytes = 0
+      for (const item of group) {
+        const len = Buffer.byteLength(item.entry.path) + 1
+        if (current.length >= DU_BATCH_SIZE || (current.length > 0 && argBytes + len > DU_BATCH_ARG_BYTES)) {
+          batches.push({ reportDepth, items: current })
+          current = []
+          argBytes = 0
+        }
+        current.push(item)
+        argBytes += len
+      }
+      if (current.length > 0)
+        batches.push({ reportDepth, items: current })
+    }
+    return batches
+  }
+
+  /**
+   * Size every frontier directory with `du`, `concurrency` batches at a time.
    *
-   * Results are attached as each process finishes, so a run that hits the
+   * Results are attached as each process streams back, so a run that hits the
    * deadline still carries everything measured up to that moment — and the
    * directories it never reached are marked, not silently zero.
    */
@@ -358,10 +464,11 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
     let folders = 0
     let unreadable = 0
     let ranOut = false
-    let next = 0
 
     if (items.length === 0)
       return { folders, unreadable, aborted: ranOut }
+
+    const ordered = interleaveByTopFolder(items)
 
     // A single `du` under a large directory can run for tens of seconds
     // without any of the counters below moving. The UI reads a count that has
@@ -370,99 +477,123 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
     publishSnapshot()
     const ticker = (onProgress || options.onSnapshot)
       ? setInterval(() => {
-          onProgress?.(totalFiles + totalFolders + folders, currentPath, measuredBytes)
           publishSnapshot()
+          onProgress?.(totalFiles + totalFolders + folders, currentPath, measuredBytes)
         }, PROGRESS_INTERVAL_MS)
       : undefined
 
-    async function worker(): Promise<void> {
+    if (NEEDS_PORTABLE_SIZER) {
+      let next = 0
+      async function portableWorker(): Promise<void> {
+        while (true) {
+          if (Date.now() >= deadline) {
+            if (next < ordered.length) ranOut = true
+            return
+          }
+          const index = next++
+          if (index >= ordered.length)
+            return
+
+          const item = ordered[index]
+          currentPath = item.entry.path
+          const outcome = await measureOnePortable(item.entry, item.depth)
+          folders += outcome.folders
+          unreadable += outcome.unreadable
+          if (outcome.timedOut) ranOut = true
+          measuredBytes += item.entry.sizeBytes
+        }
+      }
+
+      try {
+        await Promise.all(Array.from({ length: Math.min(concurrency, ordered.length) }, portableWorker))
+      }
+      finally {
+        if (ticker) clearInterval(ticker)
+      }
+
+      for (let i = Math.min(next, ordered.length); i < ordered.length; i++)
+        ordered[i].entry.unmeasured = true
+
+      return { folders, unreadable, aborted: ranOut }
+    }
+
+    const batches = buildDuBatches(ordered)
+    let nextBatch = 0
+
+    async function duWorker(): Promise<void> {
       while (true) {
         if (Date.now() >= deadline) {
-          // Out of time is only a truncated scan if something was still
-          // waiting to be measured. A run whose last directory landed on the
-          // final millisecond measured everything, and saying otherwise puts a
-          // warning on a complete answer.
-          if (next < items.length) ranOut = true
+          if (nextBatch < batches.length) ranOut = true
           return
         }
-        const index = next++
-        if (index >= items.length)
+        const index = nextBatch++
+        if (index >= batches.length)
           return
 
-        const item = items[index]
-        currentPath = item.entry.path
-        const outcome = await measureOne(item.entry, item.depth)
+        const batch = batches[index]
+        currentPath = batch.items[0].entry.path
+        const outcome = await measureDuBatch(batch.reportDepth, batch.items)
         folders += outcome.folders
         unreadable += outcome.unreadable
         if (outcome.timedOut) ranOut = true
-        measuredBytes += item.entry.sizeBytes
       }
     }
 
     try {
-      await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker))
+      await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, duWorker))
     }
     finally {
       if (ticker) clearInterval(ticker)
     }
 
-    // Whatever the workers never got to. Marking it here rather than in
-    // `measureOne` is the whole point: a directory nobody claimed leaves no
-    // trace of itself otherwise, and a folder reported at zero because the
-    // clock ran out is indistinguishable from one that is genuinely empty.
-    for (let i = Math.min(next, items.length); i < items.length; i++)
-      items[i].entry.unmeasured = true
+    for (let i = Math.min(nextBatch, batches.length); i < batches.length; i++) {
+      for (const item of batches[i].items)
+        item.entry.unmeasured = true
+    }
 
     return { folders, unreadable, aborted: ranOut }
   }
 
-  /**
-   * Measure one directory and graft what comes back onto `entry`.
-   *
-   * `du` where there is one: `-d` bounds the report to the depth the tree
-   * still has room for, `-x` keeps it on this filesystem, and `-k` makes every
-   * number a block count in KiB — allocated blocks rather than apparent size,
-   * which is the honest answer for a tool whose next screen offers to delete
-   * things.
-   *
-   * Windows has no `du`, so the walk in `@system-cleaner/core` does the same
-   * job in-process. It matches `du -x -k -d` in the four behaviours this
-   * scanner depends on: one filesystem, no symlink following, a hard link
-   * counted once, and a directory's number covering its whole subtree rather
-   * than only the part that was reported. Before it existed the spawn failed
-   * ENOENT and every folder came back `unmeasured` — honest, but an empty
-   * chart.
-   */
-  async function measureOne(entry: DiskEntry, depth: number): Promise<{ folders: number, unreadable: number, timedOut: boolean }> {
-    // A folded directory is measured, never described: asking for the depth
-    // below `node_modules` returns a node per package and answers a question
-    // nobody asked.
+  /** Portable in-process measure for Windows and sandboxed builds without `du`. */
+  async function measureOnePortable(entry: DiskEntry, depth: number): Promise<{ folders: number, unreadable: number, timedOut: boolean }> {
     const reportDepth = skipPatterns.has(entry.name) ? 0 : Math.max(0, maxDepth - depth)
-
-    if (NEEDS_PORTABLE_SIZER) {
-      if (deadline - Date.now() <= 0) {
-        entry.unmeasured = true
-        return { folders: 0, unreadable: 0, timedOut: true }
-      }
-
-      // The yielding form: this walk runs in-process, and the progress ticker
-      // and every other request share the loop with it.
-      const measured = await measureTreeAsync(entry.path, { maxDepth: reportDepth, deadline })
-      const folders = graft(entry, measured.records)
-      if (entry.sizeBytes === 0 && folders === 0)
-        entry.unmeasured = true
-      return { folders, unreadable: measured.unreadable, timedOut: measured.timedOut }
+    if (deadline - Date.now() <= 0) {
+      entry.unmeasured = true
+      return { folders: 0, unreadable: 0, timedOut: true }
     }
 
+    const measured = await measureTreeAsync(entry.path, { maxDepth: reportDepth, deadline })
+    const folders = graft(entry, measured.records)
+    if (entry.sizeBytes === 0 && folders === 0 && measured.records.length === 0)
+      entry.unmeasured = true
+    return { folders, unreadable: measured.unreadable, timedOut: measured.timedOut }
+  }
+
+  /**
+   * Measure a batch of directories sharing the same `reportDepth` in one `du`
+   * process and graft each streamed line onto its owning `DiskEntry`.
+   */
+  async function measureDuBatch(reportDepth: number, batch: Pending[]): Promise<{ folders: number, unreadable: number, timedOut: boolean }> {
     return new Promise((resolve) => {
       const remaining = deadline - Date.now()
       if (remaining <= 0) {
-        entry.unmeasured = true
+        for (const item of batch) item.entry.unmeasured = true
         resolve({ folders: 0, unreadable: 0, timedOut: true })
         return
       }
 
-      const child = spawn(DU_BIN, ['-x', '-k', '-d', String(reportDepth), entry.path], {
+      const exactMap = new Map<string, DiskEntry>()
+      const prefixes: Array<{ entry: DiskEntry, prefix: string }> = []
+      const paths: string[] = []
+      for (const item of batch) {
+        const p = item.entry.path
+        exactMap.set(p, item.entry)
+        prefixes.push({ entry: item.entry, prefix: p.endsWith(path.sep) ? p : p + path.sep })
+        paths.push(p)
+      }
+
+      const seenRoot = new Set<string>()
+      const child = spawn(DU_BIN, ['-x', '-k', '-d', String(reportDepth), '--', ...paths], {
         stdio: ['ignore', 'pipe', 'pipe'],
       })
 
@@ -471,18 +602,53 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
       let unreadable = 0
       let timedOut = false
 
+      function dispatchRecords(records: SizeRecord[]): void {
+        if (records.length === 0) return
+        if (batch.length === 1) {
+          const owner = batch[0].entry
+          for (const rec of records) {
+            if (rec.path === owner.path) seenRoot.add(owner.path)
+            currentPath = rec.path
+          }
+          folders += graft(owner, records)
+          return
+        }
+        const grouped = new Map<DiskEntry, SizeRecord[]>()
+        for (const rec of records) {
+          let owner = exactMap.get(rec.path)
+          if (owner) {
+            seenRoot.add(rec.path)
+          }
+          else {
+            for (const candidate of prefixes) {
+              if (rec.path.startsWith(candidate.prefix)) {
+                owner = candidate.entry
+                break
+              }
+            }
+          }
+          if (!owner) continue
+          currentPath = rec.path
+          let list = grouped.get(owner)
+          if (!list) {
+            list = []
+            grouped.set(owner, list)
+          }
+          list.push(rec)
+        }
+        for (const [owner, ownerRecords] of grouped)
+          folders += graft(owner, ownerRecords)
+      }
+
       child.stdout.setEncoding?.('utf8')
       child.stdout.on('data', (chunk: string | Uint8Array) => {
         pending += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8')
         const end = pending.lastIndexOf('\n')
         if (end < 0) return
-        folders += graft(entry, parseDuRecords(pending.slice(0, end)))
+        dispatchRecords(parseDuRecords(pending.slice(0, end)))
         pending = pending.slice(end + 1)
       })
       child.stderr.setEncoding?.('utf8')
-      // Every line here is a directory macOS would not let us read. In bulk it
-      // means one thing — Full Disk Access has not been granted — and the UI
-      // says so rather than quietly reporting a smaller disk.
       child.stderr.on('data', (chunk: string | Uint8Array) => {
         unreadable += countLines(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'))
       })
@@ -495,18 +661,19 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
 
       const finish = (): void => {
         clearTimeout(timer)
-        // Killed mid-run still leaves usable output: `du` reports a directory
-        // only once everything under it is counted, so every line that did
-        // arrive is a complete subtree.
-        rollUp(entry)
-        if (entry.sizeBytes === 0 && folders === 0)
-          entry.unmeasured = true
+        if (pending.length > 0 && !timedOut)
+          dispatchRecords(parseDuRecords(pending))
+        for (const item of batch) {
+          rollUp(item.entry)
+          if (!seenRoot.has(item.entry.path) && item.entry.sizeBytes === 0 && (item.entry.children?.length ?? 0) === 0)
+            item.entry.unmeasured = true
+        }
         resolve({ folders, unreadable, timedOut })
       }
 
       child.on('error', () => {
         clearTimeout(timer)
-        entry.unmeasured = true
+        for (const item of batch) item.entry.unmeasured = true
         resolve({ folders: 0, unreadable: 0, timedOut: false })
       })
       child.on('close', finish)
