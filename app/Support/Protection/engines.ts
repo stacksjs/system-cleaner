@@ -415,7 +415,7 @@ export function parseHostAuditJson(stdout: string, version: string | null, durat
 export async function runHostSecurityAudit(): Promise<{ ok: true, report: HostAuditReport } | { ok: false, error: string }> {
   const cliPath = findEngineBinary('zav')
   if (!cliPath)
-    return { ok: false, error: 'zig-anti-virus (zav) was not found on this Mac.' }
+    return { ok: false, error: 'Anti-Virus engine is not installed on this Mac.' }
 
   const t0 = Date.now()
   const [version, res] = await Promise.all([
@@ -426,15 +426,21 @@ export async function runHostSecurityAudit(): Promise<{ ok: true, report: HostAu
   // `zav host` exits non-zero (e.g. 12) when findings are present, so inspect stdout regardless of exit code.
   const report = parseHostAuditJson(res.stdout, version, durationMs)
   if (!report)
-    return { ok: false, error: res.stderr.trim() || 'Could not read host security audit output from zav.' }
+    return { ok: false, error: res.stderr.trim() || 'Could not read Mac security audit results.' }
 
   lastHostAudit = report
   return { ok: true, report }
 }
 
+function expandHome(candidate: string): string {
+  if (candidate === '~') return HOME
+  if (candidate.startsWith('~/')) return path.join(HOME, candidate.slice(2))
+  return candidate
+}
+
 function isAllowedScanPath(candidate: string): string | null {
   if (!candidate || candidate.includes('\0')) return null
-  const resolved = path.resolve(candidate)
+  const resolved = path.resolve(expandHome(candidate))
   const homePrefix = HOME.endsWith(path.sep) ? HOME : HOME + path.sep
   const appsPrefix = '/Applications/'
   if (resolved !== HOME && !resolved.startsWith(homePrefix) && resolved !== '/Applications' && !resolved.startsWith(appsPrefix))
@@ -504,7 +510,7 @@ export async function runMalwareScan(
 ): Promise<{ ok: true, report: MalwareScanReport } | { ok: false, error: string }> {
   const cliPath = findEngineBinary('zav')
   if (!cliPath)
-    return { ok: false, error: 'zig-anti-virus (zav) was not found on this Mac.' }
+    return { ok: false, error: 'Anti-Virus engine is not installed on this Mac.' }
 
   const rawTarget = (requestedPath || path.join(HOME, 'Downloads')).trim()
   const targetPath = isAllowedScanPath(rawTarget)
@@ -516,7 +522,7 @@ export async function runMalwareScan(
     ? path.resolve(options.dbPath)
     : dbs[0]
   if (!dbPath)
-    return { ok: false, error: 'No compiled .zavdb signature database was found. Run `zav update` or install Guardian to sync signature feeds.' }
+    return { ok: false, error: 'No signature database was found. Install Guardian or sync definitions to enable malware scans.' }
 
   const timeoutMs = Math.min(60_000, Math.max(3_000, options.timeoutMs ?? 25_000))
   const t0 = Date.now()
@@ -565,7 +571,7 @@ export async function runWafCheck(options: {
 } = {}): Promise<{ ok: true, report: WafCheckReport } | { ok: false, error: string }> {
   const cliPath = findEngineBinary('zig-waf')
   if (!cliPath)
-    return { ok: false, error: 'zig-waf was not found on this Mac.' }
+    return { ok: false, error: 'Firewall engine is not installed on this Mac.' }
 
   const method = (options.method || 'GET').trim().toUpperCase()
   if (!ALLOWED_HTTP_METHODS.has(method))
@@ -603,7 +609,7 @@ export async function runWafCheck(options: {
     }
 
     if (!confPath)
-      return { ok: false, error: 'No zig-waf .conf rule file found. Paste SecLang rules to validate and test inline.' }
+      return { ok: false, error: 'No firewall .conf rule file found. Switch to Inline Rules to validate and test custom rules.' }
 
     const t0 = Date.now()
     const valRes = await execFile([cliPath, 'validate', confPath], { timeout: 8_000 })

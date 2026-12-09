@@ -85,30 +85,34 @@
   heroTitle() {
     if (this.loading) return 'Checking protection';
     if (this.scanning) return 'Scanning for threats';
-    if (this.auditing) return 'Auditing Mac hardening';
+    if (this.auditing) return 'Auditing Mac security';
     if (this.wafTesting) return 'Testing firewall rules';
     if (this.scanReport && this.scanReport.infected > 0) return this.scanReport.infected + ' threat(s) found';
     if (this.auditReport) return 'Security score ' + this.auditReport.score;
     var av = this.status && this.status.antivirus && this.status.antivirus.available;
     var waf = this.status && this.status.waf && this.status.waf.available;
-    if (av && waf) return 'Protection engines ready';
+    if (av && waf) return 'Anti-Virus & Firewall ready';
     if (av || waf) return 'Partially configured';
     return 'System protection active';
   },
 
   heroSummary() {
-    if (this.loading) return 'Checking zig-anti-virus, zig-waf, and macOS security controls.';
+    if (this.loading) return 'Checking Anti-Virus, Firewall, and macOS security controls.';
     var parts = [];
     if (this.status && this.status.antivirus && this.status.antivirus.available) {
-      parts.push('zig-anti-virus ' + (this.status.antivirus.version || 'ready'));
+      parts.push('Anti-Virus ' + (this.status.antivirus.version || 'ready'));
     }
     if (this.status && this.status.waf && this.status.waf.available) {
-      parts.push(this.status.waf.version || 'zig-waf ready');
+      parts.push('Firewall ready');
     }
     if (this.status && this.status.macFirewall && this.status.macFirewall.summary) {
       parts.push(this.status.macFirewall.summary);
     }
-    return parts.length ? parts.join(' · ') : 'Scan downloads, check Mac hardening, and test SecLang firewall rules.';
+    return parts.length ? parts.join(' · ') : 'Scan downloads, check Mac security, and test firewall rules.';
+  },
+
+  pickScanPreset(p) {
+    this.scanPath = p;
   },
 
   runScan() {
@@ -188,8 +192,8 @@
 }">
   <header class='flex gap-4 items-end justify-between main-header vpn-page-header'>
     <div>
-      <h1 class='main-title'>Malware &amp; Firewall</h1>
-      <p class='main-subtitle'>On-demand anti-malware scanning with zig-anti-virus and SecLang rule verification with zig-waf.</p>
+      <h1 class='main-title'>Anti-Virus &amp; Firewall</h1>
+      <p class='main-subtitle'>Scan folders for malware, audit Mac security hardening, and validate firewall rules.</p>
     </div>
     <button type='button' class='vpn-button vpn-button--quiet' data-rescan @click='refresh(true)' :disabled='refreshing'>
       <span class='i-f7-arrow-clockwise' aria-hidden='true'></span>
@@ -206,7 +210,7 @@
           </div>
         </div>
         <div class='vpn-hero-text'>
-          <div class='flex gap-2 items-center vpn-provider'><span class='vpn-status-dot' aria-hidden='true'></span> Protection Engines</div>
+          <div class='flex gap-2 items-center vpn-provider'><span class='vpn-status-dot' aria-hidden='true'></span> Protection</div>
           <h2 aria-live='polite' x-text='heroTitle()'>Checking protection</h2>
           <p x-text='heroSummary()'></p>
         </div>
@@ -219,14 +223,14 @@
 
       <div class='card-row' style='margin-top: 16px;' x-show='status' x-cloak>
         <div class='card'>
-          <div class='card-label'>Antivirus (zig-anti-virus)</div>
-          <div class='card-value' x-text="status?.antivirus?.available ? (status.antivirus.version || 'Ready') : 'Not found'">-</div>
-          <div class='card-detail' x-text="status?.antivirus?.dbName ? ('DB: ' + status.antivirus.dbName) : (status?.antivirus?.available ? 'No .zavdb signature database yet' : 'Install zav or Guardian to enable scans')"></div>
+          <div class='card-label'>Anti-Virus</div>
+          <div class='card-value' x-text="status?.antivirus?.available ? 'Ready' : 'Unavailable'">-</div>
+          <div class='card-detail' x-text="status?.antivirus?.dbName ? ('Definitions: ' + status.antivirus.dbName) : (status?.antivirus?.available ? 'Sync definitions to scan files' : 'Install Guardian to enable Anti-Virus')"></div>
         </div>
         <div class='card'>
-          <div class='card-label'>Web Firewall (zig-waf)</div>
-          <div class='card-value' x-text="status?.waf?.available ? (status.waf.version || 'Ready') : 'Not found'">-</div>
-          <div class='card-detail' x-text="status?.waf?.configPaths?.length ? (status.waf.configPaths.length + ' local config(s) detected') : 'Validate & test SecLang rules inline'"></div>
+          <div class='card-label'>Firewall</div>
+          <div class='card-value' x-text="status?.waf?.available ? 'Ready' : 'Unavailable'">-</div>
+          <div class='card-detail' x-text="status?.waf?.configPaths?.length ? (status.waf.configPaths.length + ' local rule config(s) detected') : 'Validate & test firewall rules inline'"></div>
         </div>
         <div class='card'>
           <div class='card-label'>macOS Firewall</div>
@@ -234,26 +238,40 @@
           <div class='card-detail' x-text="status?.macFirewall?.summary || 'Checking macOS security state'"></div>
         </div>
         <div class='card'>
-          <div class='card-label'>Host Hardening</div>
+          <div class='card-label'>Mac Security</div>
           <div class='card-value' x-text="auditReport ? (auditReport.score + '/100') : 'Ready'">Ready</div>
-          <div class='card-detail' x-text="auditReport ? (auditReport.findings.length + ' finding(s) · ' + auditReport.label) : 'Run a fast macOS audit with zav host'"></div>
+          <div class='card-detail' x-text="auditReport ? (auditReport.findings.length + ' finding(s) · ' + auditReport.label) : 'Run a fast Mac security audit'"></div>
         </div>
       </div>
 
       <div class='grid gap-4 security-grid' x-show='status' x-cloak>
-        <section class='vpn-surface' aria-label='Antivirus and host audit'>
+        <section class='vpn-surface' aria-label='Anti-Virus and security audit'>
           <div class='flex gap-3 items-start vpn-section-heading'>
             <span class='i-f7-shield-lefthalf-fill vpn-section-icon' aria-hidden='true'></span>
             <div>
-              <h2>Antivirus &amp; Host Audit</h2>
-              <p>Powered by <strong>zig-anti-virus</strong> (<code>zav</code>) for low-memory signature scans and macOS persistence checks.</p>
+              <h2>Anti-Virus &amp; Security Audit</h2>
+              <p>Fast on-demand malware scanning and macOS persistence, privilege, and hardening checks.</p>
             </div>
           </div>
 
-          <div class='grid gap-3'>
+          <div class='vpn-setup' x-show='!status?.antivirus?.available' x-cloak>
+            <h3>Anti-Virus engine not installed</h3>
+            <p>Install <strong>Guardian</strong> (or place the Anti-Virus CLI in <code>~/.local/bin</code>) to run on-demand malware scans and Mac security audits here, then click Refresh status.</p>
+            <button type='button' class='vpn-button vpn-button--quiet' @click='openGuardian()'>
+              <span class='i-f7-globe' aria-hidden='true'></span>
+              <span x-text="status?.companionApps?.guardian?.installed ? 'Open Guardian' : 'Get Guardian'">Get Guardian</span>
+            </button>
+          </div>
+
+          <div class='grid gap-3' x-show='status?.antivirus?.available'>
             <div class='vpn-field'>
               <label for='sec-scan-path'>Folder or file to scan <span>· defaults to ~/Downloads</span></label>
-              <input id='sec-scan-path' type='text' x-model='scanPath' placeholder='~/Downloads (leave blank for default)' autocomplete='off' spellcheck='false' :disabled='scanning || !status?.antivirus?.available'>
+              <input id='sec-scan-path' type='text' x-model='scanPath' placeholder='~/Downloads' autocomplete='off' spellcheck='false' :disabled='scanning || !status?.antivirus?.available'>
+              <div class='flex flex-wrap gap-1' style='margin-top: 6px;'>
+                <button type='button' class='btn btn-sm' @click="pickScanPreset('~/Downloads')" :disabled='scanning'>Downloads</button>
+                <button type='button' class='btn btn-sm' @click="pickScanPreset('~/Desktop')" :disabled='scanning'>Desktop</button>
+                <button type='button' class='btn btn-sm' @click="pickScanPreset('/Applications')" :disabled='scanning'>Applications</button>
+              </div>
             </div>
             <div class='flex flex-wrap gap-2 items-center'>
               <button type='button' class='vpn-button vpn-button--primary' @click='runScan()' :disabled='scanning || !status?.antivirus?.available || !status?.antivirus?.dbPath'>
@@ -262,7 +280,7 @@
               </button>
               <button type='button' class='vpn-button vpn-button--quiet' @click='runAudit()' :disabled='auditing || !status?.antivirus?.available'>
                 <span class='i-f7-checkmark-shield' aria-hidden='true'></span>
-                <span x-text="auditing ? 'Auditing…' : 'Run Mac Hardening Audit'">Run Mac Hardening Audit</span>
+                <span x-text="auditing ? 'Auditing…' : 'Run Mac Security Audit'">Run Mac Security Audit</span>
               </button>
             </div>
           </div>
@@ -316,16 +334,25 @@
           </div>
         </section>
 
-        <section class='vpn-surface' aria-label='Web Application Firewall'>
+        <section class='vpn-surface' aria-label='Firewall'>
           <div class='flex gap-3 items-start vpn-section-heading'>
             <span class='i-f7-flame-fill vpn-section-icon' aria-hidden='true'></span>
             <div>
-              <h2>Web Application Firewall</h2>
-              <p>Powered by <strong>zig-waf</strong> for ModSecurity/Coraza-compatible SecLang rule validation and request inspection.</p>
+              <h2>Firewall</h2>
+              <p>Validate ModSecurity-compatible firewall rules and test live HTTP requests before deploying.</p>
             </div>
           </div>
 
-          <div class='grid gap-3'>
+          <div class='vpn-setup' x-show='!status?.waf?.available' x-cloak>
+            <h3>Firewall engine not installed</h3>
+            <p>Install <strong>Guardian</strong> (or place the Firewall CLI in <code>~/.local/bin</code>) to validate rule configs and test HTTP requests right here, then click Refresh status.</p>
+            <button type='button' class='vpn-button vpn-button--quiet' @click='openGuardian()'>
+              <span class='i-f7-globe' aria-hidden='true'></span>
+              <span x-text="status?.companionApps?.guardian?.installed ? 'Open Guardian' : 'Get Guardian'">Get Guardian</span>
+            </button>
+          </div>
+
+          <div class='grid gap-3' x-show='status?.waf?.available'>
             <div class='tabs' style='margin-bottom: 0;'>
               <button type='button' class='tab' :class="wafMode === 'file' ? 'active' : ''" @click="wafMode = 'file'" :disabled='!status?.waf?.configPaths?.length'>Local Config</button>
               <button type='button' class='tab' :class="wafMode === 'inline' ? 'active' : ''" @click="wafMode = 'inline'">Inline Rules</button>
@@ -390,7 +417,7 @@
         </div>
         <div class='companion-callout-body'>
           <strong>Want always-on protection? Meet Guardian.</strong>
-          <p>Our standalone macOS app built on <code>zig-anti-virus</code> and <code>zig-waf</code> — adding real-time Endpoint Security file watching, signed signature feeds, host hardening baselines, and web firewall fleet management.</p>
+          <p>Our standalone macOS security app adds real-time Anti-Virus file watching, automatic signature updates, security baselines, and full Firewall fleet management.</p>
         </div>
         <button type='button' class='vpn-button vpn-button--quiet' @click='openGuardian()'>
           <span :class="status?.companionApps?.guardian?.installed ? 'i-f7-arrow-up-right-square' : 'i-f7-globe'" aria-hidden='true'></span>

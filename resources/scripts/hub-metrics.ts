@@ -240,9 +240,9 @@ const SOURCES: Source[] = [
       const waf = Boolean(d.waf?.available)
       if (d.hostAudit && typeof d.hostAudit.score === 'number')
         return { security: `Score ${d.hostAudit.score}` }
-      if (av && waf) return { security: 'zav · zig-waf' }
-      if (av) return { security: 'zav ready' }
-      if (waf) return { security: 'zig-waf ready' }
+      if (av && waf) return { security: 'Protected' }
+      if (av) return { security: 'Anti-Virus ready' }
+      if (waf) return { security: 'Firewall ready' }
       return d.macFirewall?.firewallEnabled === true ? { security: 'Firewall on' } : { security: 'Review' }
     },
   },
@@ -633,10 +633,10 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
       const wafReady = Boolean(engines.waf?.available)
       body.push(row({
         icon: 'i-f7-shield-lefthalf-fill',
-        title: 'zig-anti-virus & zig-waf',
+        title: 'Anti-Virus & Firewall',
         sub: avReady || wafReady
-          ? `${avReady ? `zav ${engines.antivirus.version || ''}`.trim() : 'zav not found'} · ${wafReady ? (engines.waf.version || 'zig-waf') : 'zig-waf not found'}`
-          : (engines.macFirewall?.summary || 'On-demand malware & SecLang checks'),
+          ? `${avReady ? 'Anti-Virus ready' : 'Anti-Virus unavailable'} · ${wafReady ? 'Firewall ready' : 'Firewall unavailable'}`
+          : (engines.macFirewall?.summary || 'On-demand malware & firewall checks'),
         value: avReady && wafReady ? 'Ready' : (avReady || wafReady ? 'Partial' : 'Check'),
         href: '/app/security',
       }))

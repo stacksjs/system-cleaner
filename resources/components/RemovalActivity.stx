@@ -13,16 +13,22 @@
         <span :class="entry.state === 'running' ? 'i-f7-arrow-2-circlepath removal-spin' : entry.state === 'complete' ? 'i-f7-checkmark-alt' : entry.state === 'partial' ? 'i-f7-checkmark-alt' : 'i-f7-exclamationmark-triangle'"></span>
       </div>
       <div class='flex-1 min-w-0 removal-body'>
-        <h2 class='removal-heading'>
-          <span class='removal-pulse' x-show="entry.state === 'running'" aria-hidden='true'></span>
-          <span x-text='headline(entry)'></span>
-        </h2>
+        <div class='removal-head-row'>
+          <h2 class='removal-heading'>
+            <span class='removal-pulse' x-show="entry.state === 'running'" aria-hidden='true'></span>
+            <span x-text='headline(entry)'></span>
+          </h2>
+          <button class='shrink-0 removal-dismiss toolbar-button' x-show="entry.state !== 'running'"
+                  type='button' @click='dismiss(entry.id)' aria-label='Dismiss removal result' title='Dismiss'>
+            <span class='i-f7-xmark' aria-hidden='true'></span>
+          </button>
+        </div>
         <p class='removal-description' x-show='description(entry)' x-text='description(entry)'></p>
 
         <div class='removal-progress' x-show="entry.state === 'running'">
           <progress :aria-label='entry.title' x-show='entry.total' :max='entry.total || 1' :value='entry.done'></progress>
           <progress :aria-label='entry.title' x-show='!entry.total'></progress>
-          <span x-text='progressText(entry)'></span>
+          <span class='removal-progress-meta' x-text='progressText(entry)'></span>
         </div>
 
         <ul class='removal-stats' x-show="entry.state !== 'running' && visibleStats(entry).length" aria-label='Result'>
@@ -77,10 +83,6 @@
           </p>
         </div>
       </div>
-      <button class='shrink-0 removal-dismiss toolbar-button' x-show="entry.state !== 'running'"
-              type='button' @click='dismiss(entry.id)' aria-label='Dismiss removal result' title='Dismiss'>
-        <span class='i-f7-xmark' aria-hidden='true'></span>
-      </button>
     </article>
   </template>
 </section>

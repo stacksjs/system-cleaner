@@ -279,7 +279,7 @@ export const SECTIONS: Section[] = [
     icon: 'i-f7-checkmark-shield-fill',
     headline: 'Decide what can see you',
     headlineMetric: { metric: 'privacy', template: '{value} of browsing traces' },
-    lede: 'Clear browsing traces, review app permissions, scan with zig-anti-virus and zig-waf, and connect over VPN.',
+    lede: 'Clear browsing traces, review app permissions, run Anti-Virus & Firewall checks, and connect over VPN.',
     primary: { label: 'Clean Privacy Traces', short: 'Clean', href: '/app/privacy' },
     panels: [
       { id: 'traces', title: 'Largest browsing traces' },
@@ -306,10 +306,10 @@ export const SECTIONS: Section[] = [
       },
       {
         id: 'security',
-        label: 'Malware & Firewall',
+        label: 'Anti-Virus & Firewall',
         href: '/app/security',
         icon: 'i-f7-shield-lefthalf-fill',
-        description: 'Anti-malware scans with zig-anti-virus and SecLang checks with zig-waf.',
+        description: 'Scan for malware, audit Mac security, and test firewall rules.',
         metric: 'security',
       },
       {

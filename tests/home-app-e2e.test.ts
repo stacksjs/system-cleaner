@@ -571,6 +571,20 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
     expect(engines.json.companionApps?.guardian?.name).toBe('Guardian')
     expect(engines.json.companionApps?.vpn?.name).toBe('VPN')
 
+    if (engines.json.antivirus?.available) {
+      const audit = await api('protection-host-audit')
+      expect(audit.json.success).toBe(true)
+      expect(typeof audit.json.report?.score).toBe('number')
+
+      if (engines.json.antivirus?.dbPath) {
+        const relFixture = `~/${path.basename(homeFixtureDir)}`
+        const scan = await api('protection-malware-scan', { path: relFixture })
+        expect(scan.json.success).toBe(true)
+        expect(scan.json.report?.scanned).toBeGreaterThanOrEqual(1)
+        expect(scan.json.report?.infected).toBe(0)
+      }
+    }
+
     if (engines.json.waf?.available) {
       const wafCheck = await api('protection-waf-check', {
         inlineRules: 'SecRuleEngine On\nSecRule ARGS "@rx (?i)or\\s+1=1" "id:1001,phase:2,deny,status:403"',
@@ -651,8 +665,13 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
         expect(ovf.sw, `no horizontal overflow on ${route}`).toBeLessThanOrEqual(ovf.vw + 1)
         if (route === '/app/vpn')
           expect(ovf.text).not.toContain('Localtunnels')
-        if (route === '/app/security')
+        if (route === '/app/security') {
+          expect(ovf.text).toContain('Anti-Virus')
+          expect(ovf.text).toContain('Firewall')
           expect(ovf.text).toContain('Guardian')
+          expect(ovf.text).not.toContain('zig-anti-virus')
+          expect(ovf.text).not.toContain('zig-waf')
+        }
       }
 
       expect(pageErrors).toEqual([])
