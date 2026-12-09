@@ -38,7 +38,7 @@
 <div class='dp-controls'>
   <label class='dp-field'>
     <span class='dp-field-label'>Search in</span>
-    <select class='dp-input' :disabled='scanning' x-model='scanRoot'>
+    <select class='dp-input' :disabled='scanning' x-model='scanRoot' @change='rescanIfScanned()'>
       <option value=''>Home folder</option>
       <option value='Downloads'>Downloads</option>
       <option value='Desktop'>Desktop</option>
@@ -60,7 +60,7 @@
 
   <label class='dp-field'>
     <span class='dp-field-label'>Minimum size</span>
-    <select class='dp-input' :disabled='scanning' x-model.number='minSizeMB'>
+    <select class='dp-input' :disabled='scanning' x-model.number='minSizeMB' @change='rescanIfScanned()'>
       <option value='1'>1 MB</option>
       <option value='10'>10 MB</option>
       <option value='50'>50 MB</option>
@@ -110,7 +110,10 @@
     <div style='margin-top: var(--space-2); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink);'
          x-show='scanProgress' x-text='scanProgress'></div>
     <div class='dp-scan-path' x-show='scanProgressPath' x-text='scanProgressPath'></div>
-    <div class='dp-hint'>
+    <div class='dp-blocked' x-show='scanStalled' x-cloak>
+      <strong>Still measuring this folder.</strong> Large folders can take longer. If macOS shows a permission prompt, answer it to continue.
+    </div>
+    <div class='dp-hint' x-show='!scanStalled'>
       Same size, then same head and tail, then a full hash of whatever survives
       both. Only the last pass decides, so nothing is called a duplicate on a
       guess.
@@ -213,6 +216,8 @@
 .dp-row-on { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .dp-partial { margin-bottom: var(--space-3); padding: var(--space-3) var(--space-4); border: .5px solid color-mix(in srgb, var(--orange) 32%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--orange) 10%, var(--surface)); color: var(--secondary); font-size: 11px; line-height: 1.5; }
 .dp-scan-path { margin: var(--space-1) auto 0; max-width: 52ch; overflow: hidden; color: var(--tertiary); font: 10px/1.5 'SF Mono', Menlo, monospace; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.dp-blocked { margin: var(--space-3) auto 0; max-width: 46ch; padding: var(--space-2) var(--space-3); border: .5px solid color-mix(in srgb, var(--orange) 32%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--orange) 10%, var(--surface)); color: var(--secondary); font-size: 11px; line-height: 1.5; text-align: left; }
+.dp-blocked strong { display: block; margin-bottom: var(--space-half); color: var(--ink); }
 .dp-hint { margin: var(--space-3) auto 0; max-width: 48ch; color: var(--tertiary); font-size: 11px; line-height: 1.6; }
 .dp-intro { display: flex; flex-direction: column; align-items: center; gap: var(--space-4); padding: var(--space-10) var(--space-6); text-align: center; }
 .dp-intro-glyph { width: 26px; height: 26px; color: var(--tertiary); }

@@ -70,7 +70,7 @@
     <table>
       <thead>
         <tr>
-          <th style='width: 28px;'><input type='checkbox' class='check' @click='toggleAllSafe()' /></th>
+          <th style='width: 28px;'><input type='checkbox' class='check' :checked='allSafeSelected()' @click='toggleAllSafe()' aria-label='Select all safe categories' /></th>
           <th>Category</th>
           <th>Size</th>
           <th>Path</th>

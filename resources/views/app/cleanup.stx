@@ -436,8 +436,10 @@ function applyCleanupFilter(cat) {
 function applySizes(sizes, pending) {
   _cleanupSizes = sizes;
   var rows = document.querySelectorAll('[data-clean-path]');
+  var measuredCount = 0;
   rows.forEach(function(row) {
     var measured = Object.prototype.hasOwnProperty.call(sizes, row.getAttribute('data-clean-path'));
+    if (measured) measuredCount++;
     if (pending && !measured) return;
     var bytes = sizes[row.getAttribute('data-clean-path')] || 0;
     var cell = row.querySelector('.clean-size');
@@ -447,7 +449,7 @@ function applySizes(sizes, pending) {
     }
   });
   var labelEl = document.getElementById('cleanup-sort-label');
-  if (labelEl) labelEl.textContent = 'sorted by size';
+  if (labelEl) labelEl.textContent = pending ? ('measuring ' + measuredCount + ' of ' + rows.length + '…') : 'sorted by size';
   // Sort rows by size (largest first)
   var tbody = document.getElementById('cleanup-tbody');
   if (tbody) {

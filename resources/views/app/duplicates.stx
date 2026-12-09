@@ -43,6 +43,7 @@
   deleting: false,
   scanProgress: '',
   scanProgressPath: '',
+  scanStalled: false,
 
   init() { attachScanPage(this, 'duplicates'); },
 
@@ -80,7 +81,10 @@
     if (!picked) return;
     this.customRoot = picked;
     this.scanRoot = picked;
+    this.rescanIfScanned();
   },
+
+  rescanIfScanned() { if (this.scanned && !this.scanning) this.scan(); },
 
   customRootLabel() {
     if (!this.customRoot) return '';
