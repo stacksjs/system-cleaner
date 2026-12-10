@@ -277,9 +277,9 @@ jobs:
           mkdir -p "$runtime_dir"
           curl --fail --location --proto '=https' \
             --output "$runtime_dir/home-app-windows-x64.exe" \
-            "https://github.com/home-lang/home/releases/download/home-app-v0.2.0/home-app-windows-x64.exe"
+            "https://github.com/home-lang/home/releases/download/home-app-v0.3.6/home-app-windows-x64.exe"
           printf '%s  %s\n' \
-            "89e4afdece132bb58084ad53083b8936e72a5696683c0e6b87658bae0ed8ea89" \
+            "75542ca2a4fe606d292fff115df10a5fb57ec71015350e37d7b70a5de8d236fc" \
             "$runtime_dir/home-app-windows-x64.exe" | sha256sum --check
           win_runtime="$(cygpath -w "$runtime_dir/home-app-windows-x64.exe")"
           echo "HOME_APP_RUNTIME=$win_runtime" >> "$GITHUB_ENV"

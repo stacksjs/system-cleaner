@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.3.0
+
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.13...v1.3.0)
+
+- Upgrade the pinned Home runtime to v0.3.6 on macOS, Linux, and Windows. This restores filesystem rename operations, live disk watching, and installation timestamps required by the current app.
+- Avoid a multi-second disk-counter parsing stall that made concurrent process monitoring time out under the shipped runtime.
+- Gate macOS release artifacts on the runtime compatibility suite and real packaged-app tests, including scans, file deletion, history, and SQLite persistence.
+- Include the redesigned menu-bar popover and Anti-Virus & Firewall screens, improved scan progress, and faster directory scanning and cleanup from main since v1.2.13.
+- Preserve protected memory folders through symlinked paths and improve Quick Clean error handling and responsiveness.
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.12...v1.2.13)
 
 ## 🚀 Enhancements

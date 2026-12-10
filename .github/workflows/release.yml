@@ -49,7 +49,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Slim Linux x64 desktop bundle + Linux x64 CLI (Home home-app v0.2.0 over zig-js).
+  # Slim Linux x64 desktop bundle + Linux x64 CLI (Home home-app v0.3.6 over zig-js).
   desktop-linux:
     name: Linux desktop & CLI
     needs: views
@@ -80,9 +80,9 @@ jobs:
           mkdir -p "$runtime_dir"
           curl --fail --location --proto '=https' \
             --output "$runtime_dir/home-app-linux-x64" \
-            "https://github.com/home-lang/home/releases/download/home-app-v0.2.0/home-app-linux-x64"
+            "https://github.com/home-lang/home/releases/download/home-app-v0.3.6/home-app-linux-x64"
           printf '%s  %s\n' \
-            "49b0c889a2d68f49507bea7deae80c34fc748c0014dfa56ffea04ad64f2cfda7" \
+            "b77a6358b9ec5e3d67f06d222f94c52e2efa38d26f63bd8bc670bb60f0c7e379" \
             "$runtime_dir/home-app-linux-x64" | sha256sum --check
           chmod +x "$runtime_dir/home-app-linux-x64"
           echo "HOME_APP_RUNTIME=$runtime_dir/home-app-linux-x64" >> "$GITHUB_ENV"
@@ -124,7 +124,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Slim Windows x64 desktop bundle + Windows x64 CLI (Home home-app v0.2.0 over zig-js).
+  # Slim Windows x64 desktop bundle + Windows x64 CLI (Home home-app v0.3.6 over zig-js).
   desktop-windows:
     name: Windows desktop & CLI
     needs: views
@@ -154,9 +154,9 @@ jobs:
           mkdir -p "$runtime_dir"
           curl --fail --location --proto '=https' \
             --output "$runtime_dir/home-app-windows-x64.exe" \
-            "https://github.com/home-lang/home/releases/download/home-app-v0.2.0/home-app-windows-x64.exe"
+            "https://github.com/home-lang/home/releases/download/home-app-v0.3.6/home-app-windows-x64.exe"
           printf '%s  %s\n' \
-            "89e4afdece132bb58084ad53083b8936e72a5696683c0e6b87658bae0ed8ea89" \
+            "75542ca2a4fe606d292fff115df10a5fb57ec71015350e37d7b70a5de8d236fc" \
             "$runtime_dir/home-app-windows-x64.exe" | sha256sum --check
           win_runtime="$(cygpath -w "$runtime_dir/home-app-windows-x64.exe")"
           echo "HOME_APP_RUNTIME=$win_runtime" >> "$GITHUB_ENV"
