@@ -33,6 +33,11 @@ const HOME_APP_CANDIDATES = [
   path.join(os.homedir(), 'Code/Home/lang/zig-out/bin/home-app'),
 ].filter((p): p is string => Boolean(p))
 const HOME_APP_BIN = HOME_APP_CANDIDATES.find(p => fs.existsSync(p)) ?? null
+const CHROME_BIN = [
+  process.env.BROWSE_BROWSER,
+  '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+].find((p): p is string => Boolean(p && fs.existsSync(p)))
 
 const HAS_PACKAGED_BIN = process.platform === 'darwin'
   && fs.existsSync(PACKAGED_BIN)
@@ -174,11 +179,12 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
   let tempStateDir = ''
   let homeFixtureDir = ''
 
-  async function api(endpoint: string, body: Record<string, unknown> = {}): Promise<{ status: number, json: Record<string, any> }> {
+  async function api(endpoint: string, body: Record<string, unknown> = {}, timeoutMs = 20_000): Promise<{ status: number, json: Record<string, any> }> {
     const res = await fetch(`${baseUrl}/api/${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
     })
     const json = await res.json() as Record<string, any>
     return { status: res.status, json }
@@ -439,7 +445,7 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
     expect((await api('unkeep-cookie', { domain: 'example.test' })).json.success).toBe(true)
   })
 
-  it('returns valid live data across system monitor, cleanup, apps, privacy, maintenance, activity, and VPN endpoints', async () => {
+  it('returns live system metrics, profile, and cleanup targets', async () => {
     const sysInfo = await fetch(`${baseUrl}/api/system-info`)
     expect(sysInfo.status).toBe(200)
     const sysInfoJson = await sysInfo.json() as Record<string, any>
@@ -469,11 +475,17 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
     const targets = await api('cleanup-targets')
     expect(targets.json.success).toBe(true)
     expect(targets.json.targets.length).toBeGreaterThan(5)
+  })
 
-    const safeClean = await api('safe-to-clean')
+  it('measures safe cleanup candidates on the real home directory', async () => {
+    // The endpoint batches disk walks with per-path 15-second deadlines. A
+    // large developer home can legitimately take longer than one API timeout.
+    const safeClean = await api('safe-to-clean', {}, 60_000)
     expect(safeClean.json.success).toBe(true)
     expect(typeof safeClean.json.bytes).toBe('number')
+  }, 65_000)
 
+  it('inspects installed apps, their remnants, and icons', async () => {
     const installed = await api('installed-apps')
     expect(installed.json.success).toBe(true)
     expect(installed.json.apps.length).toBeGreaterThan(0)
@@ -497,7 +509,9 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
       expect(iconBytes[2]).toBe(0x4E) // 'N'
       expect(iconBytes[3]).toBe(0x47) // 'G'
     }
+  })
 
+  it('returns startup, process, privacy, maintenance, activity, and VPN data', async () => {
     const startup = await api('startup-items')
     expect(startup.json.success).toBe(true)
     expect(Array.isArray(startup.json.items)).toBe(true)
@@ -597,13 +611,10 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
     }
   })
 
-  it('renders Disk Usage unclipped at 1024px while scanning and across all key routes in real Chromium', async () => {
-    const chromePath = '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'
-    if (!fs.existsSync(chromePath)) return
-
+  it.skipIf(!CHROME_BIN)('renders Disk Usage unclipped at 1024px while scanning and across all key routes in real Chromium', async () => {
     const puppeteer = await import('puppeteer')
     const browser = await puppeteer.default.launch({
-      executablePath: chromePath,
+      executablePath: CHROME_BIN,
       headless: true,
       args: ['--no-sandbox', '--disable-gpu'],
     })
@@ -661,6 +672,8 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
       for (const route of ['/app', '/app/cleanup', '/app/large-files', '/app/duplicates', '/app/applications', '/app/monitor', '/app/protection', '/app/security', '/app/vpn', '/app/settings']) {
         await page.goto(`${baseUrl}${route}`, { waitUntil: 'domcontentloaded', timeout: 10_000 })
         await new Promise(r => setTimeout(r, 500))
+        if (route === '/app/security')
+          await page.waitForSelector('.companion-callout', { visible: true, timeout: 15_000 })
         const ovf = await page.evaluate(() => ({ vw: window.innerWidth, sw: document.documentElement.scrollWidth, text: document.body.innerText }))
         expect(ovf.sw, `no horizontal overflow on ${route}`).toBeLessThanOrEqual(ovf.vw + 1)
         if (route === '/app/vpn')
@@ -680,5 +693,5 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
     finally {
       await browser.close()
     }
-  })
+  }, 60_000)
 })

@@ -96,8 +96,6 @@ interface IoCounters { read: number, write: number }
  * Returns a map keyed by `BSD Name` (e.g. "disk0").
  */
 async function readIoCounters(): Promise<Map<string, IoCounters>> {
-  const out = new Map<string, IoCounters>()
-
   // `-d 2 -l` includes the child IOMedia node carrying `"BSD Name"` alongside
   // IOBlockStorageDriver's `"Statistics"` counters.
   const r = await exec(
@@ -105,9 +103,18 @@ async function readIoCounters(): Promise<Map<string, IoCounters>> {
     { timeout: 5000 },
   )
   if (!r.ok)
-    return out
+    return new Map()
 
-  const blocks = r.stdout.split(/^(?=\+-o IOBlockStorageDriver\b)/m)
+  return parseIoCounters(r.stdout)
+}
+
+/** Interpret ioreg counters without a regex lookahead over the entire report. */
+export function parseIoCounters(stdout: string): Map<string, IoCounters> {
+  const out = new Map<string, IoCounters>()
+  // A zero-width lookahead split takes seconds in the shipped JS runtime and
+  // blocks unrelated collectors until their deadlines expire. ioreg starts
+  // each driver at this literal line boundary, so no regex search is needed.
+  const blocks = stdout.split('\n+-o IOBlockStorageDriver')
   for (const block of blocks) {
     const name = block.match(/"BSD Name"\s*=\s*"([^"]+)"/)?.[1]
     if (!name)
