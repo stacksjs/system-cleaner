@@ -515,7 +515,10 @@ try {
     assert(dataDir('linux', 'SystemCleaner', '/home/u', {}).includes('.local/share/SystemCleaner'), 'linux dataDir')
 
     const dbPath = path.join(tmpRoot, 'schema.sqlite')
-    const migrationsDir = path.join(process.env.SYSTEM_CLEANER_REPO_ROOT!, 'database/migrations')
+    const repoRoot = process.env.SYSTEM_CLEANER_REPO_ROOT!
+    const packagedMigrations = path.join(repoRoot, 'storage/framework/desktop-dist/SystemCleaner.app/Contents/Resources/migrations')
+    const migrationsDir = fs.existsSync(packagedMigrations) ? packagedMigrations : path.join(repoRoot, 'database/migrations')
+    assert(fs.existsSync(migrationsDir) && fs.readdirSync(migrationsDir).some(name => name.endsWith('.sql')), 'build the app or generate migrations before the native schema test')
     ensureSchema(dbPath, migrationsDir)
     const db = new Database(dbPath)
     const tables = (db.query("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map(t => t.name)

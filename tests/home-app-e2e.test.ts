@@ -178,6 +178,7 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
   let baseUrl = ''
   let tempStateDir = ''
   let homeFixtureDir = ''
+  let appFixtureDir = ''
 
   async function api(endpoint: string, body: Record<string, unknown> = {}, timeoutMs = 20_000): Promise<{ status: number, json: Record<string, any> }> {
     const res = await fetch(`${baseUrl}/api/${endpoint}`, {
@@ -218,6 +219,22 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
     fs.writeFileSync(path.join(homeFixtureDir, 'to-shred.tmp'), Buffer.alloc(16_384, 0x11))
     fs.writeFileSync(path.join(homeFixtureDir, 'to-delete.tmp'), Buffer.alloc(8_192, 0x22))
     fs.writeFileSync(path.join(homeFixtureDir, 'to-watch.tmp'), 'watch-me')
+
+    // Installed bundles vary across developer machines and hosted runners.
+    // Scan a disposable, identified app rather than the first discovered entry,
+    // which can be an incomplete bundle with no CFBundleIdentifier.
+    const applications = path.join(os.homedir(), 'Applications')
+    fs.mkdirSync(applications, { recursive: true })
+    const appTemp = fs.mkdtempSync(path.join(applications, '.sc-e2e-'))
+    appFixtureDir = `${appTemp}.app`
+    fs.renameSync(appTemp, appFixtureDir)
+    fs.mkdirSync(path.join(appFixtureDir, 'Contents'), { recursive: true })
+    fs.writeFileSync(path.join(appFixtureDir, 'Contents/Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>SystemCleaner E2E Fixture</string>
+<key>CFBundleIdentifier</key><string>test.system-cleaner.native-fixture</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+</dict></plist>`)
 
     const dbPath = path.join(tempStateDir, 'e2e.sqlite')
     agentProc = spawn(PACKAGED_BIN, ['agent'], {
@@ -273,6 +290,7 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
     agentProc = null
     if (tempStateDir) fs.rmSync(tempStateDir, { recursive: true, force: true })
     if (homeFixtureDir) fs.rmSync(homeFixtureDir, { recursive: true, force: true })
+    if (appFixtureDir) fs.rmSync(appFixtureDir, { recursive: true, force: true })
   })
 
   it('serves all prerendered app pages and CSS, and blocks cross-origin & path traversal', async () => {
@@ -492,8 +510,8 @@ describe.skipIf(!HAS_PACKAGED_BIN)('packaged SystemCleaner.app end-to-end on hom
     // Verify stat.birthtime populated at least one app's installDate under home-app!
     expect(installed.json.apps.some((a: any) => typeof a.installedAt === 'string' && a.installedAt.length > 0)).toBe(true)
 
-    // Verify /api/app-scan inspects a real installed app bundle cleanly
-    const scanCandidate = installed.json.apps.find((a: any) => a.name === 'SystemCleaner') || installed.json.apps[0]
+    const scanCandidate = installed.json.apps.find((a: any) => a.path === appFixtureDir)
+    expect(scanCandidate?.bundleId).toBe('test.system-cleaner.native-fixture')
     const appScan = await api('app-scan', { path: scanCandidate.path })
     expect(appScan.status).toBe(200)
     expect(appScan.json.success).toBe(true)
