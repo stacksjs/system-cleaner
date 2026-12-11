@@ -38,7 +38,8 @@ export async function terminateScanProcess(proc: ChildProcess): Promise<void> {
   const signal = (name: NodeJS.Signals) => {
     try { process.kill(-proc.pid!, name) }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ESRCH' && code !== 'EPERM') throw error
     }
   }
   signal('SIGTERM')
@@ -106,7 +107,14 @@ async function runWorker({ request, hardTimeoutMs }: WorkerRequest, signal: Abor
       const detail = stderrTail.trim().split('\n').slice(-3).join(' ').slice(0, 240)
       throw new Error(detail ? `Scan failed: ${detail}` : 'Scan produced no result')
     }
-    return JSON.parse(fs.readFileSync(resultFile, 'utf8')) as ScanResult
+    try {
+      return JSON.parse(fs.readFileSync(resultFile, 'utf8')) as ScanResult
+    }
+    catch (parseErr) {
+      const detail = stderrTail.trim().split('\n').slice(-3).join(' ').slice(0, 240)
+      const reason = detail || (parseErr instanceof Error ? parseErr.message : 'Unreadable scan output')
+      throw new Error(`Scan failed: ${reason}`)
+    }
   }
   finally {
     clearInterval(ticker)
@@ -115,8 +123,10 @@ async function runWorker({ request, hardTimeoutMs }: WorkerRequest, signal: Abor
     try {
       if (stopped) await stopped
     }
+    catch { /* Best-effort process group cleanup. */ }
     finally {
-      fs.rmSync(directory, { recursive: true, force: true })
+      try { fs.rmSync(directory, { recursive: true, force: true }) }
+      catch { /* Temp directory cleanup must never mask scan results. */ }
     }
   }
 }

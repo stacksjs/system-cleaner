@@ -3,6 +3,8 @@ export interface ExecOptions {
   encoding?: BufferEncoding
   cwd?: string
   env?: Record<string, string>
+  /** Maximum stdout/stderr bytes retained in memory (default 16 MB). */
+  maxBuffer?: number
 }
 
 export interface ExecResult {

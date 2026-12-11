@@ -61,6 +61,13 @@ describe('exec', () => {
     const r = await exec('echo "$MY_VAR"', { env: { MY_VAR: 'system-cleaner-test' } })
     expect(r.stdout).toBe('system-cleaner-test')
   })
+
+  it('caps retained stdout to maxBuffer while draining the child cleanly', async () => {
+    const r = await exec('yes 0123456789 | head -n 2000', { maxBuffer: 256 })
+    expect(r.ok).toBe(true)
+    expect(r.stdout.length).toBeLessThanOrEqual(256)
+    expect(r.stdout.length).toBeGreaterThan(0)
+  })
 })
 
 describe('execSync', () => {

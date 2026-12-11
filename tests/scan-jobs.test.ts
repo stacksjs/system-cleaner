@@ -180,3 +180,17 @@ it('omits already-known completed results on scan-state polling and preserves ac
   await client.refresh()
   expect(latest?.result).toMatchObject({ success: true, totalBytes: 8192 })
 })
+
+it('keeps the scan queue healthy after a runner failure', async () => {
+  const jobs = new ScanJobs<string>(async (req) => {
+    if (req === 'boom') throw new Error('disk vanished')
+    return { success: true, tag: req }
+  })
+
+  const first = await jobs.start('tree', 'boom')
+  expect(first.success).toBe(false)
+  expect(first.error).toBe('disk vanished')
+
+  const second = await jobs.start('large-files', 'ok')
+  expect(second).toMatchObject({ success: true, tag: 'ok' })
+})

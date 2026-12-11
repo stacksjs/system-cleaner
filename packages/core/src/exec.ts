@@ -2,9 +2,42 @@ import { execSync as nodeExecSync } from 'node:child_process'
 import type { ExecOptions, ExecResult } from './types'
 
 const DEFAULT_TIMEOUT = 10_000
+const DEFAULT_MAX_BUFFER = 16 * 1024 * 1024
 
 /** Returned when the deadline passes before the command produced a result. */
 const TIMED_OUT = Symbol('exec-timed-out')
+
+/**
+ * Drain a stream up to `maxBytes` so a runaway child process cannot OOM the
+ * host, while still consuming the pipe until EOF so the child never blocks on
+ * a full pipe buffer.
+ */
+async function readStreamBounded(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<string> {
+  const reader = stream.getReader()
+  const decoder = new TextDecoder()
+  let keptBytes = 0
+  const chunks: string[] = []
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      if (!value || value.byteLength === 0) continue
+      if (keptBytes < maxBytes) {
+        const remaining = maxBytes - keptBytes
+        const slice = value.byteLength <= remaining ? value : value.subarray(0, remaining)
+        chunks.push(decoder.decode(slice, { stream: true }))
+        keptBytes += slice.byteLength
+      }
+    }
+    const tail = decoder.decode()
+    if (tail) chunks.push(tail)
+  }
+  finally {
+    try { reader.releaseLock() }
+    catch {}
+  }
+  return chunks.join('')
+}
 
 /**
  * Execute a shell command asynchronously using Bun.spawn.
@@ -49,6 +82,7 @@ export function exec(command: string, options: ExecOptions = {}): Promise<ExecRe
 /** Run an executable directly and bound both output collection and exit. */
 export async function execFile(argv: string[], options: ExecOptions = {}): Promise<ExecResult> {
   const timeout = options.timeout ?? DEFAULT_TIMEOUT
+  const maxBuffer = options.maxBuffer ?? DEFAULT_MAX_BUFFER
   let timer: ReturnType<typeof setTimeout> | undefined
 
   try {
@@ -61,8 +95,8 @@ export async function execFile(argv: string[], options: ExecOptions = {}): Promi
 
     const collected = (async () => {
       const [stdout, stderr] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
+        readStreamBounded(proc.stdout as ReadableStream<Uint8Array>, maxBuffer),
+        readStreamBounded(proc.stderr as ReadableStream<Uint8Array>, maxBuffer),
       ])
       return { stdout, stderr, exitCode: await proc.exited }
     })()
@@ -81,6 +115,7 @@ export async function execFile(argv: string[], options: ExecOptions = {}): Promi
       // Avoid unhandled rejections if stream reads fail after SIGKILL and
       // release pipe readers promptly.
       collected.catch(() => {})
+      void proc.exited.catch(() => {})
       void (proc.stdout as ReadableStream<Uint8Array>).cancel().catch(() => {})
       void (proc.stderr as ReadableStream<Uint8Array>).cancel().catch(() => {})
       return {

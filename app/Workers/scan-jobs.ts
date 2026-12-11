@@ -49,7 +49,7 @@ export class ScanJobs<Request> {
       session: { id: randomUUID(), kind, status: 'queued', parameters, createdAt: Date.now(), progress: { scanned: 0, path: '', measuredBytes: 0 } },
     }
     this.jobs.set(kind, job)
-    this.tail = this.tail.then(() => this.run(job))
+    this.tail = this.tail.then(() => this.run(job)).catch(() => {})
     return result
   }
 

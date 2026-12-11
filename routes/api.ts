@@ -1290,27 +1290,20 @@ export default async function (router: Router) {
       const upgradeArgs = body.type === 'cask'
         ? ['brew', 'upgrade', '--cask', name]
         : ['brew', 'upgrade', name];
-      const proc = Bun.spawn(upgradeArgs, { stdout: 'pipe', stderr: 'pipe' });
-      const [stdout, stderr] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-      ]);
-      const exitCode = await proc.exited;
-      const output = (stdout + stderr).trim();
+      const upgrade = await execFile(upgradeArgs, { timeout: 300_000 });
+      const output = [upgrade.stdout, upgrade.stderr].filter(Boolean).join('\n').trim();
 
-      if (exitCode !== 0) {
+      if (!upgrade.ok) {
         return Response.json({ success: false, error: output.split('\n').pop() || 'Upgrade failed' });
       }
 
       const verArgs = body.type === 'cask'
         ? ['brew', 'info', '--cask', '--json=v2', name]
         : ['brew', 'info', '--json=v2', name];
-      const verProc = Bun.spawn(verArgs, { stdout: 'pipe', stderr: 'ignore' });
-      const verOutput = await new Response(verProc.stdout).text();
-      await verProc.exited;
+      const verRes = await execFile(verArgs, { timeout: 20_000 });
       let version = 'latest';
       try {
-        const info = JSON.parse(verOutput);
+        const info = JSON.parse(verRes.stdout);
         if (body.type === 'cask') {
           version = info.casks?.[0]?.version?.split(',')?.[0] || 'latest';
         }
@@ -1334,21 +1327,13 @@ export default async function (router: Router) {
     const limited = refuseInSandbox('homebrew');
     if (limited) return limited;
     try {
-      const proc = Bun.spawn(['brew', 'upgrade'], {
-        stdout: 'pipe',
-        stderr: 'pipe',
-      });
-      const [stdout, stderr] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-      ]);
-      const output = (stdout + stderr).trim();
-      const exitCode = await proc.exited;
+      const upgrade = await execFile(['brew', 'upgrade'], { timeout: 600_000 });
+      const output = [upgrade.stdout, upgrade.stderr].filter(Boolean).join('\n').trim();
 
       return Response.json({
-        success: exitCode === 0,
+        success: upgrade.ok,
         output: output.split('\n').slice(-5).join('\n'),
-        error: exitCode !== 0 ? 'Some packages failed to update' : undefined,
+        error: !upgrade.ok ? (output.split('\n').pop() || 'Some packages failed to update') : undefined,
       });
     }
     catch (err: any) {
@@ -1373,18 +1358,13 @@ export default async function (router: Router) {
     try {
       // argv form (no shell). Stderr is captured separately so the failure
       // line doesn't get lost in the success-path "tail".
-      const proc = Bun.spawn(['pantry', 'update', name], { stdout: 'pipe', stderr: 'pipe' });
-      const [stdout, stderr] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-      ]);
-      const exitCode = await proc.exited;
-      const output = (stdout + stderr).trim();
+      const update = await execFile(['pantry', 'update', name], { timeout: 300_000 });
+      const output = [update.stdout, update.stderr].filter(Boolean).join('\n').trim();
 
       return Response.json({
-        success: exitCode === 0,
+        success: update.ok,
         output: output.split('\n').slice(-3).join('\n'),
-        error: exitCode !== 0 ? (output.split('\n').pop() || 'Update failed') : undefined,
+        error: !update.ok ? (output.split('\n').pop() || 'Update failed') : undefined,
       });
     }
     catch (err: any) {
@@ -1409,14 +1389,8 @@ export default async function (router: Router) {
     try {
       // argv form, no shell.
       const runBrew = async (action: 'upgrade' | 'install') => {
-        const proc = Bun.spawn(['brew', action, '--cask', safeCaskToken], {
-          stdout: 'pipe', stderr: 'pipe',
-        });
-        const [stdout, stderr] = await Promise.all([
-          new Response(proc.stdout).text(),
-          new Response(proc.stderr).text(),
-        ]);
-        return { output: (stdout + stderr).trim(), exitCode: await proc.exited };
+        const res = await execFile(['brew', action, '--cask', safeCaskToken], { timeout: 300_000 });
+        return { output: [res.stdout, res.stderr].filter(Boolean).join('\n').trim(), exitCode: res.exitCode };
       };
 
       let { output, exitCode } = await runBrew('upgrade');
@@ -1431,15 +1405,10 @@ export default async function (router: Router) {
         });
       }
 
-      const verProc = Bun.spawn(
-        ['brew', 'info', '--cask', '--json=v2', safeCaskToken],
-        { stdout: 'pipe', stderr: 'ignore' },
-      );
-      const verOutput = await new Response(verProc.stdout).text();
-      await verProc.exited;
+      const verRes = await execFile(['brew', 'info', '--cask', '--json=v2', safeCaskToken], { timeout: 20_000 });
       let version = 'latest';
       try {
-        const info = JSON.parse(verOutput);
+        const info = JSON.parse(verRes.stdout);
         version = info.casks?.[0]?.version?.split(',')?.[0] || 'latest';
       }
       catch {}
