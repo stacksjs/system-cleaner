@@ -13,14 +13,21 @@ export class ScanSessions {
   private pending?: Promise<void>
   private cancelling = new Set<string>()
   private generation = 0
+  private consecutivePollFailures = 0
 
   constructor(private request: ScanFetch = (input, init) => fetch(input, init), private onCompleted?: (session: ScanSession) => void) {}
 
   private emit(session: ScanSession): void {
     const previous = this.sessions.get(session.kind)
     this.sessions.set(session.kind, session)
-    if (previous?.id === session.id && activeScan(previous) && session.status === 'completed') this.onCompleted?.(session)
-    for (const listener of this.listeners.get(session.kind) ?? []) listener(session)
+    if (previous?.id === session.id && activeScan(previous) && session.status === 'completed') {
+      try { this.onCompleted?.(session) }
+      catch {}
+    }
+    for (const listener of this.listeners.get(session.kind) ?? []) {
+      try { listener(session) }
+      catch {}
+    }
   }
 
   subscribe(kind: ScanKind, listener: (session: ScanSession) => void): () => void {
@@ -42,9 +49,11 @@ export class ScanSessions {
         if (!activeScan(existing) && existing.id && existing.result)
           knownResults[kind] = existing.id
       }
-      const response = await this.post('/api/scan-state', Object.keys(knownResults).length ? { knownResults } : {})
+      const response = await this.post('/api/scan-state', Object.keys(knownResults).length ? { knownResults } : {}, 15_000)
+      this.consecutivePollFailures = 0
       if (generation !== this.generation) return
-      for (const session of response.scans as ScanSession[]) {
+      const scans = Array.isArray(response.scans) ? (response.scans as ScanSession[]) : []
+      for (const session of scans) {
         if (this.awaitingStart.has(session.kind)) {
           if (session.id === this.awaitingStart.get(session.kind)) continue
           this.awaitingStart.delete(session.kind)
@@ -59,11 +68,18 @@ export class ScanSessions {
         if (this.cancelling.has(session.id) && activeScan(session)) session.status = 'cancelling'
         this.emit(session)
       }
-    })().finally(() => {
+    })().catch((err) => {
+      this.consecutivePollFailures = Math.min(this.consecutivePollFailures + 1, 6)
+      throw err
+    }).finally(() => {
       this.pending = undefined
       clearTimeout(this.timer)
-      if ([...this.sessions.values()].some(activeScan))
-        this.timer = setTimeout(() => { void this.refresh().catch(() => {}) }, 400)
+      if ([...this.sessions.values()].some(activeScan)) {
+        const delay = this.consecutivePollFailures > 0
+          ? Math.min(400 * (2 ** this.consecutivePollFailures), 5_000)
+          : 400
+        this.timer = setTimeout(() => { void this.refresh().catch(() => {}) }, delay)
+      }
     })
     return this.pending
   }
@@ -86,8 +102,8 @@ export class ScanSessions {
     }
     catch (error) {
       this.awaitingStart.delete(kind)
-      const session = this.sessions.get(kind)!
-      if (!session.id) this.emit({ ...session, status: 'failed', finishedAt: Date.now(), result: { success: false, error: error instanceof Error ? error.message : 'Scan failed' } })
+      const session = this.sessions.get(kind)
+      if (session && !session.id) this.emit({ ...session, status: 'failed', finishedAt: Date.now(), result: { success: false, error: error instanceof Error ? error.message : 'Scan failed' } })
       throw error
     }
   }
@@ -98,7 +114,7 @@ export class ScanSessions {
     this.generation++
     this.cancelling.add(session.id)
     this.emit({ ...session, status: 'cancelling' })
-    const result = await this.post('/api/cancel-scan', { id: session.id })
+    const result = await this.post('/api/cancel-scan', { id: session.id }, 15_000)
     if (!result.success) {
       this.cancelling.delete(session.id)
       await this.refresh()
@@ -115,9 +131,29 @@ export class ScanSessions {
     this.listeners.clear()
   }
 
-  private async post(endpoint: string, data: Record<string, unknown>) {
-    const response = await this.request(endpoint, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
-    if (!response.ok && ![400, 403, 409].includes(response.status)) throw new Error(`HTTP ${response.status}`)
-    return { ...await response.json(), status: response.status }
+  private async post(endpoint: string, data: Record<string, unknown>, timeoutMs?: number) {
+    const controller = timeoutMs ? new AbortController() : undefined
+    const timer = controller && timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : undefined
+    try {
+      const response = await this.request(endpoint, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+        ...(controller ? { signal: controller.signal } : {}),
+      })
+      if (!response.ok && ![400, 403, 409].includes(response.status)) throw new Error(`HTTP ${response.status}`)
+      let body: Record<string, unknown>
+      try {
+        body = await response.json() as Record<string, unknown>
+      }
+      catch {
+        throw new Error(`Invalid response from ${endpoint} (HTTP ${response.status})`)
+      }
+      return { ...body, status: response.status } as Record<string, any>
+    }
+    finally {
+      if (timer) clearTimeout(timer)
+    }
   }
 }

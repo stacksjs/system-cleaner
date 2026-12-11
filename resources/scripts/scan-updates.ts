@@ -1,38 +1,83 @@
 import type { ScanKind } from '../../app/Workers/scan-jobs'
 import { activeScan, ScanSessions } from '../lib/scan-sessions'
 
+const STREAM_IDLE_TIMEOUT_MS = 60_000
+
 /** Consume complete NDJSON records, including records split across network chunks. */
 async function streamMeasurements(endpoint: string, data: Record<string, unknown>, onUpdate: (sizes: Record<string, number>) => void) {
-  const response = await fetch(endpoint, {
-    method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...data, stream: true }),
-  })
-  if (!response.ok || !response.body) throw new Error(`Measurement failed (HTTP ${response.status})`)
+  const controller = new AbortController()
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+  const resetIdle = () => {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => controller.abort(), STREAM_IDLE_TIMEOUT_MS)
+  }
+  resetIdle()
+  let response: Response
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...data, stream: true }),
+      signal: controller.signal,
+    })
+  }
+  catch (err) {
+    if (idleTimer) clearTimeout(idleTimer)
+    throw err instanceof Error && err.name === 'AbortError'
+      ? new Error('Measurement timed out while waiting for the local agent')
+      : err
+  }
+  if (!response.ok || !response.body) {
+    if (idleTimer) clearTimeout(idleTimer)
+    throw new Error(`Measurement failed (HTTP ${response.status})`)
+  }
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let pending = ''
   let result: { success?: boolean, complete?: boolean, sizes?: Record<string, number>, stale?: boolean, error?: string } | undefined
   const sizes: Record<string, number> = {}
+  const handleLine = (line: string) => {
+    const trimmed = line.trim()
+    if (!trimmed) return
+    let record: { success?: boolean, complete?: boolean, sizes?: Record<string, number>, stale?: boolean, error?: string }
+    try {
+      record = JSON.parse(trimmed)
+    }
+    catch {
+      return
+    }
+    if (record.sizes && typeof record.sizes === 'object') {
+      Object.assign(sizes, record.sizes)
+      onUpdate({ ...sizes })
+    }
+    if (record.complete) result = record
+  }
   try {
     while (true) {
+      resetIdle()
       const { value, done } = await reader.read()
       pending += decoder.decode(value, { stream: !done })
       let end: number
       while ((end = pending.indexOf('\n')) >= 0) {
         const line = pending.slice(0, end)
         pending = pending.slice(end + 1)
-        if (!line.trim()) continue
-        const record = JSON.parse(line)
-        if (record.sizes) {
-          Object.assign(sizes, record.sizes)
-          onUpdate({ ...sizes })
-        }
-        if (record.complete) result = record
+        handleLine(line)
       }
-      if (done) break
+      if (done) {
+        if (pending.trim()) handleLine(pending)
+        break
+      }
     }
   }
-  finally { reader.releaseLock() }
+  catch (err) {
+    if (err instanceof Error && err.name === 'AbortError')
+      throw new Error('Measurement timed out while waiting for the local agent')
+    throw err
+  }
+  finally {
+    if (idleTimer) clearTimeout(idleTimer)
+    try { reader.releaseLock() }
+    catch {}
+  }
   if (!result?.success) throw new Error(result?.error || 'Measurement stream ended before completion')
   return result
 }
@@ -101,18 +146,21 @@ function attachScanPage(page: ScanPage, kind: ScanKind): void {
     }
     const elapsedMs = Math.max(0, (session.finishedAt ?? Date.now()) - (session.startedAt ?? Date.now()))
     const elapsed = Math.round(elapsedMs / 1000)
-    const count = session.progress.scanned.toLocaleString()
+    const scannedCount = session.progress?.scanned ?? 0
+    const measuredBytes = session.progress?.measuredBytes ?? 0
+    const progressPath = session.progress?.path ?? ''
+    const count = scannedCount.toLocaleString()
     page.scanProgress = session.status === 'queued' ? 'Queued behind another scan'
       : `${page.cancelling ? 'Cancelling… · ' : ''}${count} items · ${elapsed}s`
-    page.scanProgressPath = session.progress.path
+    page.scanProgressPath = progressPath
     if (page.scanning) {
-      const progressKey = `${session.progress.scanned}:${session.progress.measuredBytes}:${session.progress.path}`
+      const progressKey = `${scannedCount}:${measuredBytes}:${progressPath}`
       const now = Date.now()
       if (progressKey !== lastProgressKey) {
         lastProgressKey = progressKey
         lastProgressAt = now
       }
-      page.scanStalled = (session.progress.scanned === 0 && elapsedMs >= 8000)
+      page.scanStalled = (scannedCount === 0 && elapsedMs >= 8000)
         || (lastProgressAt > 0 && now - lastProgressAt >= 15000)
     }
     else {
@@ -120,7 +168,7 @@ function attachScanPage(page: ScanPage, kind: ScanKind): void {
       lastProgressAt = 0
       page.scanStalled = false
     }
-    if (session.status === 'failed') page.toast(String(session.result?.error || 'Scan failed'), 'error')
+    if (session.status === 'failed' && typeof page.toast === 'function') page.toast(String(session.result?.error || 'Scan failed'), 'error')
   })
   // STX's navigate event follows the content swap and precedes the next
   // route's setup. Detach that route's observer, never the shared scan itself.

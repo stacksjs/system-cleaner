@@ -134,21 +134,39 @@ Object.assign(window, {
     void getMacPowerState().then((power) => {
       const label = formatPowerNotice(power)
       window.dispatchEvent(new CustomEvent('systemcleaner:tray-power', { detail: label }))
-    })
+    }).catch(() => {})
   },
 })
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const CHUNK = 8192
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += CHUNK)
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
+  return btoa(binary)
+}
+
+async function fetchPlatformWithRetry(attempts = 3): Promise<{ platform?: string }> {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 10_000)
+    try {
+      const response = await fetch('/api/platform', { method: 'POST', cache: 'no-store', signal: controller.signal })
+      if (response.ok)
+        return await response.json() as { platform?: string }
+    }
+    catch {}
+    finally { clearTimeout(timer) }
+    if (attempt < attempts - 1)
+      await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)))
+  }
+  return {}
+}
 
 async function install(): Promise<void> {
   watchAppearance()
   if (!nativeWindow.available || !host?.tray) return
-  const platformCtrl = new AbortController()
-  const platformTimer = setTimeout(() => platformCtrl.abort(), 10_000)
-  let info: { platform?: string } = {}
-  try {
-    const response = await fetch('/api/platform', { method: 'POST', cache: 'no-store', signal: platformCtrl.signal })
-    info = await response.json() as { platform?: string }
-  }
-  finally { clearTimeout(platformTimer) }
+  const info = await fetchPlatformWithRetry()
   if (info.platform !== 'macos') return
   const tray = host.tray
   // AppKit tints the brand artwork as a template for the menu bar and selection.
@@ -161,7 +179,7 @@ async function install(): Promise<void> {
   finally { clearTimeout(iconTimer) }
   if (!icon.ok) throw new Error('Could not load the SystemCleaner menu-bar icon.')
   const bytes = new Uint8Array(await icon.arrayBuffer())
-  await tray.setIcon(`data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`)
+  await tray.setIcon(`data:image/png;base64,${bytesToBase64(bytes)}`)
   await tray.setTitle('')
   await tray.setTooltip('SystemCleaner: live system stats')
   globalShortcuts.on(({ id }) => {
@@ -178,8 +196,8 @@ async function install(): Promise<void> {
     }
   })
   const item = (title: string, action: string): TrayMenuItem => ({ title, label: title, action })
-  const channel = new BroadcastChannel(TRAY_CHANNEL)
-  channel.addEventListener('message', event => {
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(TRAY_CHANNEL) : null
+  channel?.addEventListener('message', event => {
     const data = event.data as { action?: string, title?: unknown, body?: unknown, subtitle?: unknown, sound?: unknown, route?: unknown } | undefined
     if (!data) return
     if (data.action === 'show') host.window?.show?.()

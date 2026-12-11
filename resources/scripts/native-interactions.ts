@@ -90,6 +90,15 @@ function collectQuickLookTargets(el: HTMLElement): { paths: string[], index: num
   return paths.length ? { paths, index } : { paths: [path], index: 0 }
 }
 
+async function safePickContextMenu(options: Parameters<typeof contextMenu.pick>[0]): Promise<string | null> {
+  try {
+    return await contextMenu.pick(options)
+  }
+  catch {
+    return null
+  }
+}
+
 async function openPathContextMenu(el: HTMLElement, x: number, y: number): Promise<boolean> {
   if (!contextMenu.available()) return false
   const targetPath = el.getAttribute('data-native-path') || ''
@@ -120,7 +129,7 @@ async function openPathContextMenu(el: HTMLElement, x: number, y: number): Promi
     })
   }
 
-  const picked = await contextMenu.pick({ targetId: targetPath, x, y, items })
+  const picked = await safePickContextMenu({ targetId: targetPath, x, y, items })
   if (!picked) return true
 
   if (picked === 'ql') {
@@ -168,7 +177,7 @@ async function openProcessContextMenu(el: HTMLElement, x: number, y: number): Pr
     items.push({ id: 'kill', title: `Force Quit ${name}…`, icon: 'xmark.circle' })
   }
 
-  const picked = await contextMenu.pick({ targetId: `pid:${pid}`, x, y, items })
+  const picked = await safePickContextMenu({ targetId: `pid:${pid}`, x, y, items })
   if (!picked) return true
 
   if (picked === 'copy-cmd' && command) {
@@ -201,7 +210,7 @@ async function openUpdateContextMenu(el: HTMLElement, x: number, y: number): Pro
   if (name)
     items.push({ id: 'copy-name', title: 'Copy Package Name', icon: 'doc.on.doc' })
 
-  const picked = await contextMenu.pick({ targetId: `upd:${name}`, x, y, items })
+  const picked = await safePickContextMenu({ targetId: `upd:${name}`, x, y, items })
   if (!picked) return true
   if (picked === 'update') {
     trigger?.click()
@@ -232,7 +241,7 @@ async function openDomainContextMenu(el: HTMLElement, x: number, y: number): Pro
     items.push({ id: 'remove-domain', title: `Stop Keeping ${domain}`, icon: 'trash' })
   }
 
-  const picked = await contextMenu.pick({ targetId: `domain:${domain}`, x, y, items })
+  const picked = await safePickContextMenu({ targetId: `domain:${domain}`, x, y, items })
   if (!picked) return true
   if (picked === 'copy-domain') {
     const ok = await window.nativeCopy(domain)
@@ -669,7 +678,7 @@ function wire(): void {
       if (event.key === 'w' || event.key === 'W') {
         if (nativeWindow.available) {
           event.preventDefault()
-          void nativeWindow.close()
+          void nativeWindow.close().catch(() => {})
           return
         }
       }
@@ -830,8 +839,8 @@ function wire(): void {
   // Clicking a Notification Center banner brings the relevant screen forward.
   onNotificationClick((notificationId) => {
     const route = resolveNotificationRoute(notificationId)
-    void nativeWindow.show()
-    void nativeWindow.focus()
+    void nativeWindow.show().catch(() => {})
+    void nativeWindow.focus().catch(() => {})
     if (route) navigateTo(route)
   })
 

@@ -389,8 +389,10 @@
     const response = await fetch('/api/' + endpoint, {
       method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
-    const result = await response.json();
-    if (!response.ok || !result.success) throw new Error(result.error || 'Request failed (' + response.status + ')');
+    let result = null;
+    try { result = await response.json(); }
+    catch {}
+    if (!response.ok || !result || !result.success) throw new Error((result && result.error) || 'Request failed (' + response.status + ')');
     return result;
   }
 
