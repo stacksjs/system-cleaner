@@ -24,6 +24,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
 import { bundleLayout, dataDir as dataDirFor, runtimeSupports as probeRuntime, windowArgs } from './bundle'
+import { createAgentSupervisor } from '../Support/Runtime/agent-supervisor'
 import { createProcessShutdown } from '../Support/Runtime/process-shutdown'
 // Runs at compile time; the key is inlined as a literal (see bughq-key.ts).
 import { bughqBuildKey } from './bughq-key' with { type: 'macro' }
@@ -173,44 +174,38 @@ function canRead(folder: string): boolean {
   }
 }
 
-const agent = Bun.spawn([process.execPath, 'agent'], {
-  stdout: 'pipe',
-  stderr: 'inherit',
-  // Same binary, so it carries the GUI subsystem and shows nothing anyway -
-  // set for the same reason as below, so neither spawn depends on that
-  // happening to stay true.
-  windowsHide: true,
-  env: {
-    ...process.env,
-    APP_ENV: 'production',
-    NODE_ENV: 'production',
-    // The control plane in `routes/api.ts` is registered only for the local
-    // agent. This build is a production build *and* the local agent, which is
-    // exactly the case the flag exists to express.
-    SYSTEM_CLEANER_AGENT: '1',
-    SYSTEM_CLEANER_DESKTOP_SESSION: '1',
-    // The ingest key baked in at build time, unless the environment overrides
-    // it. Reporting itself stays opt-in: the agent sends nothing until the
-    // user turns it on or presses Send on a report.
-    BUGHQ_KEY: process.env.BUGHQ_KEY || bughqBuildKey(),
-    SYSTEM_CLEANER_WEB_ROOT: webRoot,
-    SYSTEM_CLEANER_MIGRATIONS: migrationsDir,
-    SYSTEM_CLEANER_PORT: String(readRememberedPort(portFile)),
-    DB_CONNECTION: 'sqlite',
-    DB_DATABASE_PATH: databasePath,
-    ...sandboxHome,
-  },
-})
-
-let craft: Bun.Subprocess | null = null
-const shutdown = createProcessShutdown(() => craft ? [agent, craft] : [agent])
-
-process.on('exit', shutdown.force)
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-  process.on(signal, () => {
-    void shutdown.stop().finally(() => process.exit(0))
+function spawnAgent(requestedPort: number): Bun.Subprocess<'ignore', 'pipe', 'inherit'> {
+  return Bun.spawn([process.execPath, 'agent'], {
+    stdout: 'pipe',
+    stderr: 'inherit',
+    // Same binary, so it carries the GUI subsystem and shows nothing anyway -
+    // set for the same reason as below, so neither spawn depends on that
+    // happening to stay true.
+    windowsHide: true,
+    env: {
+      ...process.env,
+      APP_ENV: 'production',
+      NODE_ENV: 'production',
+      // The control plane in `routes/api.ts` is registered only for the local
+      // agent. This build is a production build *and* the local agent, which is
+      // exactly the case the flag exists to express.
+      SYSTEM_CLEANER_AGENT: '1',
+      SYSTEM_CLEANER_DESKTOP_SESSION: '1',
+      // The ingest key baked in at build time, unless the environment overrides
+      // it. Reporting itself stays opt-in: the agent sends nothing until the
+      // user turns it on or presses Send on a report.
+      BUGHQ_KEY: process.env.BUGHQ_KEY || bughqBuildKey(),
+      SYSTEM_CLEANER_WEB_ROOT: webRoot,
+      SYSTEM_CLEANER_MIGRATIONS: migrationsDir,
+      SYSTEM_CLEANER_PORT: String(requestedPort),
+      DB_CONNECTION: 'sqlite',
+      DB_DATABASE_PATH: databasePath,
+      ...sandboxHome,
+    },
   })
 }
+
+let craft: Bun.Subprocess | null = null
 
 /**
  * Read the port off the server's first line of output.
@@ -219,21 +214,27 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
  * a fixed one: a fixed port collides with whatever else the user happens to be
  * running, and a second copy of the app.
  */
-async function readPort(): Promise<number> {
+async function readPort(agent: Bun.Subprocess<'ignore', 'pipe', 'inherit'>): Promise<number> {
   const reader = (agent.stdout as ReadableStream<Uint8Array>).getReader()
   const decoder = new TextDecoder()
   let buffered = ''
   const deadline = Date.now() + STARTUP_TIMEOUT_MS
+  let earlyExitCode: number | null = null
+  void agent.exited.then((code) => { earlyExitCode = code }).catch(() => {})
 
   try {
     while (true) {
       const remaining = deadline - Date.now()
-      if (remaining <= 0)
+      if (remaining <= 0 || earlyExitCode !== null)
         break
 
       let timer: ReturnType<typeof setTimeout> | undefined
       const next = await Promise.race([
         reader.read(),
+        agent.exited.then((code) => {
+          earlyExitCode = code
+          return { done: true as const, value: undefined }
+        }),
         new Promise<{ done: true, value: undefined }>((resolve) => {
           timer = setTimeout(() => resolve({ done: true, value: undefined }), remaining)
         }),
@@ -260,13 +261,21 @@ async function readPort(): Promise<number> {
   }
   catch {}
 
-  fail('the agent server did not report a port')
+  throw new Error(
+    earlyExitCode !== null
+      ? `the agent server exited before reporting a port (code ${earlyExitCode})`
+      : 'the agent server did not report a port',
+  )
 }
 
-async function waitForHealth(port: number): Promise<void> {
+async function waitForHealth(agent: Bun.Subprocess<'ignore', 'pipe', 'inherit'>, port: number): Promise<void> {
   const deadline = Date.now() + STARTUP_TIMEOUT_MS
+  let earlyExitCode: number | null = null
+  void agent.exited.then((code) => { earlyExitCode = code }).catch(() => {})
 
   while (Date.now() < deadline) {
+    if (earlyExitCode !== null)
+      throw new Error(`the agent server exited before becoming healthy (code ${earlyExitCode})`)
     try {
       const res = await fetch(`http://127.0.0.1:${port}/__health`)
       if (res.ok)
@@ -278,13 +287,68 @@ async function waitForHealth(port: number): Promise<void> {
     await Bun.sleep(POLL_INTERVAL_MS)
   }
 
-  fail('the agent server never became healthy')
+  throw new Error('the agent server never became healthy')
 }
 
-const port = await readPort()
+const supervisor = createAgentSupervisor({
+  spawn: spawnAgent,
+  waitReady: async (agent) => {
+    const boundPort = await readPort(agent)
+    await waitForHealth(agent, boundPort)
+    return boundPort
+  },
+  onRestart: (attempt, exitCode, targetPort) => {
+    console.error(`[${APP_NAME}] agent exited unexpectedly (code ${exitCode}); restarting on port ${targetPort} (attempt ${attempt})`)
+  },
+  onRestartFailed: (error, attempt) => {
+    console.error(`[${APP_NAME}] agent restart attempt ${attempt} failed: ${error instanceof Error ? error.message : String(error)}`)
+  },
+  onGiveUp: (exitCode) => {
+    console.error(`[${APP_NAME}] agent exited repeatedly (last code ${exitCode}); stopping automatic restarts`)
+  },
+})
+
+const shutdown = createProcessShutdown(() => {
+  const currentAgent = supervisor.current()
+  const list = []
+  if (currentAgent) list.push(currentAgent)
+  if (craft) list.push(craft)
+  return list
+})
+
+process.on('exit', () => {
+  supervisor.stop()
+  shutdown.force()
+})
+process.on('uncaughtException', (err) => {
+  console.error(`[${APP_NAME}] fatal launcher error:`, err)
+  supervisor.stop()
+  shutdown.force()
+  process.exit(1)
+})
+process.on('unhandledRejection', (reason) => {
+  console.error(`[${APP_NAME}] unhandled launcher rejection:`, reason)
+})
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+  process.on(signal, () => {
+    supervisor.stop()
+    void shutdown.stop().finally(() => process.exit(0))
+  })
+}
+
+let port: number
+try {
+  const started = await supervisor.start(readRememberedPort(portFile))
+  port = started.port
+}
+catch (error) {
+  supervisor.stop()
+  shutdown.force()
+  fail(error instanceof Error ? error.message : String(error))
+}
+
 const afterUpdate = platform === 'darwin' && process.argv.includes('--updated')
 rememberPort(portFile, port)
-await waitForHealth(port)
 
 if (craftBackend) {
   // The agent's own output stays on its pipe, so this is the only line Craft
@@ -296,6 +360,7 @@ if (craftBackend) {
   for await (const _chunk of Bun.stdin.stream()) {
     // Craft writes nothing; the stream ending is the signal.
   }
+  supervisor.stop()
   await shutdown.stop()
   process.exit(0)
 }
@@ -327,5 +392,6 @@ craft = Bun.spawn([
 })
 
 const code = await craft.exited
+supervisor.stop()
 await shutdown.stop()
 process.exit(code)

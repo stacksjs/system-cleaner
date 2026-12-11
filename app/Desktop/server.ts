@@ -124,23 +124,32 @@ function resolveStaticFile(webRoot: string, urlPath: string): string | null {
  * `CREATE ... IF NOT EXISTS`, which makes running them on every launch both
  * safe and the simplest possible first-run story.
  */
-export function ensureSchema(databasePath: string, migrationsDir: string): void {
-  fs.mkdirSync(path.dirname(databasePath), { recursive: true })
+function isSqliteCorruptionError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err)
+  const code = (err as { code?: string } | null)?.code ?? ''
+  return /SQLITE_CORRUPT|SQLITE_NOTADB|database disk image is malformed|file is not a database/i.test(`${code} ${message}`)
+}
 
-  let files: string[]
-  try {
-    files = fs.readdirSync(migrationsDir).filter(name => name.endsWith('.sql')).sort()
+function quarantineCorruptDatabase(databasePath: string): void {
+  const stamp = Date.now()
+  for (const suffix of ['', '-wal', '-shm']) {
+    const src = `${databasePath}${suffix}`
+    if (!fs.existsSync(src)) continue
+    try {
+      fs.renameSync(src, `${databasePath}.corrupt-${stamp}${suffix}`)
+    }
+    catch {
+      try { fs.rmSync(src, { force: true }) }
+      catch {}
+    }
   }
-  catch {
-    // A bundle without migrations is a packaging bug, but refusing to start
-    // would strand the user with a window that never opens. The endpoints that
-    // need a table will report their own error instead.
-    return
-  }
+}
 
+function applyMigrations(databasePath: string, migrationsDir: string, files: string[]): void {
   const db = new Database(databasePath)
   try {
     db.run('PRAGMA journal_mode = WAL')
+    db.run('PRAGMA synchronous = NORMAL')
     db.run('PRAGMA busy_timeout = 5000')
     for (const file of files)
       db.run(fs.readFileSync(path.join(migrationsDir, file), 'utf8'))
@@ -156,6 +165,32 @@ export function ensureSchema(databasePath: string, migrationsDir: string): void 
   }
   finally {
     db.close()
+  }
+}
+
+export function ensureSchema(databasePath: string, migrationsDir: string): void {
+  fs.mkdirSync(path.dirname(databasePath), { recursive: true })
+
+  let files: string[]
+  try {
+    files = fs.readdirSync(migrationsDir).filter(name => name.endsWith('.sql')).sort()
+  }
+  catch {
+    // A bundle without migrations is a packaging bug, but refusing to start
+    // would strand the user with a window that never opens. The endpoints that
+    // need a table will report their own error instead.
+    return
+  }
+
+  try {
+    applyMigrations(databasePath, migrationsDir, files)
+  }
+  catch (err) {
+    if (!isSqliteCorruptionError(err)) throw err
+    // Move the damaged database aside and rebuild a clean schema so the app
+    // still launches instead of crashing permanently on startup.
+    quarantineCorruptDatabase(databasePath)
+    applyMigrations(databasePath, migrationsDir, files)
   }
 }
 
@@ -217,8 +252,27 @@ export async function startAgentServer(options: AgentServerOptions) {
     hostname: options.hostname ?? '127.0.0.1',
     idleTimeout: 255,
 
+    error(err) {
+      void captureBugHQError({
+        type: err instanceof Error ? err.name : 'ServerError',
+        message: err instanceof Error ? err.message : String(err),
+        stack: err instanceof Error ? err.stack : undefined,
+        source: 'agent',
+      }).catch(() => {})
+      return Response.json(
+        { success: false, error: err instanceof Error ? err.message : 'Internal server error' },
+        { status: 500 },
+      )
+    },
+
     async fetch(req) {
-      const url = new URL(req.url)
+      let url: URL
+      try {
+        url = new URL(req.url)
+      }
+      catch {
+        return new Response('Bad request', { status: 400 })
+      }
 
       if (url.pathname === '/__health')
         return new Response('ok')
@@ -299,7 +353,14 @@ export async function startAgentServer(options: AgentServerOptions) {
       if (ext === '.html' && generatedCssHref) {
         let entry = htmlCache.get(file)
         if (!entry || entry.mtimeMs !== fileMtimeMs) {
-          const html = fs.readFileSync(file, 'utf8')
+          let rawHtml: string
+          try {
+            rawHtml = fs.readFileSync(file, 'utf8')
+          }
+          catch {
+            return notFound()
+          }
+          const html = rawHtml
             .replaceAll('href="/_stx/generated.css"', `href="${generatedCssHref}"`)
             .replaceAll("href='/_stx/generated.css'", `href='${generatedCssHref}'`)
           entry = { mtimeMs: fileMtimeMs, html, etag }
@@ -353,7 +414,33 @@ export async function startAgentServer(options: AgentServerOptions) {
  *
  * `bun app/Desktop/server.ts` still runs it directly against a local `dist/`.
  */
+let processGuardsInstalled = false
+
+function installProcessErrorGuards(): void {
+  if (processGuardsInstalled) return
+  processGuardsInstalled = true
+  process.on('unhandledRejection', (reason) => {
+    const err = reason instanceof Error ? reason : new Error(String(reason))
+    void captureBugHQError({
+      type: err.name || 'UnhandledRejection',
+      message: err.message,
+      stack: err.stack,
+      source: 'agent',
+    }).catch(() => {})
+  })
+  process.on('uncaughtException', (err) => {
+    void captureBugHQError({
+      type: err.name || 'UncaughtException',
+      message: err.message,
+      stack: err.stack,
+      source: 'agent',
+    }).catch(() => {})
+  })
+}
+
 export async function runAgent(): Promise<void> {
+  installProcessErrorGuards()
+
   const webRoot = process.env.SYSTEM_CLEANER_WEB_ROOT
     ?? path.resolve(path.dirname(process.execPath), '../Resources/web')
 

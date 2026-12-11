@@ -23,19 +23,24 @@ function resolveDatabasePath(): string {
   return path.resolve(process.cwd(), 'database/stacks.sqlite')
 }
 
-export function sqlite(): Database {
-  const target = resolveDatabasePath()
-  if (cachedDb && cachedPath === target)
-    return cachedDb
+export function closeSqlite(): void {
   if (cachedDb) {
     try { cachedDb.close() }
     catch {}
     cachedDb = null
     cachedPath = null
   }
+}
+
+export function sqlite(): Database {
+  const target = resolveDatabasePath()
+  if (cachedDb && cachedPath === target)
+    return cachedDb
+  closeSqlite()
   fs.mkdirSync(path.dirname(target), { recursive: true })
   const db = new Database(target)
   db.run('PRAGMA journal_mode = WAL')
+  db.run('PRAGMA synchronous = NORMAL')
   db.run('PRAGMA busy_timeout = 5000')
   cachedPath = target
   cachedDb = db
