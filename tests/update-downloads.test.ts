@@ -113,6 +113,7 @@ describe('picking up a download that outlived its process', () => {
       updateUrl: 'https://example.invalid/update.json',
       currentVersion: '1.0.0',
       appPath: '/Applications/Nothing.app',
+      allowUnsignedUpdates: true,
     })
     expect('downloadPath' in instance).toBe(true)
     expect('verifiedDownloadPath' in instance).toBe(true)
