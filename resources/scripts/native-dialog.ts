@@ -145,15 +145,21 @@ async function nativeConfirm(options: ConfirmOptions): Promise<boolean> {
       return false
   }
 
-  const raw = await whileUserDecides(() => showMessageBox({
-    type: options.destructive ? 'warning' : 'question',
-    title: APP_NAME,
-    message: options.title,
-    detail: options.message,
-    buttons,
-    cancelButton: CANCEL,
-  }))
-  const { response } = raw as { response?: number }
+  let raw: unknown
+  try {
+    raw = await whileUserDecides(() => showMessageBox({
+      type: options.destructive ? 'warning' : 'question',
+      title: APP_NAME,
+      message: options.title,
+      detail: options.message,
+      buttons,
+      cancelButton: CANCEL,
+    }))
+  }
+  catch {
+    return false
+  }
+  const { response } = (raw && typeof raw === 'object' ? raw : {}) as { response?: number }
 
   const confirmed = typeof response === 'number' && buttons[response] === buttons[0]
   return confirmed ? await verifyBiometricIfRequired(options) : false
@@ -162,13 +168,20 @@ async function nativeConfirm(options: ConfirmOptions): Promise<boolean> {
 /** Report something that already happened and cannot be undone from here. */
 async function nativeAlert(title: string, message?: string): Promise<void> {
   hapticNotification('error')
-  await showMessageBox({
-    type: 'error',
-    title: APP_NAME,
-    message: title,
-    detail: message,
-    buttons: ['OK'],
-  })
+  try {
+    await showMessageBox({
+      type: 'error',
+      title: APP_NAME,
+      message: title,
+      detail: message,
+      buttons: ['OK'],
+    })
+  }
+  catch {
+    // Fall back to console warning if the dialog bridge is unavailable.
+    if (typeof console !== 'undefined')
+      console.warn(`[${APP_NAME}] ${title}${message ? `: ${message}` : ''}`)
+  }
 }
 
 /**
@@ -318,11 +331,20 @@ export interface AwayNotice {
   minMs?: number
 }
 
+async function readJsonSafe<T>(response: Response): Promise<T | null> {
+  try {
+    return await response.json() as T
+  }
+  catch {
+    return null
+  }
+}
+
 let cachedNativeTray: Promise<boolean> | undefined
 
 function isNativeTraySession(): Promise<boolean> {
   cachedNativeTray ??= fetch('/api/platform', { method: 'POST', cache: 'no-store' })
-    .then(response => response.json() as Promise<{ nativeTray?: boolean }>)
+    .then(async response => (response.ok ? await readJsonSafe<{ nativeTray?: boolean }>(response) : null))
     .then(data => Boolean(data?.nativeTray))
     .catch(() => {
       cachedNativeTray = undefined
@@ -455,30 +477,56 @@ async function nativeNotify(message: string, options: NativeNotifyOptions | stri
   return delivered
 }
 
-/** Reveal a path in Finder via native NSWorkspace first, falling back to the local agent. */
+/**
+ * Reveal a path in Finder via the local agent first so existence is verified,
+ * real errors surface, and Finder is activated cleanly via `/usr/bin/open -R`
+ * without relying on the fire-and-forget Craft shell bridge. Falls back to
+ * native NSWorkspace (`shell.showInFinder`) when the agent cannot open Finder
+ * (e.g. inside the Mac App Store sandbox) and the item was not reported missing.
+ */
 async function revealPath(targetPath: string): Promise<void> {
   if (!targetPath) return
-  if (nativeWindow.available) {
+  let agentError = ''
+  let missing = false
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10_000)
+  try {
+    const response = await fetch('/api/reveal-in-finder', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: targetPath }),
+      signal: controller.signal,
+    })
+    const result = await readJsonSafe<{ success?: boolean, error?: string }>(response)
+    if (response.ok && result?.success) {
+      hapticSelection()
+      return
+    }
+    missing = response.status === 404
+    agentError = result?.error || (response.ok ? 'Could not reveal this item' : `Could not reveal this item (HTTP ${response.status})`)
+  }
+  catch (error) {
+    agentError = error instanceof Error && error.name === 'AbortError'
+      ? 'Finder took too long to respond'
+      : (error instanceof Error ? error.message : 'Could not open Finder')
+  }
+  finally {
+    clearTimeout(timer)
+  }
+
+  if (!missing && nativeWindow.available) {
     try {
       await shell.showInFinder(targetPath)
       hapticSelection()
       return
     }
     catch {
-      // Fall through to the local agent route.
+      // Fall through to alert with the agent error.
     }
   }
-  try {
-    const response = await fetch('/api/reveal-in-finder', {
-      method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: targetPath }),
-    })
-    const result = await response.json()
-    if (!response.ok || !result.success) throw new Error(result.error || 'Could not reveal this item')
-    hapticSelection()
-  }
-  catch (error) {
-    await nativeAlert('Could not reveal this item', error instanceof Error ? error.message : 'Could not open Finder')
-  }
+
+  await nativeAlert('Could not reveal this item', agentError || 'Could not open Finder')
 }
 
 /** Open a file or app with its default macOS handler via NSWorkspace. */

@@ -10,8 +10,10 @@ import {
   capabilities,
   classifyByGit,
   EDITION,
+  execFile,
   HOME_GRANTED,
   realHomeFolder,
+  safeLstat,
   SANDBOX_LIMITS,
   SANDBOXED,
   sandboxLimit,
@@ -196,8 +198,19 @@ function refuseInSandbox(feature: string): Response | null {
  * symlinks and sensitive segments — fine for delete operations, wrong
  * for things like "open this in Finder".
  */
+const MAC_OPEN = '/usr/bin/open';
+const REVEAL_ALLOWED_ROOTS = isWindows
+  ? [
+      HOME,
+      process.env.ProgramFiles || 'C:\\Program Files',
+      process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)',
+      process.env.PROGRAMDATA || 'C:\\ProgramData',
+      process.env.TEMP || path.join(HOME, 'AppData', 'Local', 'Temp'),
+    ]
+  : [HOME, '/Applications', '/Volumes', '/Library', '/System/Library', '/Users/Shared', '/private/var', '/private/tmp', '/tmp', '/opt'];
+
 function pathInAllowedRoots(p: string, roots: string[]): boolean {
-  if (!path.isAbsolute(p)) return false;
+  if (!path.isAbsolute(p) || p.includes('\0')) return false;
   const resolved = path.resolve(p);
   return roots.some((root) => {
     const resolvedRoot = path.resolve(root);
@@ -678,23 +691,26 @@ export default async function (router: Router) {
     const { path: target } = body;
     if (typeof target !== 'string' || !target) return badRequest('No path');
 
-    // Require absolute paths so a relative input like "../../etc" can't
-    // be resolved against the server's CWD into something out of scope.
-    if (!path.isAbsolute(target)) return badRequest('Path must be absolute', 400);
+    // Require absolute paths without NUL bytes so relative input like "../../etc"
+    // cannot be resolved against the server's CWD into something out of scope.
+    if (!path.isAbsolute(target) || target.includes('\0')) return badRequest('Path must be absolute', 400);
 
-    if (!pathInAllowedRoots(target, [HOME, '/Applications', '/Volumes'])) {
+    if (!pathInAllowedRoots(target, REVEAL_ALLOWED_ROOTS)) {
       return badRequest('Outside allowed scope', 403);
     }
 
     const resolved = path.resolve(target);
-    if (!fs.existsSync(resolved)) return badRequest('This item no longer exists. Rescan to refresh the list.', 404);
+    // Use lstat so broken symlinks can still be revealed in Finder.
+    const stat = safeLstat(resolved);
+    if (!stat) return badRequest('This item no longer exists. Rescan to refresh the list.', 404);
     try {
       const command = process.platform === 'win32'
         ? ['explorer.exe', `/select,${resolved}`]
-        : ['/usr/bin/open', '-R', resolved];
-      const child = Bun.spawn(command, { stdout: 'ignore', stderr: 'pipe' });
-      const [exitCode, error] = await Promise.all([child.exited, new Response(child.stderr).text()]);
-      if (exitCode !== 0) return badRequest(error.trim() || 'Could not reveal this item in Finder', 500);
+        : process.platform === 'darwin'
+          ? [MAC_OPEN, '-R', resolved]
+          : ['xdg-open', stat.isDirectory() ? resolved : path.dirname(resolved)];
+      const result = await execFile(command, { timeout: 10_000 });
+      if (!result.ok) return badRequest(result.stderr || 'Could not reveal this item in Finder', 500);
       return Response.json({ success: true });
     }
     catch (error) {
@@ -1648,9 +1664,8 @@ export default async function (router: Router) {
     if (!page) return badRequest('Unknown browser', 404);
 
     try {
-      const proc = Bun.spawn(['open', '-a', page.app, page.url], { stdout: 'ignore', stderr: 'ignore' });
-      const exitCode = await proc.exited;
-      if (exitCode !== 0)
+      const result = await execFile([MAC_OPEN, '-a', page.app, page.url], { timeout: 10_000 });
+      if (!result.ok)
         return Response.json({ success: false, error: `Could not open ${page.app}` });
     }
     catch {
@@ -2031,12 +2046,11 @@ export default async function (router: Router) {
 
   await router.post('/open-software-update', async () => {
     try {
-      const proc = Bun.spawn(
-        ['open', 'x-apple.systempreferences:com.apple.Software-Update-Settings.extension'],
-        { stdout: 'ignore', stderr: 'ignore' },
+      const result = await execFile(
+        [MAC_OPEN, 'x-apple.systempreferences:com.apple.Software-Update-Settings.extension'],
+        { timeout: 10_000 },
       );
-      const exitCode = await proc.exited;
-      return Response.json({ success: exitCode === 0 });
+      return Response.json({ success: result.ok, error: result.ok ? undefined : (result.stderr || 'Could not open System Settings') });
     }
     catch (err: any) {
       return Response.json({ success: false, error: err.message || 'Could not open System Settings' });
@@ -2056,12 +2070,11 @@ export default async function (router: Router) {
    */
   await router.post('/open-privacy-settings', async () => {
     try {
-      const proc = Bun.spawn(
-        ['open', 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles'],
-        { stdout: 'ignore', stderr: 'ignore' },
+      const result = await execFile(
+        [MAC_OPEN, 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles'],
+        { timeout: 10_000 },
       );
-      const exitCode = await proc.exited;
-      return Response.json({ success: exitCode === 0 });
+      return Response.json({ success: result.ok, error: result.ok ? undefined : (result.stderr || 'Could not open System Settings') });
     }
     catch (err: any) {
       return Response.json({ success: false, error: err.message || 'Could not open System Settings' });
@@ -2326,8 +2339,8 @@ export default async function (router: Router) {
     const url = `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension${anchor ? `?${anchor}` : ''}`;
 
     try {
-      const proc = Bun.spawn(['open', url], { stdout: 'ignore', stderr: 'ignore' });
-      return Response.json({ success: (await proc.exited) === 0, anchored: anchor !== '' });
+      const result = await execFile([MAC_OPEN, url], { timeout: 10_000 });
+      return Response.json({ success: result.ok, anchored: anchor !== '', error: result.ok ? undefined : (result.stderr || 'Could not open System Settings') });
     }
     catch (err: any) {
       return Response.json({ success: false, error: err.message || 'Could not open System Settings' });
@@ -2349,10 +2362,14 @@ export default async function (router: Router) {
       : path.join(HOME, 'Library/Application Support/SystemCleaner');
 
     try {
-      const command = isWindows ? ['explorer.exe', dir] : ['open', dir];
-      const proc = Bun.spawn(command, { stdout: 'ignore', stderr: 'ignore' });
-      const exitCode = await proc.exited;
-      return Response.json({ success: exitCode === 0, path: dir });
+      fs.mkdirSync(dir, { recursive: true });
+      const command = isWindows
+        ? ['explorer.exe', dir]
+        : process.platform === 'darwin'
+          ? [MAC_OPEN, dir]
+          : ['xdg-open', dir];
+      const result = await execFile(command, { timeout: 10_000 });
+      return Response.json({ success: result.ok, path: dir, error: result.ok ? undefined : (result.stderr || 'Could not open app data folder') });
     }
     catch (err: any) {
       return Response.json({ success: false, path: dir, error: err?.message || 'Could not open app data folder' });
@@ -2361,9 +2378,8 @@ export default async function (router: Router) {
 
   await router.post('/open-app-store-updates', async () => {
     try {
-      const proc = Bun.spawn(['open', 'macappstore://showUpdatesPage'], { stdout: 'ignore', stderr: 'ignore' });
-      const exitCode = await proc.exited;
-      return Response.json({ success: exitCode === 0 });
+      const result = await execFile([MAC_OPEN, 'macappstore://showUpdatesPage'], { timeout: 10_000 });
+      return Response.json({ success: result.ok, error: result.ok ? undefined : (result.stderr || 'Could not open App Store') });
     }
     catch (err: any) {
       return Response.json({ success: false, error: err.message || 'Could not open App Store' });
