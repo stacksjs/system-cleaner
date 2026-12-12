@@ -45,7 +45,7 @@
     "@ts-charts/format": "^0.2.9",
     "@ts-charts/scale": "^0.2.9",
     "@ts-charts/shape": "^0.2.9",
-    "stacks": "^0.75.823"
+    "stacks": "^0.75.829"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "^5.3.1",
