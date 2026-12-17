@@ -51,7 +51,7 @@
     "@fontsource-variable/geist": "^5.3.1",
     "@iconify-json/f7": "^1.2.2",
     "better-dx": "^0.2.47",
-    "puppeteer": "^24.43.1"
+    "puppeteer": "^26.3.0"
   },
   "patchedDependencies": {
     "@stacksjs/actions@0.75.777": "patches/@stacksjs%2Factions@0.75.777.patch"
