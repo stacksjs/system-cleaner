@@ -198,7 +198,13 @@ async function trackRemoval<T extends RemovalResult>(
     stats: [],
     failedCount: 0,
   }
-  publish(entry)
+  let publishedRunning = false
+  const showRunningTimer = setTimeout(() => {
+    if (entry.state === 'running') {
+      publishedRunning = true
+      publish(entry)
+    }
+  }, 450)
   try {
     const result = await run((done, meta) => {
       entry = {
@@ -208,17 +214,25 @@ async function trackRemoval<T extends RemovalResult>(
         freedSoFar: typeof meta?.freedBytes === 'number' ? meta.freedBytes : entry.freedSoFar,
         elapsedText: formatElapsed(startedAt),
       }
-      publish(entry)
+      if (publishedRunning || (entry.total && done > 0)) {
+        publishedRunning = true
+        publish(entry)
+      }
     })
+    if (typeof clearTimeout === 'function') clearTimeout(showRunningTimer)
     const { madeChanges, ...summary } = summarize(result, entry)
     entry = { ...entry, ...summary, current: '', elapsedText: formatElapsed(startedAt) }
-    // Clean completions deliver their result as a native macOS Notification
-    // Center banner rather than leaving a static in-app toast bar docked at
-    // the bottom of the window. Partial/failed runs stay in the panel so the
-    // user can inspect failed paths, copy details, or send a bug report.
-    if (summary.state === 'complete' && summary.issues.length === 0) {
+    // Deliver completions and issue-free results as native macOS Notification
+    // Center banners instead of leaving floating in-app toast cards on screen.
+    // Only keep an in-app diagnostic sheet when there are inspectable per-path
+    // failures or BugHQ details the user can review.
+    if ((summary.state === 'complete' || summary.issues.length === 0) && summary.state !== 'failed') {
       removeEntry(entry.id)
-      hapticNotification('success')
+      hapticNotification(summary.state === 'complete' ? 'success' : 'warning')
+    }
+    else if (summary.state === 'failed' && summary.issues.length === 0) {
+      removeEntry(entry.id)
+      hapticNotification('error')
     }
     else {
       publish(entry)
@@ -226,7 +240,7 @@ async function trackRemoval<T extends RemovalResult>(
       if (summary.state === 'failed' && typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus())
         bounceDock('critical')
     }
-    if (madeChanges || summary.state === 'failed') {
+    if (madeChanges || summary.state === 'failed' || summary.state === 'partial') {
       const title = summary.state === 'complete'
         ? entry.finished
         : summary.state === 'partial'
@@ -234,7 +248,10 @@ async function trackRemoval<T extends RemovalResult>(
           : 'Removal couldn’t finish'
       const subtitle = entry.target && entry.target !== title ? entry.target : undefined
       const detail = summary.state === 'complete' ? summary.detail : `${entry.target} · ${summary.detail}`
-      void window.notifyCleanup(title, detail, subtitle)
+      if (summary.state === 'failed' && typeof window.nativeNotify === 'function')
+        void window.nativeNotify(detail, { title, subtitle, type: 'error' })
+      else
+        void window.notifyCleanup(title, detail, subtitle)
     }
     if ((summary.state === 'partial' || summary.state === 'failed') && entry.issues.length > 0) {
       const id = entry.id
@@ -248,6 +265,7 @@ async function trackRemoval<T extends RemovalResult>(
     return result
   }
   catch (error) {
+    if (typeof clearTimeout === 'function') clearTimeout(showRunningTimer)
     const rawMessage = error instanceof Error && error.message ? error.message : ''
     const formatted = formatReadableError(rawMessage, 'Couldn’t confirm the result. Refresh the list before trying again.')
     entry = {
@@ -448,6 +466,14 @@ function removalActivityPanel() {
       entries = entries.filter(entry => entry.id !== id || entry.state === 'running')
       syncElapsedTimer()
       activityChanged.dispatchEvent(new Event('change'))
+    },
+    dismissAll() {
+      entries = entries.filter(entry => entry.state === 'running')
+      syncElapsedTimer()
+      activityChanged.dispatchEvent(new Event('change'))
+    },
+    dismissibleCount() {
+      return this.entries.filter((entry: RemovalEntry) => entry.state !== 'running').length
     },
     async askToShare(id: number) {
       if (!(await canReport())) {

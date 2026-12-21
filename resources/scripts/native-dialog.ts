@@ -369,15 +369,37 @@ async function deliverSystemNotification(
   if (nativeWindow.available && typeof BroadcastChannel === 'function') {
     // Craft sends async permission replies to the primary webview. In the
     // direct macOS app that is the tray, even while the dashboard has focus.
+    // Wait briefly for an acknowledgement from the tray webview; if it is
+    // asleep or not mounted yet, fall back to direct delivery so notifications
+    // are never silently dropped.
     if (await isNativeTraySession()) {
-      const tray = new BroadcastChannel(TRAY_CHANNEL)
-      const payload: Record<string, unknown> = { action, title, body }
-      if (subtitle) payload.subtitle = subtitle
-      if (options?.sound) payload.sound = options.sound
-      if (options?.route) payload.route = options.route
-      tray.postMessage(payload)
-      tray.close()
-      return true
+      const replyId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random()}`
+      const relayed = await new Promise<boolean>((resolve) => {
+        const tray = new BroadcastChannel(TRAY_CHANNEL)
+        let settled = false
+        const finish = (ok: boolean) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          try { tray.close() }
+          catch {}
+          resolve(ok)
+        }
+        const timer = setTimeout(() => finish(false), 350)
+        tray.addEventListener?.('message', (event: MessageEvent) => {
+          const data = event.data as { action?: string, replyId?: string, delivered?: boolean } | undefined
+          if (data?.action === 'notice-ack' && data.replyId === replyId)
+            finish(data.delivered === true)
+        })
+        const payload: Record<string, unknown> = { action, replyId, title, body }
+        if (subtitle) payload.subtitle = subtitle
+        if (options?.sound) payload.sound = options.sound
+        if (options?.route) payload.route = options.route
+        tray.postMessage(payload)
+      })
+      if (relayed) return true
     }
   }
   if (action === 'cleanup-notice')
@@ -453,16 +475,20 @@ async function nativeNotify(message: string, options: NativeNotifyOptions | stri
   if (type === 'error') {
     const formatted = formatReadableError(text)
     displayText = formatted.readable
-    const reporter = (typeof window !== 'undefined'
-      ? (window as unknown as { reportErrorNotice?: (input: { title?: string, message: string, technical?: string, category?: string }) => unknown }).reportErrorNotice
-      : undefined)
-    if (typeof reporter === 'function') {
-      reporter({
-        title,
-        message: formatted.readable,
-        technical: formatted.technical,
-        category: opts.subtitle || 'SystemCleaner',
-      })
+    // Only open the in-app diagnostic / BugHQ card for genuine internal bugs;
+    // ordinary operational errors deliver cleanly as native macOS notifications.
+    if (formatted.isInternalBug) {
+      const reporter = (typeof window !== 'undefined'
+        ? (window as unknown as { reportErrorNotice?: (input: { title?: string, message: string, technical?: string, category?: string }) => unknown }).reportErrorNotice
+        : undefined)
+      if (typeof reporter === 'function') {
+        reporter({
+          title,
+          message: formatted.readable,
+          technical: formatted.technical,
+          category: opts.subtitle || 'SystemCleaner',
+        })
+      }
     }
   }
 

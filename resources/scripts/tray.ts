@@ -23,7 +23,9 @@ const host = (window as unknown as { craft?: TrayHost }).craft
 const dashboardChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('systemcleaner-dashboard') : null
 
 function report(error: unknown): void {
-  window.dispatchEvent(new CustomEvent('systemcleaner:tray-error', { detail: error instanceof Error ? error.message : 'Could not open the window. Please try again.' }))
+  const message = error instanceof Error ? error.message : 'Could not open the window. Please try again.'
+  window.dispatchEvent(new CustomEvent('systemcleaner:tray-error', { detail: message }))
+  void sendNativeNotice('SystemCleaner', message, 'Menu Bar', { sound: 'Basso' })
 }
 
 function hide(): void { host?.window?.hide?.() }
@@ -198,7 +200,7 @@ async function install(): Promise<void> {
   const item = (title: string, action: string): TrayMenuItem => ({ title, label: title, action })
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(TRAY_CHANNEL) : null
   channel?.addEventListener('message', event => {
-    const data = event.data as { action?: string, title?: unknown, body?: unknown, subtitle?: unknown, sound?: unknown, route?: unknown } | undefined
+    const data = event.data as { action?: string, replyId?: string, title?: unknown, body?: unknown, subtitle?: unknown, sound?: unknown, route?: unknown } | undefined
     if (!data) return
     if (data.action === 'show') host.window?.show?.()
     if ((data.action === 'cleanup-notice' || data.action === 'system-notice') && typeof data.title === 'string' && typeof data.body === 'string') {
@@ -206,10 +208,12 @@ async function install(): Promise<void> {
       const sound = typeof data.sound === 'string' ? data.sound : undefined
       const route = typeof data.route === 'string' ? data.route : undefined
       const opts = sound || route ? { ...(sound ? { sound } : {}), ...(route ? { route } : {}) } : undefined
-      if (data.action === 'cleanup-notice')
-        void postCleanupNotice(data.title, data.body, subtitle, opts)
-      else
-        void sendNativeNotice(data.title, data.body, subtitle, opts)
+      const send = data.action === 'cleanup-notice'
+        ? postCleanupNotice(data.title, data.body, subtitle, opts)
+        : sendNativeNotice(data.title, data.body, subtitle, opts)
+      void send.then((delivered) => {
+        if (data.replyId) channel.postMessage({ action: 'notice-ack', replyId: data.replyId, delivered })
+      })
     }
   })
 

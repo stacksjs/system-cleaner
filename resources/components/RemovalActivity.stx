@@ -7,6 +7,9 @@
 <section class='removal-activity' x-data='removalActivityPanel()' x-destroy='stop()'
          x-cloak aria-label='Removal activity'>
   <span class='sr-only' role='status' aria-atomic='true' x-text='announcement'></span>
+  <div class='removal-clear-row' x-show='dismissibleCount() > 1' x-cloak>
+    <button type='button' class='removal-clear-all' @click='dismissAll()'>Clear all</button>
+  </div>
   <template x-for='entry in entries' :key='entry.id'>
     <article class='flex gap-3 items-start removal-entry' :data-state='entry.state'>
       <div class='grid place-items-center shrink-0 removal-icon' aria-hidden='true'>

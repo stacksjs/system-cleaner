@@ -87,7 +87,7 @@
     if (this.scanning) return 'Scanning for threats';
     if (this.auditing) return 'Auditing Mac security';
     if (this.wafTesting) return 'Testing firewall rules';
-    if (this.scanReport && this.scanReport.infected > 0) return this.scanReport.infected + ' threat(s) found';
+    if (this.scanReport && this.scanReport.infected > 0) return this.scanReport.infected + (this.scanReport.infected === 1 ? ' threat found' : ' threats found');
     if (this.auditReport) return 'Security score ' + this.auditReport.score;
     var av = this.status && this.status.antivirus && this.status.antivirus.available;
     var waf = this.status && this.status.waf && this.status.waf.available;
@@ -115,6 +115,17 @@
     this.scanPath = p;
   },
 
+  async chooseScanFolder() {
+    if (typeof window.nativeChooseFolder !== 'function') return;
+    var picked = await window.nativeChooseFolder('Choose a folder to scan for malware');
+    if (picked) this.scanPath = picked;
+  },
+
+  notify(msg, type) {
+    if (typeof window.nativeNotify === 'function')
+      void window.nativeNotify(msg, { type: type || 'info', subtitle: 'Anti-Virus & Firewall', route: '/app/security' });
+  },
+
   runScan() {
     var self = this;
     if (this.scanning) return;
@@ -124,12 +135,17 @@
       self.scanning = false;
       if (!r || !r.success) {
         self.scanError = (r && r.error) || 'Malware scan failed.';
+        self.notify(self.scanError, 'error');
         return;
       }
       self.scanReport = r.report;
+      var found = (r.report && r.report.infected) || 0;
+      if (found > 0) self.notify(found + (found === 1 ? ' threat detected' : ' threats detected') + ' in ' + (r.report.targetPath || 'scan'), 'error');
+      else self.notify('No threats found (' + ((r.report && r.report.scanned) || 0) + ' files scanned).', 'success');
     }).catch(function() {
       self.scanning = false;
       self.scanError = 'Malware scan could not complete.';
+      self.notify(self.scanError, 'error');
     });
   },
 
@@ -142,12 +158,15 @@
       self.auditing = false;
       if (!r || !r.success) {
         self.auditError = (r && r.error) || 'Host security audit failed.';
+        self.notify(self.auditError, 'error');
         return;
       }
       self.auditReport = r.report;
+      self.notify('Mac security score: ' + (r.report?.score ?? 0) + '/100 (' + (r.report?.label || 'Done') + ').', 'success');
     }).catch(function() {
       self.auditing = false;
       self.auditError = 'Host security audit could not complete.';
+      self.notify(self.auditError, 'error');
     });
   },
 
@@ -169,12 +188,15 @@
       self.wafTesting = false;
       if (!r || !r.success) {
         self.wafError = (r && r.error) || 'WAF validation failed.';
+        self.notify(self.wafError, 'error');
         return;
       }
       self.wafReport = r.report;
+      self.notify(r.report?.valid ? ('Firewall rules valid · ' + (r.report?.decision || 'Checked')) : 'Firewall rule validation failed.', r.report?.valid ? 'success' : 'error');
     }).catch(function() {
       self.wafTesting = false;
       self.wafError = 'WAF check could not complete.';
+      self.notify(self.wafError, 'error');
     });
   },
 
@@ -230,7 +252,7 @@
         <div class='card'>
           <div class='card-label'>Firewall</div>
           <div class='card-value' x-text="status?.waf?.available ? 'Ready' : 'Unavailable'">-</div>
-          <div class='card-detail' x-text="status?.waf?.configPaths?.length ? (status.waf.configPaths.length + ' local rule config(s) detected') : 'Validate & test firewall rules inline'"></div>
+          <div class='card-detail' x-text="status?.waf?.configPaths?.length ? (status.waf.configPaths.length + (status.waf.configPaths.length === 1 ? ' local rule config detected' : ' local rule configs detected')) : 'Validate & test firewall rules inline'"></div>
         </div>
         <div class='card'>
           <div class='card-label'>macOS Firewall</div>
@@ -240,7 +262,7 @@
         <div class='card'>
           <div class='card-label'>Mac Security</div>
           <div class='card-value' x-text="auditReport ? (auditReport.score + '/100') : 'Ready'">Ready</div>
-          <div class='card-detail' x-text="auditReport ? (auditReport.findings.length + ' finding(s) · ' + auditReport.label) : 'Run a fast Mac security audit'"></div>
+          <div class='card-detail' x-text="auditReport ? (auditReport.findings.length + (auditReport.findings.length === 1 ? ' finding' : ' findings') + ' · ' + auditReport.label) : 'Run a fast Mac security audit'"></div>
         </div>
       </div>
 
@@ -271,6 +293,9 @@
                 <button type='button' class='btn btn-sm' @click="pickScanPreset('~/Downloads')" :disabled='scanning'>Downloads</button>
                 <button type='button' class='btn btn-sm' @click="pickScanPreset('~/Desktop')" :disabled='scanning'>Desktop</button>
                 <button type='button' class='btn btn-sm' @click="pickScanPreset('/Applications')" :disabled='scanning'>Applications</button>
+                <button type='button' class='btn btn-icon btn-sm' @click='chooseScanFolder()' :disabled='scanning'>
+                  <span class='i-f7-folder' aria-hidden='true'></span>Choose&hellip;
+                </button>
               </div>
             </div>
             <div class='flex flex-wrap gap-2 items-center'>
@@ -292,7 +317,7 @@
 
           <div class='vpn-setup' style='margin-top: 14px;' x-show='scanReport' x-cloak>
             <div class='flex gap-2 items-center justify-between'>
-              <h3 x-text="scanReport?.infected > 0 ? (scanReport.infected + ' threat(s) detected') : 'No threats found'"></h3>
+              <h3 x-text="scanReport?.infected > 0 ? (scanReport.infected + (scanReport.infected === 1 ? ' threat detected' : ' threats detected')) : 'No threats found'"></h3>
               <span :class="scanReport?.infected > 0 ? 'badge badge-red' : 'badge badge-green'" x-text="(scanReport?.scanned || 0) + ' scanned · ' + (scanReport?.durationMs || 0) + 'ms'"></span>
             </div>
             <p x-text="scanReport ? ('Target: ' + scanReport.targetPath) : ''"></p>
@@ -317,7 +342,7 @@
           <div class='vpn-setup' style='margin-top: 14px;' x-show='auditReport' x-cloak>
             <div class='flex gap-2 items-center justify-between'>
               <h3 x-text="'Host Audit · ' + (auditReport?.score ?? 0) + '/100 (' + (auditReport?.label || '') + ')'"></h3>
-              <span class='badge badge-blue' x-text="(auditReport?.findings?.length || 0) + ' finding(s)'"></span>
+              <span class='badge badge-blue' x-text="(auditReport?.findings?.length || 0) + ((auditReport?.findings?.length || 0) === 1 ? ' finding' : ' findings')"></span>
             </div>
             <p x-show='!auditReport?.findings?.length'>No persistence, privilege, or hardening issues reported.</p>
             <template x-if='auditReport?.findings?.length'>
@@ -403,7 +428,7 @@
 
           <div class='vpn-setup' style='margin-top: 14px;' x-show='wafReport' x-cloak>
             <div class='flex gap-2 items-center justify-between'>
-              <h3 x-text="wafReport?.valid ? ('Valid · ' + (wafReport.ruleCount ?? 0) + ' rule(s)') : 'Validation failed'"></h3>
+              <h3 x-text="wafReport?.valid ? ('Valid · ' + (wafReport.ruleCount ?? 0) + ((wafReport.ruleCount ?? 0) === 1 ? ' rule' : ' rules')) : 'Validation failed'"></h3>
               <span :class="wafReport?.decision === 'BLOCKED' ? 'badge badge-red' : (wafReport?.decision === 'ALLOWED' ? 'badge badge-green' : 'badge badge-gray')" x-show='wafReport?.decision' x-text='wafReport?.decision'></span>
             </div>
             <pre class='vpn-log' x-text="wafReport ? [wafReport.validateOutput, wafReport.testOutput ? ('Test ' + wafReport.method + ' ' + wafReport.uri + ' → ' + wafReport.testOutput) : ''].filter(Boolean).join('\n') : ''"></pre>

@@ -2440,9 +2440,9 @@ export default async function (router: Router) {
     const body = await readJsonBody<{ title?: unknown, body?: unknown, subtitle?: unknown, sound?: unknown }>(req);
     if (body === null) return badJson();
 
-    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 200) : '';
-    const message = typeof body.body === 'string' ? body.body.trim().slice(0, 400) : '';
-    const subtitle = typeof body.subtitle === 'string' ? body.subtitle.trim().slice(0, 120) : '';
+    const title = typeof body.title === 'string' ? body.title.replace(/[\r\n]+/g, ' ').trim().slice(0, 200) : '';
+    const message = typeof body.body === 'string' ? body.body.replace(/[\r\n]+/g, ' ').trim().slice(0, 400) : '';
+    const subtitle = typeof body.subtitle === 'string' ? body.subtitle.replace(/[\r\n]+/g, ' ').trim().slice(0, 120) : '';
     const rawSound = typeof body.sound === 'string' ? body.sound.trim() : '';
     if (!title) return badRequest('Notification title is required');
 

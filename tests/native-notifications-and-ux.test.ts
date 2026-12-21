@@ -80,6 +80,7 @@ describe('native macOS notifications across the app', () => {
       setInterval,
       clearInterval,
       setTimeout,
+      clearTimeout,
       fetch: async () => new Response(JSON.stringify({ success: true, configured: true })),
     })
 
@@ -349,5 +350,86 @@ describe('native macOS notifications across the app', () => {
 
     const apps = await Bun.file('resources/components/UninstallPanel.stx').text()
     expect(apps).toContain('exportCsv()')
+  })
+
+  it('delivers ordinary errors purely as native notifications without spawning in-app cards', async () => {
+    const displayed: Array<Record<string, unknown>> = []
+    const inAppReported: Array<Record<string, unknown>> = []
+    const browser: Record<string, unknown> = {
+      reportErrorNotice: (input: Record<string, unknown>) => { inAppReported.push(input) },
+      craft: {
+        window: {},
+        notifications: {
+          getPermissionStatus: async () => 'authorized',
+          requestPermission: async () => true,
+          show: async (notice: Record<string, unknown>) => { displayed.push(notice) },
+        },
+      },
+    }
+
+    runInNewContext(await Bun.file('public/native-dialog.js').text(), {
+      window: browser,
+      globalThis: browser,
+      crypto,
+      document: { hasFocus: () => true },
+      location: { pathname: '/app/cleanup' },
+      fetch: async () => Response.json({ nativeTray: false }),
+      BroadcastChannel: class {
+        postMessage() {}
+        close() {}
+      },
+    })
+
+    const nativeNotify = browser.nativeNotify as (msg: string, opts?: Record<string, unknown>) => Promise<boolean>
+
+    // Ordinary operational error -> native notification only, no in-app popup card.
+    expect(await nativeNotify('Could not open Chrome', { type: 'error', subtitle: 'Browser Extensions' })).toBe(true)
+    expect(displayed).toHaveLength(1)
+    expect(inAppReported).toHaveLength(0)
+
+    // Genuine internal JS crash -> native notification AND diagnostic report card.
+    expect(await nativeNotify("TypeError: Cannot read properties of undefined (reading 'foo')", { type: 'error', subtitle: 'Disk Usage' })).toBe(true)
+    expect(displayed).toHaveLength(2)
+    expect(inAppReported).toHaveLength(1)
+  })
+
+  it('falls back to /api/notify when Craft notification permission is denied', async () => {
+    const agentPayloads: Array<Record<string, unknown>> = []
+    const craftShown: unknown[] = []
+    const browser: Record<string, unknown> = {
+      craft: {
+        window: {},
+        notifications: {
+          getPermissionStatus: async () => 'denied',
+          requestPermission: async () => false,
+          show: async (notice: unknown) => { craftShown.push(notice) },
+        },
+      },
+    }
+
+    runInNewContext(await Bun.file('public/native-dialog.js').text(), {
+      window: browser,
+      globalThis: browser,
+      crypto,
+      document: { hasFocus: () => true },
+      location: { pathname: '/app/cleanup' },
+      fetch: async (url: string, init?: { body?: string }) => {
+        if (url === '/api/notify') {
+          agentPayloads.push(JSON.parse(String(init?.body || '{}')))
+          return Response.json({ success: true, delivered: true })
+        }
+        return Response.json({ nativeTray: false })
+      },
+      BroadcastChannel: class {
+        postMessage() {}
+        close() {}
+      },
+    })
+
+    const nativeNotify = browser.nativeNotify as (msg: string, opts?: Record<string, unknown>) => Promise<boolean>
+    expect(await nativeNotify('Trash emptied', { type: 'success', subtitle: 'Quick Clean' })).toBe(true)
+    expect(craftShown).toHaveLength(0)
+    expect(agentPayloads).toHaveLength(1)
+    expect(agentPayloads[0]).toMatchObject({ title: 'SystemCleaner', body: 'Trash emptied', subtitle: 'Quick Clean' })
   })
 })

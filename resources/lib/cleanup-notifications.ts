@@ -8,7 +8,13 @@ const MAX_STORED_ROUTES = 30
 let authorization: Promise<boolean> | undefined
 
 interface NativeCraftHost {
-  craft?: { notifications?: { requestPermission?: () => Promise<boolean>, show?: (notice: Record<string, unknown>) => Promise<unknown> } }
+  craft?: {
+    notifications?: {
+      requestPermission?: () => Promise<boolean>
+      getPermissionStatus?: () => Promise<string>
+      show?: (notice: Record<string, unknown>) => Promise<unknown>
+    }
+  }
 }
 
 export interface NativeNoticeOptions {
@@ -90,23 +96,33 @@ export async function sendNativeNotice(
   const craftSound = options?.sound === 'silent' || !soundEnabled ? 'silent' : 'default'
   const agentSound = options?.sound === 'silent' || !soundEnabled ? 'silent' : options?.sound
 
+  const cleanTitle = title.replace(/[\r\n]+/g, ' ').trim()
+  const cleanBody = body.replace(/[\r\n]+/g, ' ').trim()
+  const cleanSubtitle = subtitle ? subtitle.replace(/[\r\n]+/g, ' ').trim() : undefined
+
   if (options?.route)
     rememberNotificationRoute(id, options.route)
 
   if (hasCraftNotifications) {
     try {
-      authorization ??= notifications.requestPermission().finally(() => {
-        authorization = undefined
-      })
-      if (await authorization) {
-        await notifications.show({
-          id,
-          title,
-          body,
-          ...(subtitle ? { subtitle } : {}),
-          sound: craftSound,
+      const getStatus = host?.craft?.notifications?.getPermissionStatus
+      const currentStatus = typeof getStatus === 'function'
+        ? String(await getStatus().catch(() => '')).trim().toLowerCase()
+        : ''
+      if (currentStatus !== 'denied') {
+        authorization ??= notifications.requestPermission().finally(() => {
+          authorization = undefined
         })
-        return true
+        if (await authorization) {
+          await notifications.show({
+            id,
+            title: cleanTitle,
+            body: cleanBody,
+            ...(cleanSubtitle ? { subtitle: cleanSubtitle } : {}),
+            sound: craftSound,
+          })
+          return true
+        }
       }
     }
     catch {
@@ -114,7 +130,7 @@ export async function sendNativeNotice(
     }
   }
 
-  return await postAgentNotification(title, body, subtitle, agentSound)
+  return await postAgentNotification(cleanTitle, cleanBody, cleanSubtitle, agentSound)
 }
 
 export async function postCleanupNotice(
