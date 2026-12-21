@@ -604,6 +604,7 @@
     else if (id === 'sc.reveal') window.diskRevealInFinder(s.fullPath);
     else if (id === 'sc.open' && typeof window.openNativePath === 'function') window.openNativePath(s.fullPath);
     else if (id === 'sc.copy') window.diskCopyPath(s.fullPath);
+    else if (id === 'sc.protect') window.diskToggleProtect(s.fullPath, s.name);
     else if (id === 'sc.drill') drillInto(s);
     else if (id === 'sc.trash' && !window.__diskLiveScanning) window.diskDeletePath(s.fullPath, s.name, s.size, 'trash');
     else if (id === 'sc.delete' && !window.__diskLiveScanning) window.diskDeletePath(s.fullPath, s.name, s.size, 'permanent');
@@ -645,15 +646,24 @@
     renderSegments(target);
   };
 
-  // Escape goes up one folder, Space previews the hovered segment in Quick Look,
-  // and Cmd+Backspace deletes the hovered segment (with native confirmation).
+  window.diskUpOne = function() {
+    if (viewStack.length > 0) window.diskUpTo(viewStack.length - 1);
+  };
+
+  // Escape / Backspace / Cmd+ArrowUp goes up one folder, Space previews the
+  // hovered segment in Quick Look, and Cmd+Backspace moves it to Trash.
   if (window._diskKey) window.removeEventListener('keydown', window._diskKey);
   window._diskKey = function(e) {
-    if (menuEl || !document.querySelector('.disk-layout')) return;
+    if (e.defaultPrevented || menuEl || !document.querySelector('.disk-layout')) return;
+    if (readDiskState('diskView') !== 'storage') return;
     var tag = (e.target && e.target.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    if (e.key === 'Escape' && viewStack.length) {
-      window.diskUpTo(viewStack.length - 1);
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
+    var wantsUp = e.key === 'Escape'
+      || (e.key === 'Backspace' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey)
+      || (e.key === 'ArrowUp' && (e.metaKey || e.altKey));
+    if (wantsUp && viewStack.length) {
+      e.preventDefault();
+      window.diskUpOne();
       return;
     }
     var hovered = window.__diskHovered;
@@ -664,6 +674,8 @@
       return;
     }
     if (e.key === 'Backspace' && e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && !window.__diskLiveScanning) {
+      var protectedList = readDiskState('protectedPaths') || [];
+      if (protectedList.includes(hovered.fullPath)) return;
       e.preventDefault();
       window.diskDeletePath(hovered.fullPath, hovered.name, hovered.size, 'trash');
     }
@@ -705,6 +717,8 @@
     closeSegmentMenu();
     if (s.aggregate) return;
 
+    var isProtected = (readDiskState('protectedPaths') || []).includes(s.fullPath);
+    var canRemove = !window.__diskLiveScanning && !isProtected;
     var native = window.craft && window.craft.nativeUI;
     if (native && typeof native.showContextMenu === 'function') {
       pendingMenuTarget = s;
@@ -716,13 +730,14 @@
         { id: 'sc.reveal', title: 'Reveal in Finder', icon: 'folder' },
         { id: 'sc.open', title: 'Open', icon: 'arrow.up.forward.app' },
         { id: 'sc.copy', title: 'Copy Path', icon: 'doc.on.doc' },
+        { id: 'sc.protect', title: isProtected ? 'Remove Protection' : 'Protect', icon: isProtected ? 'lock.open' : 'lock' },
       ];
       if (s.isDir && s.childCount)
         items.push({ id: 'sc.sep1', title: '', type: 'separator' }, { id: 'sc.drill', title: 'Open in Chart', icon: 'chart.pie' });
       items.push(
         { id: 'sc.sep2', title: '', type: 'separator' },
-        { id: 'sc.trash', title: 'Move to Trash…', icon: 'trash', enabled: !window.__diskLiveScanning },
-        { id: 'sc.delete', title: 'Delete Permanently…', icon: 'xmark.circle', enabled: !window.__diskLiveScanning },
+        { id: 'sc.trash', title: isProtected ? 'Protected (Unprotect to Trash)' : 'Move to Trash…', icon: 'trash', enabled: canRemove },
+        { id: 'sc.delete', title: 'Delete Permanently…', icon: 'xmark.circle', enabled: canRemove },
       );
 
       try {
@@ -744,13 +759,14 @@
     header.textContent = s.name;
     menuEl.appendChild(header);
 
-    function addItem(label, danger, onPick) {
+    function addItem(label, danger, onPick, disabled) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'ctx-item' + (danger ? ' is-danger' : '');
       b.setAttribute('role', 'menuitem');
       b.textContent = label;
-      b.addEventListener('click', function() { closeSegmentMenu(); onPick(); });
+      if (disabled) b.disabled = true;
+      b.addEventListener('click', function() { if (disabled) return; closeSegmentMenu(); onPick(); });
       menuEl.appendChild(b);
       return b;
     }
@@ -761,10 +777,11 @@
       menuEl.appendChild(sep);
     }
 
+    addItem('Quick Look', false, function() { window.diskQuickLook(s.fullPath); });
     addItem('Reveal in Finder', false, function() { window.diskRevealInFinder(s.fullPath); });
-    addItem('Copy Path', false, function() {
-      window.diskCopyPath(s.fullPath);
-    });
+    addItem('Open', false, function() { window.diskOpenExternal(s.fullPath); });
+    addItem('Copy Path', false, function() { window.diskCopyPath(s.fullPath); });
+    addItem(isProtected ? 'Remove Protection' : 'Protect', false, function() { window.diskToggleProtect(s.fullPath, s.name); });
 
     if (s.isDir && s.childCount) {
       addSeparator();
@@ -772,14 +789,14 @@
     }
 
     addSeparator();
-    addItem('Move to Trash…', false, function() {
-      if (window.__diskLiveScanning) return;
+    addItem(isProtected ? 'Protected (Unprotect to Trash)' : 'Move to Trash…', false, function() {
+      if (!canRemove) return;
       window.diskDeletePath(s.fullPath, s.name, s.size, 'trash');
-    });
+    }, !canRemove);
     addItem('Delete Permanently…', true, function() {
-      if (window.__diskLiveScanning) return;
+      if (!canRemove) return;
       window.diskDeletePath(s.fullPath, s.name, s.size, 'permanent');
-    });
+    }, !canRemove);
 
     // Offscreen first so it can be measured, then placed. Flipping rather than
     // clamping keeps the corner nearest the pointer anchored, which is what
@@ -801,6 +818,15 @@
   }
 
   window.diskRevealInFinder = function(path) {
+    window.revealPath(path);
+  };
+
+  window.diskOpenExternal = function(path) {
+    if (!path) return;
+    if (typeof window.openNativePath === 'function') {
+      window.openNativePath(path);
+      return;
+    }
     window.revealPath(path);
   };
 

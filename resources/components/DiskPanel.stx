@@ -111,13 +111,31 @@
   },
   topItems: [],
   sidebarFilter: '',
+  sidebarSort: 'size-desc',
   protectedPaths: [],
   filteredTopItems() {
     const q = (this.sidebarFilter || '').trim().toLowerCase();
-    if (!q) return this.topItems.slice(0, 25);
-    return this.topItems.filter(item =>
-      (item.name || '').toLowerCase().includes(q) || (item.fullPath || '').toLowerCase().includes(q),
-    ).slice(0, 50);
+    const list = q
+      ? this.topItems.filter(item =>
+          (item.name || '').toLowerCase().includes(q) || (item.fullPath || '').toLowerCase().includes(q))
+      : this.topItems.slice();
+    if (this.sidebarSort === 'name-asc') {
+      list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    } else if (this.sidebarSort === 'dirs-first') {
+      list.sort((a, b) => (b.isDir ? 1 : 0) - (a.isDir ? 1 : 0) || (b.size || 0) - (a.size || 0));
+    } else {
+      list.sort((a, b) => (b.size || 0) - (a.size || 0));
+    }
+    return list.slice(0, q ? 50 : 25);
+  },
+  resetSuggestionFilters() {
+    this.suggestionSearch = '';
+    this.suggestionTool = 'all';
+    this.minimumAge = this.suggestionCategory === 'worktrees' ? '2' : '0';
+    this.minimumSize = '0';
+    this.visibleSuggestions = 40;
+    this.selectedSuggestions = [];
+    this.applySuggestionFilters();
   },
   isHoveredProtected() {
     if (!this.hovered || !this.hovered.fullPath) return false;
@@ -175,7 +193,7 @@
         <h2 id='disk-cleanup-title'>Cleanup suggestions</h2>
         <p>Review AI worktrees, rebuildable caches, and logs on this computer.</p>
       </div>
-      <button type='button' class='btn btn-sm' @click='diskLoadSuggestions()' :disabled='suggestionsLoading || cleanupBusy'>
+      <button type='button' class='btn btn-sm' data-rescan @click='diskLoadSuggestions()' :disabled='suggestionsLoading || cleanupBusy'>
         <span class='i-f7-arrow-2-circlepath' aria-hidden='true'></span> Refresh suggestions
       </button>
     </div>
@@ -232,7 +250,7 @@
     <div class='flex flex-wrap gap-3 items-center justify-between disk-cleanup-toolbar'>
       <div class='flex flex-wrap gap-3 items-center'>
         <strong x-text="suggestionMatches.length + (suggestionMatches.length === 1 ? ' match' : ' matches')"></strong>
-        <button type='button' class='btn btn-sm' x-show='selectableSuggestions().length' :disabled='cleanupBusy'
+        <button type='button' class='btn btn-sm' data-native-select-all x-show='selectableSuggestions().length' :disabled='cleanupBusy'
           @click='selectMatchingSuggestions()'
           x-text="selectedSuggestions.length === selectableSuggestions().length ? 'Clear selection' : 'Select all ' + selectableSuggestions().length + ' available'"></button>
         <span class='disk-cleanup-note' x-show='selectedSuggestions.length' x-text='selectedSummary()'></span>
@@ -245,12 +263,13 @@
 
     <p class='disk-cleanup-note' role='status' x-show='suggestionsLoading && !suggestionsReady'>Looking for cleanup candidates…</p>
     <p class='disk-cleanup-error' role='alert' x-show='suggestionsError' x-text='suggestionsError'></p>
-    <p class='disk-cleanup-note' x-show='suggestionsReady && !suggestionMatches.length && !suggestionsLoading'>
-      No suggestions match these filters.
-    </p>
+    <div class='flex flex-wrap gap-2 items-center disk-cleanup-note' x-show='suggestionsReady && !suggestionMatches.length && !suggestionsLoading'>
+      <span>No suggestions match these filters.</span>
+      <button type='button' class='btn btn-sm' @click='resetSuggestionFilters()'>Reset filters</button>
+    </div>
     <div class='disk-cleanup-list'>
       <template x-for='item in suggestionMatches.slice(0, visibleSuggestions)' :key='item.path'>
-        <div class='disk-cleanup-row' :data-native-path='item.path' data-native-open='0'>
+        <div class='disk-cleanup-row' :data-native-path='item.path' data-native-quicklook='1' data-native-open='0'>
           <div class='disk-cleanup-pick'>
             <input type='checkbox' x-show="item.category === 'worktrees' && !item.blocked"
               :aria-label="'Select ' + (item.project || item.name) + ' at ' + item.path" :checked='selectedSuggestions.includes(item.path)'
@@ -284,7 +303,7 @@
       </div>
       <div class='flex gap-2'>
         <a href='/app/activity' data-stx-link class='btn btn-sm'>All activity</a>
-        <button type='button' class='btn btn-sm' @click='diskLoadHistory()' :disabled='historyLoading'>Refresh history</button>
+        <button type='button' class='btn btn-sm' data-rescan @click='diskLoadHistory()' :disabled='historyLoading'>Refresh history</button>
       </div>
     </div>
     <p class='disk-cleanup-note' role='status' x-show='historyLoading && !history'>Loading cleanup history…</p>
@@ -401,7 +420,15 @@
     </div>
 
     <div class='disk-list-head disk-sidebar-section'>
-      <div class='disk-section-label'>Largest items</div>
+      <div class='disk-list-head-row'>
+        <div class='disk-section-label'>Largest items</div>
+        <select class='disk-sidebar-sort' x-show='topItems.length > 1' x-cloak :value='sidebarSort'
+          @change='sidebarSort = $event.target.value' aria-label='Sort items'>
+          <option value='size-desc'>Largest</option>
+          <option value='name-asc'>Name A–Z</option>
+          <option value='dirs-first'>Folders first</option>
+        </select>
+      </div>
       <input type='search' class='disk-sidebar-search' placeholder='Filter items…' x-show='topItems.length > 5' x-cloak
         :value='sidebarFilter' @input='sidebarFilter = $event.target.value' aria-label='Filter largest items'>
     </div>
@@ -425,7 +452,8 @@
         </button>
       </template>
       <div class='disk-sidebar-empty' x-show="sidebarFilter && filteredTopItems().length === 0" x-cloak>
-        No matching items in this folder.
+        <div>No matching items in this folder.</div>
+        <button type='button' class='btn btn-sm mt-2' @click="sidebarFilter = ''">Clear filter</button>
       </div>
     </div>
   </div>
@@ -433,6 +461,9 @@
   <!-- Sunburst chart -->
   <div class='disk-chart'>
     <nav class='disk-crumbs' aria-label='Folder path' x-show="hasResults && crumbs.length > 1" x-cloak>
+      <button type='button' class='btn btn-sm disk-crumb-back' @click='diskUpOne()' title='Up one folder (Esc or ⌘↑)' aria-label='Go up one folder'>
+        <span class='i-f7-chevron-left' aria-hidden='true'></span> Back
+      </button>
       <template x-for="crumb in crumbs" :key="crumb.level">
         <span class='disk-crumb'>
           <button type='button' class='disk-crumb-link' :disabled='crumb.last' :aria-current="crumb.last ? 'page' : null" @click='diskUpTo(crumb.level)'>{{ crumb.name }}</button>
@@ -513,7 +544,7 @@
         <div>Point at a ring or a folder in the list to see what it holds.</div>
       </div>
       <template x-if="hovered">
-        <div class="info-card">
+        <div class="info-card" :data-native-path="hovered.fullPath" data-native-quicklook="1">
           <div class="info-icon-row">
             <div class="info-type-icon" :style="'background:' + hovered.color + '24;color:' + hovered.color">
               <span :class="hovered.isDir ? 'i-f7-folder-fill' : 'i-f7-doc-fill'" aria-hidden="true"></span>
@@ -537,6 +568,7 @@
             <button type='button' class="btn btn-accent btn-sm" x-show="hovered.isDir && hovered.childCount > 0" @click="diskOpen(hovered.idx)">Open folder</button>
             <button type='button' class="btn btn-sm" @click="diskQuickLook(hovered.fullPath)">Quick Look</button>
             <button type='button' class="btn btn-sm" @click="diskRevealInFinder(hovered.fullPath)">Reveal in Finder</button>
+            <button type='button' class="btn btn-sm" @click="diskOpenExternal(hovered.fullPath)">Open</button>
             <button type='button' class="btn btn-sm" @click="diskCopyPath(hovered.fullPath)">Copy Path</button>
             <button type='button' class="btn btn-sm" @click="diskToggleProtect(hovered.fullPath, hovered.name)"
               x-text="isHoveredProtected() ? 'Unprotect' : 'Protect'">Protect</button>
@@ -633,9 +665,12 @@
 /* Centred like everything else in this column: a max-width block with no auto
    margin sits left, which read as misaligned against the text above it. */
 .scan-path { margin: var(--space-1) auto 0; max-width: 46ch; overflow: hidden; color: var(--tertiary); font: 10px/1.5 'SF Mono', Menlo, monospace; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.disk-list-head-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.disk-sidebar-sort { height: 22px; padding: 0 6px; border: .5px solid var(--line); border-radius: 5px; background: var(--app-bg); color: var(--secondary); font: inherit; font-size: 10px; }
 .disk-sidebar-search { width: 100%; height: 26px; margin-top: 6px; padding: 0 8px; border: .5px solid var(--line); border-radius: 6px; background: var(--app-bg); color: var(--ink); font: inherit; font-size: 11px; }
-.disk-sidebar-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.disk-sidebar-search:focus-visible, .disk-sidebar-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .disk-sidebar-empty { padding: 12px 10px; color: var(--tertiary); font-size: 11px; text-align: center; }
+.disk-crumb-back { flex: none; margin-right: 4px; gap: 3px; }
 .center-bg.is-drilled { cursor: pointer; }
 .info-danger { display: flex; flex-direction: column; gap: 6px; }
 .info-danger .btn { width: 100%; justify-content: center; }
