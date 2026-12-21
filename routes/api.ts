@@ -1566,7 +1566,17 @@ export default async function (router: Router) {
     });
   });
 
-  await router.post('/startup-items', async () => {
+  await router.post('/startup-items', async (req: Request) => {
+    let refresh = false;
+    try {
+      const text = await req.text();
+      if (text.trim()) {
+        const parsed = JSON.parse(text) as { refresh?: unknown };
+        refresh = parsed?.refresh === true;
+      }
+    }
+    catch { /* empty or non-JSON body defaults to cached lookup */ }
+    if (refresh) invalidateStartupCache();
     const { items, cached } = await getStartupItemsCached();
     return Response.json({ success: true, items, cached });
   });

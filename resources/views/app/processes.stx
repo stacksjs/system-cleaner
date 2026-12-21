@@ -56,12 +56,60 @@
   totalMemUsed: 0,
   feedConnected: false,
   feedLabel: 'Loading',
+  filter: '',
+  sortBy: 'cpu',
   selected: [],
   killedPids: [],
   killing: {},
+  killingBatch: false,
 
-  toggle(id) { this.selected = this.selected.indexOf(id) === -1 ? this.selected.concat([id]) : this.selected.filter(function(x) { return x !== id; }); },
-  isOn(id) { return this.selected.includes(id); },
+  visibleProcesses() {
+    var self = this;
+    var needle = (this.filter || '').trim().toLowerCase();
+    var list = this.processes.filter(function(p) {
+      if (self.killedPids.includes(p.pid)) return false;
+      if (!needle) return true;
+      return String(p.name || '').toLowerCase().indexOf(needle) !== -1
+        || String(p.fullCommand || '').toLowerCase().indexOf(needle) !== -1
+        || String(p.user || '').toLowerCase().indexOf(needle) !== -1
+        || String(p.pid || '').indexOf(needle) !== -1;
+    });
+    var mode = this.sortBy || 'cpu';
+    return list.slice().sort(function(a, b) {
+      if (mode === 'mem') return (b.memMB || 0) - (a.memMB || 0);
+      if (mode === 'name') return String(a.name || '').localeCompare(String(b.name || ''));
+      return (b.cpu || 0) - (a.cpu || 0);
+    });
+  },
+
+  selectablePids() {
+    return this.visibleProcesses().filter(function(p) { return !p.isSystem; }).map(function(p) { return p.pid; });
+  },
+
+  allUserSelected() {
+    var pids = this.selectablePids();
+    if (pids.length === 0) return false;
+    var s = this.selected;
+    return pids.every(function(pid) { return s.indexOf(pid) !== -1; });
+  },
+
+  toggleAllUser() {
+    var pids = this.selectablePids();
+    var touched = {};
+    pids.forEach(function(pid) { touched[pid] = true; });
+    if (this.allUserSelected()) {
+      this.selected = this.selected.filter(function(pid) { return !touched[pid]; });
+      return;
+    }
+    this.selected = this.selected.filter(function(pid) { return !touched[pid]; }).concat(pids);
+  },
+
+  toggle(pid) {
+    var proc = this.processes.find(function(p) { return p.pid === pid; });
+    if (proc && proc.isSystem) return;
+    this.selected = this.selected.indexOf(pid) === -1 ? this.selected.concat([pid]) : this.selected.filter(function(x) { return x !== pid; });
+  },
+  isOn(pid) { return this.selected.includes(pid); },
   isKilled(pid) { return this.killedPids.includes(pid); },
 
   toast(msg, type) {
@@ -92,6 +140,7 @@
         const next = { ...this.killing }; delete next[p.pid]; this.killing = next;
         if (r.success) {
           this.killedPids = [...this.killedPids, p.pid];
+          this.selected = this.selected.filter(x => x !== p.pid);
           this.toast(p.name + ' killed (PID ' + p.pid + ')', 'success');
         } else {
           this.toast('Kill failed: ' + (r.error || 'Unknown'), 'error');
@@ -101,6 +150,46 @@
         const next = { ...this.killing }; delete next[p.pid]; this.killing = next;
         this.toast('Kill failed: ' + (err.message || 'network error'), 'error');
       });
+  },
+
+  async confirmKillSelected() {
+    var self = this;
+    var targets = this.processes.filter(function(p) { return !p.isSystem && !self.killedPids.includes(p.pid) && self.selected.includes(p.pid); });
+    if (targets.length === 0 || this.killingBatch) return;
+    var count = targets.length;
+    if (!await window.nativeConfirm({
+      title: 'Force quit ' + count + (count === 1 ? ' process?' : ' processes?'),
+      message: targets.slice(0, 5).map(function(p) { return p.name + ' (' + p.pid + ')'; }).join(', ') + (count > 5 ? ', and ' + (count - 5) + ' more' : '') + '. Unsaved work in these processes is lost.',
+      confirmLabel: 'Force Quit',
+      destructive: true,
+    })) return;
+    this.killingBatch = true;
+    var ok = 0;
+    var fail = 0;
+    for (var i = 0; i < targets.length; i++) {
+      var p = targets[i];
+      try {
+        var res = await fetch('/api/kill-process', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pid: p.pid }),
+        });
+        var data = await res.json().catch(function() { return null; });
+        if (data && data.success) {
+          ok++;
+          this.killedPids = this.killedPids.concat([p.pid]);
+          this.selected = this.selected.filter(function(x) { return x !== p.pid; });
+        } else {
+          fail++;
+        }
+      } catch (e) {
+        fail++;
+      }
+    }
+    this.killingBatch = false;
+    if (ok > 0 && fail === 0) this.toast('Force quit ' + ok + (ok === 1 ? ' process' : ' processes'), 'success');
+    else if (ok > 0) this.toast('Force quit ' + ok + ', ' + fail + ' failed', 'error');
+    else this.toast('Could not force quit selected processes', 'error');
   }
 }">
 

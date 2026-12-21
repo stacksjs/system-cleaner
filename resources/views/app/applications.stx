@@ -47,6 +47,7 @@
 <div data-applications-page x-data="{
   apps: [],
   filter: '',
+  sortBy: 'name-asc',
   loading: true,
   loadError: false,
   appMeasurements: {},
@@ -72,8 +73,12 @@
   updateDone: [],
 
   init() {
-    const page = this;
     this.loadApps();
+    this.refreshDisk();
+  },
+
+  refreshDisk() {
+    const page = this;
     this.post('/api/system-disk-info').then(function(result) {
       if (result.success) page.disk = result;
     }).catch(function() {});
@@ -207,11 +212,11 @@
     }
   },
 
-  loadOrphans() {
+  loadOrphans(refresh) {
     const self = this;
     if (this.orphansLoading) return;
     this.orphansLoading = true;
-    this.post('/api/orphaned-data').then(function(r) {
+    this.post('/api/orphaned-data', { refresh: refresh === true }).then(function(r) {
       self.orphansLoading = false;
       if (!r.success) return;
       self.orphansScanned = true;
@@ -221,6 +226,17 @@
       self.orphans.forEach(function(row) { present[row.path] = true; });
       self.orphanSelected = self.orphanSelected.filter(function(p) { return present[p]; });
     }).catch(function() { self.orphansLoading = false; });
+  },
+
+  orphanTypeLabel(t) {
+    if (t === 'app-support') return 'Support data';
+    if (t === 'container') return 'Container';
+    if (t === 'saved-state') return 'Window state';
+    if (t === 'http-storage') return 'Web storage';
+    if (t === 'webkit') return 'WebKit';
+    if (t === 'cookie') return 'Cookies';
+    if (t === 'log') return 'Logs';
+    return 'Cache';
   },
 
   isOrphanOn(p) { return this.orphanSelected.indexOf(p) !== -1; },
@@ -254,8 +270,8 @@
 
     if (!await nativeConfirm({
       title: permanent
-        ? 'Permanently delete ' + count + ' leftover item(s)?'
-        : 'Move ' + count + ' leftover item(s) to the Trash?',
+        ? 'Permanently delete ' + count + ' leftover ' + (count === 1 ? 'item?' : 'items?')
+        : 'Move ' + count + ' leftover ' + (count === 1 ? 'item' : 'items') + ' to the Trash?',
       message: 'These belong to software that is no longer installed. ' + size + (permanent ? ' is freed immediately and cannot be recovered.' : ' moves to the Trash. You can put the items back from Finder.'),
       confirmLabel: permanent ? 'Delete' : 'Move to Trash',
       destructive: permanent,
@@ -272,7 +288,8 @@
     }, () => self.post('/api/clean-orphans', { paths: paths, mode: mode })).then(function(r) {
       self.orphanBusy = false;
       self.orphanSelected = [];
-      self.loadOrphans();
+      self.loadOrphans(true);
+      self.refreshDisk();
     }).catch(function() { self.orphanBusy = false; });
   },
 
@@ -288,11 +305,19 @@
   },
 
   visible() {
+    const self = this;
     const needle = this.filter.trim().toLowerCase();
-    if (!needle) return this.apps;
-    return this.apps.filter(function(app) {
+    const list = !needle ? this.apps.slice() : this.apps.filter(function(app) {
       return app.name.toLowerCase().indexOf(needle) !== -1
         || (app.bundleId || '').toLowerCase().indexOf(needle) !== -1;
+    });
+    const mode = this.sortBy || 'name-asc';
+    return list.sort(function(a, b) {
+      if (mode === 'size-desc') return (self.appSize(b) || 0) - (self.appSize(a) || 0);
+      if (mode === 'size-asc') return (self.appSize(a) || 0) - (self.appSize(b) || 0);
+      if (mode === 'date-desc') return (new Date(b.installedAt || 0).getTime() || 0) - (new Date(a.installedAt || 0).getTime() || 0);
+      if (mode === 'date-asc') return (new Date(a.installedAt || 0).getTime() || 0) - (new Date(b.installedAt || 0).getTime() || 0);
+      return String(a.name || '').localeCompare(String(b.name || ''));
     });
   },
 
@@ -321,6 +346,10 @@
       self.chosen = [r.app.path].concat((r.remnants || [])
         .filter(function(row) { return !row.protected && !row.needsAdmin; })
         .map(function(row) { return row.path; }));
+      setTimeout(function() {
+        var pane = document.querySelector('[data-review-pane]');
+        if (pane && typeof pane.scrollIntoView === 'function') pane.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 40);
     }).catch(function(err) {
       self.scanning = false;
       self.toast('Scan failed: ' + (err && err.message ? err.message : 'network'), 'error');
@@ -386,7 +415,7 @@
     if (!await nativeConfirm({
       title: permanent
         ? 'Permanently delete ' + this.chosen.length + ' item' + (this.chosen.length === 1 ? '' : 's') + '?'
-        : (takesApp ? 'Uninstall ' + name + '?' : 'Remove ' + this.chosen.length + ' leftover item(s)?'),
+        : (takesApp ? 'Uninstall ' + name + '?' : 'Remove ' + this.chosen.length + ' leftover ' + (this.chosen.length === 1 ? 'item?' : 'items?')),
       message: permanent
         ? size + ' is freed immediately and cannot be recovered.'
         : 'Move ' + size + ' to the Trash. You can put the items back from Finder.',
@@ -407,7 +436,8 @@
         self.removing = false;
         const gone = {};
         (r.succeeded || []).forEach(function(p) { gone[p] = true; });
-        if (self.orphansScanned) self.loadOrphans();
+        if (self.orphansScanned) self.loadOrphans(true);
+        self.refreshDisk();
         if (gone[appPath]) {
           self.apps = self.apps.filter(function(app) { return app.path !== appPath; });
           if (self.scan?.app.path === appPath) self.close();

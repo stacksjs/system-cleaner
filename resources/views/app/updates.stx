@@ -63,16 +63,16 @@
   <div class='card' data-sandbox-limit='homebrew' data-sandbox-note='none'>
     <div class='card-label'>Homebrew</div>
     <div class='card-value' :style="brewTotal() > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ brewTotal() }}</div>
-    <div class='card-detail'>{{ brewFormulae.length + ' formulae \u00B7 ' + brewCasks.length + ' casks' }}</div>
+    <div class='card-detail'>{{ remainingBrewFormulae().length + ' formulae \u00B7 ' + remainingBrewCasks().length + ' casks' }}</div>
   </div>
   <div class='card' data-sandbox-limit='homebrew' data-sandbox-note='none'>
     <div class='card-label'>Pantry</div>
-    <div class='card-value' :style="pantryOutdated.length > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ pantryOutdated.length }}</div>
+    <div class='card-value' :style="remainingPantryOutdated().length > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ remainingPantryOutdated().length }}</div>
     <div class='card-detail'>{{ pantryTrackedCount + ' package' + (pantryTrackedCount !== 1 ? 's' : '') + ' tracked' }}</div>
   </div>
   <div class='card'>
     <div class='card-label'>Desktop apps</div>
-    <div class='card-value' :style="desktopOutdated.length > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ desktopOutdated.length }}</div>
+    <div class='card-value' :style="remainingDesktopOutdated().length > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ remainingDesktopOutdated().length }}</div>
     <div class='card-detail'>{{ desktopApps.length + ' app' + (desktopApps.length !== 1 ? 's' : '') + ' scanned' }}</div>
   </div>
 </div>
@@ -167,7 +167,7 @@
       <span class='tbl-count' x-show='selected.length > 0'>{{ ' \u00B7 ' + selected.length + ' selected' }}</span>
     </div>
     <div style='display: flex; gap: var(--space-tight);'>
-      <button class='btn btn-sm' x-show='selected.length > 0' @click='doUpdateSelected()'>
+      <button class='btn btn-sm' x-show='selected.length > 0' :disabled='updatingAll' @click='doUpdateSelected()'>
         Update Selected (<span x-text='selected.length'>0</span>)
       </button>
       <button class='btn btn-sm' :disabled='updatingAll' @click='doUpdateAll()'>Update All</button>
@@ -237,11 +237,11 @@
   <div class='tbl-bar'>
     <div>
       <span class='tbl-title'>Pantry</span>
-      <span class='tbl-count' x-show='pantryOutdated.length > 0'>{{ pantryOutdated.length + ' outdated' }}</span>
-      <span class='tbl-count' x-show='pantryOutdated.length === 0'>all up to date</span>
+      <span class='tbl-count' x-show='remainingPantryOutdated().length > 0'>{{ remainingPantryOutdated().length + ' outdated' }}</span>
+      <span class='tbl-count' x-show='remainingPantryOutdated().length === 0'>all up to date</span>
     </div>
   </div>
-  <div x-show='pantryOutdated.length > 0'>
+  <div x-show='remainingPantryOutdated().length > 0'>
     <table>
       <thead>
         <tr>
@@ -286,12 +286,13 @@
   <div class='tbl-bar'>
     <div>
       <span class='tbl-title'>Desktop Apps</span>
-      <span class='tbl-count' x-show='desktopOutdated.length > 0'>{{ desktopOutdated.length + ' update' + (desktopOutdated.length !== 1 ? 's' : '') + ' available' }}</span>
-      <span class='tbl-count' x-show='desktopOutdated.length === 0'>{{ desktopApps.length + ' apps' }}</span>
+      <span class='tbl-count' x-show='remainingDesktopOutdated().length > 0'>{{ remainingDesktopOutdated().length + ' update' + (remainingDesktopOutdated().length !== 1 ? 's' : '') + ' available' }}</span>
+      <span class='tbl-count' x-show='remainingDesktopOutdated().length === 0'>{{ desktopApps.length + ' apps' }}</span>
     </div>
-    <div style='display: flex; gap: var(--space-1);'>
+    <div style='display: flex; gap: var(--space-1); align-items: center; flex-wrap: wrap;'>
+      <input type='search' class='search-box' style='width: 170px;' placeholder='Filter apps…' x-model='appSearch' aria-label='Filter desktop apps' />
       <button class='btn btn-sm' :class="{ 'btn-active': appFilter === 'all' }" @click="appFilter = 'all'">{{ 'All (' + desktopApps.length + ')' }}</button>
-      <button class='btn btn-sm' x-show='desktopOutdated.length > 0' :class="{ 'btn-active': appFilter === 'outdated' }" @click="appFilter = 'outdated'">{{ 'Outdated (' + desktopOutdated.length + ')' }}</button>
+      <button class='btn btn-sm' x-show='remainingDesktopOutdated().length > 0' :class="{ 'btn-active': appFilter === 'outdated' }" @click="appFilter = 'outdated'">{{ 'Outdated (' + remainingDesktopOutdated().length + ')' }}</button>
       <button class='btn btn-sm' :class="{ 'btn-active': appFilter === 'uptodate' }" @click="appFilter = 'uptodate'">Up to date</button>
     </div>
   </div>

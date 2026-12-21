@@ -53,25 +53,29 @@
 <div class='tbl-wrap'>
   <div class='tbl-bar'>
     <span class='tbl-title'>Startup Items</span>
-    <!--
-      The one bulk action this screen can offer. "Disable Selected" sat here
-      permanently hidden because there is no safe way to sweep a list where
-      most rows might be load-bearing; a dead entry has no such problem, so
-      this sweeps exactly those and nothing else. The server re-derives the
-      set from a fresh scan, so this button cannot delete anything live even
-      if the list it was rendered from is stale.
-    -->
-    <div style='display: flex; gap: var(--space-tight);'>
+    <div style='display: flex; gap: var(--space-tight); align-items: center; flex-wrap: wrap;'>
+      <input type='search' class='search-box' style='width: 190px;' placeholder='Filter by name or vendor…' x-model='searchQuery' aria-label='Filter startup items' />
+      <button class='btn btn-sm' x-cloak x-show='selected.length > 0' :disabled='batchBusy' @click="doToggleSelected('disable')">
+        Disable (<span x-text='selected.length'>0</span>)
+      </button>
+      <button class='btn btn-sm' x-cloak x-show='selected.length > 0' :disabled='batchBusy' @click="doToggleSelected('enable')">
+        Enable (<span x-text='selected.length'>0</span>)
+      </button>
+      <button class='btn btn-sm' x-cloak x-show='selected.length > 0' :disabled='batchBusy' @click='selected = []'>Clear</button>
       <button class='btn btn-danger btn-sm' x-cloak x-show='deadStartup().length > 0'
         @click="doRemoveDead(deadPaths(), deadIds(), deadStartup().map(function(i){ return i.name; }))">
         Delete Dead (<span x-text='deadStartup().length'>0</span>)
+      </button>
+      <button class='btn btn-icon btn-sm' data-rescan @click='loadItems(true)' :disabled='refreshing || batchBusy' :aria-busy='refreshing'>
+        <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
+        <span x-text="refreshing ? 'Scanning…' : 'Rescan'">Rescan</span>
       </button>
     </div>
   </div>
   <table>
     <thead>
       <tr>
-        <th style='width: 28px;'><input type="checkbox" class="check" @click="allOn(enabledIds())" /></th>
+        <th style='width: 28px;'><input type="checkbox" class="check" data-native-select-all :checked="allSelectableOn()" @click="toggleAllSelectable()" aria-label="Select all third-party startup items" /></th>
         <th>Name</th>
         <th>Scope</th>
         <th>Status</th>
@@ -82,7 +86,7 @@
     <tbody>
       <template x-for="item in startupItems" :key="item.id">
         <tr x-show="!isRemoved(item.id) && rowVisible(item)" :data-item-id="item.id" :data-native-path="item.filepath" data-native-quicklook="1">
-          <td><input type="checkbox" class="check" :checked="isOn(item.id)" @click="toggle(item.id)" /></td>
+          <td><input type="checkbox" class="check" :disabled="item.category === 'system'" :checked="isOn(item.id)" @click="toggle(item.id)" /></td>
           <td>
             <div class='item-row'><span class='item-glyph' :class="item.icon" aria-hidden="true"></span><span class='item-name' x-text="item.name"></span></div>
             <!--
@@ -108,16 +112,25 @@
             <span x-show='!item.runAtLoad' x-cloak class='dim'>-</span>
           </td>
           <td>
-            <span x-show="item.category === 'system'" class='dim' style='font-size: 10px;'>Apple</span>
-            <div x-show="item.category !== 'system'" style='display: flex; gap: var(--space-1);' x-cloak>
-              <button x-show="!isDisabled(item.id)" class="btn btn-sm" @click="doToggle(item.filepath, item.name, 'disable', item.id)">Disable</button>
-              <button x-show="isDisabled(item.id)" x-cloak class="btn btn-sm" @click="doToggle(item.filepath, item.name, 'enable', item.id)">Enable</button>
-              <button class='btn btn-danger btn-sm' @click="doRemove(item.filepath, item.name, item.id)">Delete</button>
+            <div style='display: flex; gap: var(--space-1); align-items: center;'>
+              <button class='btn btn-sm' @click='reveal(item.filepath)'>Reveal</button>
+              <span x-show="item.category === 'system'" class='dim' style='font-size: 10px;'>Apple</span>
+              <div x-show="item.category !== 'system'" style='display: flex; gap: var(--space-1);' x-cloak>
+                <button x-show="!isDisabled(item.id)" class="btn btn-sm" :disabled="busy[item.id] || batchBusy" @click="doToggle(item.filepath, item.name, 'disable', item.id)" x-text="busy[item.id] ? 'Working…' : 'Disable'">Disable</button>
+                <button x-show="isDisabled(item.id)" x-cloak class="btn btn-sm" :disabled="busy[item.id] || batchBusy" @click="doToggle(item.filepath, item.name, 'enable', item.id)" x-text="busy[item.id] ? 'Working…' : 'Enable'">Enable</button>
+                <button class='btn btn-danger btn-sm' :disabled="busy[item.id] || batchBusy" @click="doRemove(item.filepath, item.name, item.id)">Delete</button>
+              </div>
+              <span x-show="isRemoved(item.id)" x-cloak class="badge badge-gray">Removed</span>
             </div>
-            <span x-show="isRemoved(item.id)" x-cloak class="badge badge-gray">Removed</span>
           </td>
         </tr>
       </template>
     </tbody>
   </table>
+  <div class='empty-state' x-show='visibleCount() === 0' x-cloak>
+    <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
+    <strong class='empty-title'>No startup items match your filter</strong>
+    <p class='empty-body'>Clear the search or switch filter tabs to see every item.</p>
+    <button class='btn btn-sm' style='margin-top: var(--space-2);' @click="searchQuery = ''; setFilter('all')">Clear Filter</button>
+  </div>
 </div>

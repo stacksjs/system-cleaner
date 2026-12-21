@@ -22,47 +22,97 @@ function esc(str) { return escapeHtml(str || '') }
 <div data-startup-page x-data="{
   selected: [],
   startupFilter: 'all',
+  searchQuery: '',
   startupItems: [],
   loading: true,
+  refreshing: false,
+  busy: {},
+  batchBusy: false,
   disabledItems: [],
   removedItems: [],
 
   init() {
-    var self = this;
-    fetch('/api/startup-items', { method: 'POST' })
-      .then(function(r) { return r.json(); })
-      .then(function(d) {
-        if (d.success) {
-          self.startupItems = d.items || [];
-          self.disabledItems = (d.items || []).filter(function(i) { return i.disabled; }).map(function(i) { return i.id; });
-        }
-        self.loading = false;
-      })
-      .catch(function() { self.loading = false; });
+    this.loadItems(false);
   },
 
-  enabledStartup() { return this.startupItems.filter(function(i) { return !this.disabledItems.includes(i.id); }.bind(this)); },
-  disabledStartup() { return this.startupItems.filter(function(i) { return this.disabledItems.includes(i.id); }.bind(this)); },
-  enabledIds() { return this.enabledStartup().map(function(i) { return i.id; }); },
+  loadItems(refresh) {
+    var self = this;
+    if (refresh) this.refreshing = true;
+    else this.loading = true;
+    fetch('/api/startup-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh: !!refresh }),
+    })
+      .then(function(r) { return r.json(); })
+      .then(function(d) {
+        if (d && d.success) {
+          self.startupItems = d.items || [];
+          self.disabledItems = (d.items || []).filter(function(i) { return i.disabled; }).map(function(i) { return i.id; });
+          self.removedItems = [];
+          var validIds = self.startupItems.map(function(i) { return i.id; });
+          self.selected = self.selected.filter(function(id) { return validIds.indexOf(id) !== -1; });
+        }
+        self.loading = false;
+        self.refreshing = false;
+      })
+      .catch(function() { self.loading = false; self.refreshing = false; });
+  },
+
+  markBusy(id) { this.busy = Object.assign({}, this.busy, { [id]: true }); },
+  clearBusy(id) { var next = Object.assign({}, this.busy); delete next[id]; this.busy = next; },
+
+  enabledStartup() { return this.startupItems.filter(function(i) { return !this.removedItems.includes(i.id) && !this.disabledItems.includes(i.id); }.bind(this)); },
+  disabledStartup() { return this.startupItems.filter(function(i) { return !this.removedItems.includes(i.id) && this.disabledItems.includes(i.id); }.bind(this)); },
+  selectableIds() {
+    var self = this;
+    return this.startupItems
+      .filter(function(i) { return !self.isRemoved(i.id) && i.category !== 'system' && self.rowVisible(i); })
+      .map(function(i) { return i.id; });
+  },
+  allSelectableOn() {
+    var ids = this.selectableIds();
+    if (ids.length === 0) return false;
+    var s = this.selected;
+    return ids.every(function(id) { return s.indexOf(id) !== -1; });
+  },
+  toggleAllSelectable() { this.allOn(this.selectableIds()); },
+  reveal(p) { revealPath(p); },
   startupSources(scope) { const seen = []; this.startupItems.forEach(function(i) { if (i.scope === scope && seen.indexOf(i.type) === -1) { seen.push(i.type); } }); const names = { agent: 'Launch agents', daemon: 'Launch daemons', registry: 'Registry', 'startup-folder': 'Startup folder' }; const labels = seen.map(function(t) { return names[t] || t; }); return labels.length ? labels.join(' + ') : 'None found'; },
 
   deadStartup() { return this.startupItems.filter(function(i) { return i.targetMissing && !this.removedItems.includes(i.id); }.bind(this)); },
   deadIds() { return this.deadStartup().map(function(i) { return i.id; }); },
   deadPaths() { return this.deadStartup().map(function(i) { return i.filepath; }); },
 
-  toggle(id) { this.selected = this.selected.indexOf(id) === -1 ? this.selected.concat([id]) : this.selected.filter(function(x) { return x !== id; }); },
+  toggle(id) {
+    var row = this.startupItems.find(function(i) { return i.id === id; });
+    if (row && row.category === 'system') return;
+    this.selected = this.selected.indexOf(id) === -1 ? this.selected.concat([id]) : this.selected.filter(function(x) { return x !== id; });
+  },
   isOn(id) { return this.selected.includes(id); },
   isDisabled(id) { return this.disabledItems.includes(id); },
   isRemoved(id) { return this.removedItems.includes(id); },
   allOn(ids) { const keep = this.selected.filter(id => !ids.includes(id)); this.selected = ids.every(id => this.selected.includes(id)) ? keep : keep.concat(ids); },
   setFilter(f) { this.startupFilter = f; },
   rowVisible(item) {
+    var q = (this.searchQuery || '').trim().toLowerCase();
+    if (q) {
+      var hit = String(item.name || '').toLowerCase().indexOf(q) !== -1
+        || String(item.vendor || '').toLowerCase().indexOf(q) !== -1
+        || String(item.program || '').toLowerCase().indexOf(q) !== -1
+        || String(item.filepath || '').toLowerCase().indexOf(q) !== -1;
+      if (!hit) return false;
+    }
     if (this.startupFilter === 'all') return true;
     if (this.startupFilter === 'enabled') return !this.isDisabled(item.id);
     if (this.startupFilter === 'dead') return !!item.targetMissing;
     if (this.startupFilter === 'vendor') return item.category === 'vendor' || item.category === 'other' || item.category === 'dev';
     if (this.startupFilter === 'system') return item.category === 'system';
     return true;
+  },
+  visibleCount() {
+    var self = this;
+    return this.startupItems.filter(function(i) { return !self.isRemoved(i.id) && self.rowVisible(i); }).length;
   },
 
   toast(msg, type) {
@@ -104,37 +154,97 @@ function _toastErr(label) {
 }
 
 async function doToggle(fp, name, action, itemId) {
+  var scope = document.querySelector('[data-startup-page]');
+  if (scope?.__stx_state?.busy?.[itemId] || scope?.__stx_state?.batchBusy) return;
   var verb = action === 'disable' ? 'Disable' : 'Enable';
   if (!await window.nativeConfirm({
     title: verb + ' ' + name + '?',
     message: 'This changes what runs when you log in.',
     confirmLabel: verb,
   })) return;
+  _exec('markBusy(' + JSON.stringify(itemId) + ')');
   _api('/api/toggle-startup', { filepath: fp, label: name, action: action }).then(function(r) {
     if (r.success) {
-      var method = action === 'disable' ? 'disabledItems = [...disabledItems, \'' + itemId + '\']' : 'disabledItems = disabledItems.filter(function(x){ return x !== \'' + itemId + '\' })';
+      var method = action === 'disable'
+        ? 'disabledItems = disabledItems.includes(' + JSON.stringify(itemId) + ') ? disabledItems : disabledItems.concat([' + JSON.stringify(itemId) + '])'
+        : 'disabledItems = disabledItems.filter(function(x){ return x !== ' + JSON.stringify(itemId) + ' })';
       _exec(method);
-      _exec("toast('" + name.replace(/'/g, "\\'") + " " + action + "d', 'success')");
+      _exec("toast(" + JSON.stringify(name + ' ' + action + 'd') + ", 'success')");
     } else {
-      _exec("toast('Failed: " + (r.error || 'Unknown').replace(/'/g, "\\'") + "', 'error')");
+      _exec("toast(" + JSON.stringify('Failed: ' + (r.error || 'Unknown')) + ", 'error')");
     }
-  }).catch(_toastErr(verb + ' failed'));
+  }).catch(_toastErr(verb + ' failed')).finally(function() {
+    _exec('clearBusy(' + JSON.stringify(itemId) + ')');
+  });
+}
+
+async function doToggleSelected(action) {
+  var scope = document.querySelector('[data-startup-page]');
+  var state = scope?.__stx_state;
+  if (!state || state.batchBusy) return;
+  var ids = (state.selected || []).slice();
+  var items = (state.startupItems || []).filter(function(i) {
+    return ids.indexOf(i.id) !== -1 && i.category !== 'system' && !state.removedItems.includes(i.id);
+  });
+  if (items.length === 0) return;
+  var verb = action === 'disable' ? 'Disable' : 'Enable';
+  if (!await window.nativeConfirm({
+    title: verb + ' ' + items.length + (items.length === 1 ? ' startup item?' : ' startup items?'),
+    message: 'This updates what runs automatically when you log in.',
+    confirmLabel: verb,
+  })) return;
+  _exec('batchBusy = true');
+  var ok = 0;
+  var fail = 0;
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i];
+    _exec('markBusy(' + JSON.stringify(item.id) + ')');
+    try {
+      var r = await _api('/api/toggle-startup', { filepath: item.filepath, label: item.name, action: action });
+      if (r && r.success) {
+        ok++;
+        var stmt = action === 'disable'
+          ? 'disabledItems = disabledItems.includes(' + JSON.stringify(item.id) + ') ? disabledItems : disabledItems.concat([' + JSON.stringify(item.id) + '])'
+          : 'disabledItems = disabledItems.filter(function(x){ return x !== ' + JSON.stringify(item.id) + ' })';
+        _exec(stmt);
+      } else {
+        fail++;
+      }
+    } catch (e) {
+      fail++;
+    } finally {
+      _exec('clearBusy(' + JSON.stringify(item.id) + ')');
+    }
+  }
+  _exec('selected = []');
+  _exec('batchBusy = false');
+  if (ok > 0 && fail === 0) _exec('toast(' + JSON.stringify(verb + 'd ' + ok + (ok === 1 ? ' startup item' : ' startup items')) + ", 'success')");
+  else if (ok > 0) _exec('toast(' + JSON.stringify(verb + 'd ' + ok + ', ' + fail + ' failed') + ", 'error')");
+  else _exec('toast(' + JSON.stringify('Could not ' + action + ' selected items') + ", 'error')");
 }
 
 async function doRemove(fp, name, itemId) {
+  var scope = document.querySelector('[data-startup-page]');
+  if (scope?.__stx_state?.busy?.[itemId] || scope?.__stx_state?.batchBusy) return;
   if (!await window.nativeConfirm({
     title: 'Permanently delete ' + name + '?',
     message: 'The launch agent is unloaded and its file removed. This cannot be undone.',
     confirmLabel: 'Delete',
     destructive: true,
   })) return;
+  _exec('markBusy(' + JSON.stringify(itemId) + ')');
   trackRemoval({
     title: 'Deleting startup item…',
     finished: 'Startup item deleted',
     target: name,
   }, () => _api('/api/remove-startup', { filepath: fp })).then(function(r) {
-    if (r.success) _exec("removedItems = [...removedItems, " + JSON.stringify(itemId) + "]");
-  }).catch(function() {});
+    if (r.success) {
+      _exec("removedItems = [...removedItems, " + JSON.stringify(itemId) + "]");
+      _exec('selected = selected.filter(function(x){ return x !== ' + JSON.stringify(itemId) + ' })');
+    }
+  }).catch(function() {}).finally(function() {
+    _exec('clearBusy(' + JSON.stringify(itemId) + ')');
+  });
 }
 
 /**
@@ -172,6 +282,7 @@ async function doRemoveDead(paths, ids, names) {
 }
 
 window.doToggle = doToggle;
+window.doToggleSelected = doToggleSelected;
 window.doRemove = doRemove;
 window.doRemoveDead = doRemoveDead;
 </script>

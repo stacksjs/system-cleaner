@@ -23,13 +23,13 @@
   <div class='card'>
     <div class='card-label'>Reviewing</div>
     <div class='card-value' x-text="scan ? scan.app.name : '-'">-</div>
-    <div class='card-detail' x-text="scan ? (scan.remnants.length + ' leftover item(s) · ' + scan.totalFormatted + ' in total') : 'Pick an app below'">Pick an app below</div>
+    <div class='card-detail' x-text="scan ? (scan.remnants.length + (scan.remnants.length === 1 ? ' leftover item' : ' leftover items') + ' · ' + scan.totalFormatted + ' in total') : 'Pick an app below'">Pick an app below</div>
   </div>
 </div>
 
 <!-- The review pane. Above the list on purpose: it is where the decision is
      made, and scrolling back up to find it after picking an app is a chore. -->
-<div class='tbl-wrap' x-show='scan' x-cloak>
+<div class='tbl-wrap' data-review-pane x-show='scan' x-cloak>
   <div class='tbl-bar'>
     <div>
       <span class='tbl-title'>What <span x-text="scan ? scan.app.name : 'this app'"></span> left behind</span>
@@ -121,7 +121,7 @@
        removing it needs rights this process does not have. Saying so beats a
        checkbox that fails. -->
   <div class='un-note' x-show='adminCount() > 0' x-cloak>
-    <strong x-text='adminCount()'>0</strong> item(s) live outside your home
+    <strong x-text='adminCount()'>0</strong> <span x-text="adminCount() === 1 ? 'item lives' : 'items live'">items live</span> outside your home
     folder: system-wide launch daemons and install receipts. Removing those
     needs administrator rights, so they are listed but not selectable. Reveal
     one to see where it is.
@@ -156,6 +156,13 @@
               x-text="updateBusy.length > 0 ? 'Updating…' : 'Update All (' + updatable().length + ')'">Update All</button>
       <button class='btn btn-sm' type='button' @click='loadUpdates()' :disabled='updatesLoading'>Check App Updates</button>
       <button class='btn btn-sm' type='button' x-show='visible().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
+      <select class='un-sort' x-model='sortBy' aria-label='Sort applications'>
+        <option value='name-asc'>Name (A–Z)</option>
+        <option value='size-desc'>Largest first</option>
+        <option value='size-asc'>Smallest first</option>
+        <option value='date-desc'>Newest installed</option>
+        <option value='date-asc'>Oldest installed</option>
+      </select>
       <input class='un-search' type='search' placeholder='Filter by name' x-model='filter' aria-label='Filter applications' />
     </div>
   </div>
@@ -243,7 +250,7 @@
     <div style='display: flex; gap: var(--space-tight);'>
       <button class='btn btn-sm' data-native-select-all @click='toggleAllOrphans()' x-show='orphans.length > 0'
         x-text="allOrphansSelected() ? 'Deselect All' : 'Select All'">Select All</button>
-      <button class='btn btn-sm' @click='loadOrphans()' :disabled='orphansLoading'
+      <button class='btn btn-sm' @click='loadOrphans(true)' :disabled='orphansLoading'
         x-text="orphansScanned ? 'Rescan' : 'Scan for Leftovers'">Scan for Leftovers</button>
     </div>
   </div>
@@ -256,6 +263,7 @@
         <th style='width: 130px;'>Kind</th>
         <th style='width: 96px;'>Size</th>
         <th style='width: 110px;'>Last Touched</th>
+        <th style='width: 84px;'>Actions</th>
       </tr>
     </thead>
     <tbody>
@@ -272,9 +280,12 @@
             </div>
             <div class='item-path' :title='row.path' x-text='row.displayPath'></div>
           </td>
-          <td class='dim' x-text='row.type'></td>
+          <td class='dim' x-text='orphanTypeLabel(row.type)'></td>
           <td style='font-variant-numeric: tabular-nums;' x-text='fmtBytes(row.sizeBytes)'></td>
           <td class='dim' x-text="row.daysSinceModified + ' days ago'"></td>
+          <td class='action-cell'>
+            <button class='btn btn-sm' @click='reveal(row.path)'>Reveal</button>
+          </td>
         </tr>
       </template>
     </tbody>
@@ -309,7 +320,9 @@
 </div>
 
 <style>
-.un-bar-actions { display: flex; align-items: center; gap: var(--space-2); }
+.un-bar-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.un-sort { height: 28px; padding: 0 var(--space-2); border: .5px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-family: inherit; font-size: 12px; }
+.un-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* The count that says the list has news in it. Orange rather than red: an out
    of date app is a thing to get to, not a fault. */

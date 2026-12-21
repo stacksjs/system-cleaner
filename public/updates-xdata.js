@@ -38,6 +38,7 @@ window.updatesXData = function (lazy = false) {
     updated: {},
     loadSeq: 0,
     appFilter: 'all',
+    appSearch: '',
 
     init() {
       if (!lazy || this.$el?.closest('[data-pane="software-update"]')?.hasAttribute('data-active')) {
@@ -60,21 +61,43 @@ window.updatesXData = function (lazy = false) {
       return this.systemUpdates.length
     },
 
+    remainingBrewFormulae() {
+      var self = this
+      return this.brewFormulae.filter(function (f) { return !self.isUpdated(f.name) })
+    },
+
+    remainingBrewCasks() {
+      var self = this
+      return this.brewCasks.filter(function (c) { return !self.isUpdated('cask:' + c.name) })
+    },
+
+    remainingPantryOutdated() {
+      var self = this
+      return this.pantryOutdated.filter(function (p) { return !self.isUpdated('pantry:' + p.name) })
+    },
+
+    remainingDesktopOutdated() {
+      var self = this
+      return this.desktopOutdated.filter(function (a) { return !self.isUpdated('app:' + a.name) })
+    },
+
     totalOutdated() {
-      return this.brewFormulae.length
-        + this.brewCasks.length
-        + this.pantryOutdated.length
-        + this.desktopOutdated.length
+      return this.remainingBrewFormulae().length
+        + this.remainingBrewCasks().length
+        + this.remainingPantryOutdated().length
+        + this.remainingDesktopOutdated().length
         + this.systemUpdates.length
     },
 
     brewTotal() {
-      return this.brewFormulae.length + this.brewCasks.length
+      return this.remainingBrewFormulae().length + this.remainingBrewCasks().length
     },
 
     filteredDesktopApps() {
       var f = this.appFilter
+      var q = (this.appSearch || '').trim().toLowerCase()
       return this.desktopApps.filter(function (app) {
+        if (q && String(app.name || '').toLowerCase().indexOf(q) === -1) return false
         if (f === 'outdated') return app.updateAvailable
         if (f === 'uptodate') return !app.updateAvailable && app.source !== 'unknown' && app.source !== 'mas'
         return true
@@ -82,10 +105,10 @@ window.updatesXData = function (lazy = false) {
     },
 
     allBrewKeys() {
-      return this.brewFormulae
+      return this.remainingBrewFormulae()
         .filter(function (f) { return !f.pinned })
         .map(function (f) { return f.name })
-        .concat(this.brewCasks.map(function (c) { return 'cask:' + c.name }))
+        .concat(this.remainingBrewCasks().map(function (c) { return 'cask:' + c.name }))
     },
 
     allBrewSelected() {
@@ -275,10 +298,10 @@ window.updatesXData = function (lazy = false) {
 
     doUpdate(name, type) {
       var key = type === 'cask' ? 'cask:' + name : name
-      if (this.isUpdating(key)) return
+      if (this.isUpdating(key)) return Promise.resolve(false)
       this.setUpdating(key, true)
       var self = this
-      fetch('/api/brew-update', {
+      return fetch('/api/brew-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name, type: type }),
@@ -291,30 +314,38 @@ window.updatesXData = function (lazy = false) {
             self.selected = self.selected.filter(function (k) { return k !== key })
             self.syncUpdatesBadge()
             self.toast(name + ' updated to ' + (r.version || 'latest'), 'success')
+            return true
           } else {
             self.toast('Failed: ' + ((r && r.error) || 'Unknown'), 'error')
+            return false
           }
         })
         .catch(function (err) {
           self.setUpdating(key, false)
           self.toast('Failed: ' + (err && err.message ? err.message : 'network error'), 'error')
+          return false
         })
     },
 
     async doUpdateSelected() {
       var items = this.selected.slice()
-      if (items.length === 0) return
+      if (items.length === 0 || this.updatingAll) return
       if (!await window.nativeConfirm({
-        title: 'Update ' + items.length + ' packages?',
-        message: 'Each package is upgraded to its latest published version.',
+        title: 'Update ' + items.length + (items.length === 1 ? ' package?' : ' packages?'),
+        message: 'Each package is upgraded one at a time to its latest published version.',
         confirmLabel: 'Update',
       })) return
-      var self = this
-      items.forEach(function (key) {
-        var isCask = key.startsWith('cask:')
-        var name = isCask ? key.slice(5) : key
-        self.doUpdate(name, isCask ? 'cask' : 'formula')
-      })
+      this.updatingAll = true
+      try {
+        for (var i = 0; i < items.length; i++) {
+          var key = items[i]
+          var isCask = key.startsWith('cask:')
+          var name = isCask ? key.slice(5) : key
+          await this.doUpdate(name, isCask ? 'cask' : 'formula')
+        }
+      } finally {
+        this.updatingAll = false
+      }
     },
 
     async doUpdateAll() {
