@@ -990,6 +990,7 @@ export default async function (router: Router) {
       minSizeMB?: unknown
       limit?: unknown
       categories?: unknown
+      includeDependencies?: unknown
     }>(req);
     if (body === null) return badJson();
 
@@ -1017,6 +1018,7 @@ export default async function (router: Router) {
       ? Math.floor(body.limit)
       : 200;
     const categories = sanitizeStringArray(body.categories, 32) ?? undefined;
+    const includeDependencies = body.includeDependencies === true;
 
     // The worker gets 45s to walk and return whatever it found; the pool waits
     // 60s before terminating it outright. The gap matters: a `readdirSync` on a
@@ -1035,9 +1037,10 @@ export default async function (router: Router) {
             limit,
             timeoutMs: WORKER_TIMEOUT_MS,
             categories,
+            includeDependencies,
           },
           HARD_TIMEOUT_MS,
-          { path: body.path || '', minSizeMB },
+          { path: body.path || '', minSizeMB, includeDependencies },
         ),
         protectedPathSet(),
       ]);
@@ -1058,6 +1061,7 @@ export default async function (router: Router) {
         matched: result.matched,
         totalBytes: result.totalBytes,
         truncated: result.truncated,
+        unreadableFolders: Number(result.unreadableFolders || 0),
         scanTime: result.scanTime,
         cancelled: result.cancelled,
         scanId: result.scanId,
@@ -2854,7 +2858,7 @@ export default async function (router: Router) {
       );
     }
 
-    const body = await readJsonBody<{ path?: unknown, minSizeMB?: unknown, limit?: unknown }>(req);
+    const body = await readJsonBody<{ path?: unknown, minSizeMB?: unknown, limit?: unknown, includeDependencies?: unknown }>(req);
     if (body === null) return badJson();
 
     let root = HOME;
@@ -2874,6 +2878,7 @@ export default async function (router: Router) {
     const limit = typeof body.limit === 'number' && body.limit >= 10 && body.limit <= 1000
       ? Math.floor(body.limit)
       : 200;
+    const includeDependencies = body.includeDependencies === true;
 
     // Longer than the large-file scan's budget: this one hashes as well as
     // walks, and the hashing is the point.
@@ -2883,9 +2888,9 @@ export default async function (router: Router) {
     duplicateScanInFlight = true;
     try {
       const result = await runDuplicateScan(
-        { roots: [root], minSizeBytes: Math.round(minSizeMB * 1024 * 1024), limit, timeoutMs: WORKER_TIMEOUT_MS },
+        { roots: [root], minSizeBytes: Math.round(minSizeMB * 1024 * 1024), limit, timeoutMs: WORKER_TIMEOUT_MS, includeDependencies },
         HARD_TIMEOUT_MS,
-        { path: body.path || '', minSizeMB },
+        { path: body.path || '', minSizeMB, includeDependencies },
       );
 
       if (!result.success) {

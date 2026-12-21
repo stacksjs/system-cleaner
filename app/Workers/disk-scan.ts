@@ -50,6 +50,7 @@ interface LargeFilesRequest {
   limit?: number
   timeoutMs?: number
   categories?: string[]
+  includeDependencies?: boolean
   /** File to rewrite with `{ scanned, path }` as the walk runs. */
   progressFile?: string
 }
@@ -139,6 +140,8 @@ export function isValidRequest(value: unknown): value is ScanRequest {
     if (v.limit !== undefined && !isPositiveInt(v.limit, 5000))
       return false
     if (v.categories !== undefined && (!Array.isArray(v.categories) || !v.categories.every(c => typeof c === 'string')))
+      return false
+    if (v.includeDependencies !== undefined && typeof v.includeDependencies !== 'boolean')
       return false
     return true
   }
@@ -252,6 +255,7 @@ export async function runScan(request: ScanRequest): Promise<Record<string, unkn
       limit: request.limit,
       timeoutMs: request.timeoutMs,
       categories: request.categories as FileCategory[] | undefined,
+      includeDependencies: request.includeDependencies,
       onProgress,
       onSnapshot,
     })
@@ -263,6 +267,7 @@ export async function runScan(request: ScanRequest): Promise<Record<string, unkn
       matched: result.matched,
       totalBytes: result.totalBytes,
       truncated: result.truncated,
+      unreadableFolders: result.unreadableFolders,
       scanTime: formatDuration(result.scanTimeMs),
     }
   }

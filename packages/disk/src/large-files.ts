@@ -109,6 +109,8 @@ export interface LargeFileScanResult {
   matched: number
   /** True when a cap or the timeout cut the walk short. */
   truncated: boolean
+  /** Number of folders the OS refused to list (e.g. missing Full Disk Access). */
+  unreadableFolders: number
   scanTimeMs: number
 }
 
@@ -202,6 +204,7 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
   let scanned = 0
   let matched = 0
   let totalBytes = 0
+  let unreadableFolders = 0
   let truncated = false
 
   // Min-heap of the largest `limit` items seen. Kept as a heap rather than a
@@ -253,6 +256,7 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
       matched,
       totalBytes,
       truncated,
+      unreadableFolders,
       scanTimeMs: Date.now() - started,
     }
   }
@@ -332,7 +336,9 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true })
     }
-    catch {
+    catch (err: any) {
+      if (err?.code === 'EACCES' || err?.code === 'EPERM')
+        unreadableFolders++
       continue
     }
 
@@ -363,6 +369,8 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
         continue
 
       if (stat.isDirectory()) {
+        if (!includeDependencies && DEPENDENCY_DIRS.has(entry.name))
+          continue
         if (isBundle(entry.name)) {
           const size = bundleSize(fullPath, budget, deadline)
           scanned++

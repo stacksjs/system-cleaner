@@ -132,4 +132,16 @@ describe('findDuplicates', () => {
     expect(result.duplicateCount).toBe(2)
     expect(result.wastedBytes).toBe(180_000)
   })
+
+  it('walks dependency directories when includeDependencies is enabled', () => {
+    const payload = bytes(120_000, 29)
+    write('deps-opt/node_modules/pkg/index.js', payload)
+    write('deps-opt/other/node_modules/pkg/index.js', payload)
+
+    const skipped = findDuplicates({ roots: [path.join(ROOT, 'deps-opt')], minSizeBytes: 1024 })
+    expect(skipped.groupCount).toBe(0)
+
+    const included = findDuplicates({ roots: [path.join(ROOT, 'deps-opt')], minSizeBytes: 1024, includeDependencies: true })
+    expect(included.groupCount).toBe(1)
+  })
 })

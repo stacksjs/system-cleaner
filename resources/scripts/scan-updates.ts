@@ -98,12 +98,15 @@ type ScanPage = {
   scanning: boolean, cancelling: boolean, cancelled: boolean, scanId: string, scanStatus: string,
   scanProgress: string, scanProgressPath: string, scanStalled?: boolean,
   scanRoot?: string, root?: string, customRoot?: string, minSizeMB?: number,
+  threshold?: number, includeDependencies?: boolean, sortBy?: string, keeperRule?: string,
   selected?: string[], filter?: string, activeCategory?: string,
   scanned: boolean, applyResult: (result: Record<string, unknown>) => void,
   toast: (message: string, type: string) => void,
 }
+const PRESET_ROOTS = new Set(['', 'Downloads', 'Desktop', 'Documents', 'Movies', 'Music', 'Pictures', 'Library'])
 const pageState = new Map<ScanKind, Record<string, unknown>>()
 const bindings = new Map<ScanKind, { owner: HTMLElement, detach: () => void }>()
+const failedToastShown = new Map<ScanKind, string>()
 window.addEventListener('stx:navigate', () => {
   for (const [kind, binding] of bindings) {
     if (binding.owner.isConnected) continue
@@ -111,7 +114,7 @@ window.addEventListener('stx:navigate', () => {
     bindings.delete(kind)
   }
 })
-const savedFields = ['selected', 'filter', 'activeCategory', 'scanRoot', 'customRoot', 'minSizeMB', 'root'] as const
+const savedFields = ['selected', 'filter', 'activeCategory', 'scanRoot', 'customRoot', 'minSizeMB', 'root', 'threshold', 'includeDependencies', 'sortBy', 'keeperRule'] as const
 
 function attachScanPage(page: ScanPage, kind: ScanKind): void {
   Object.assign(page, pageState.get(kind) ?? {})
@@ -131,13 +134,18 @@ function attachScanPage(page: ScanPage, kind: ScanKind): void {
     page.cancelling = session.status === 'cancelling'
     page.cancelled = session.status === 'cancelled'
     if (typeof session.parameters.path === 'string') {
-      if (kind === 'similar') page.root = session.parameters.path
+      if (kind === 'similar') {
+        page.root = session.parameters.path
+        page.customRoot = PRESET_ROOTS.has(session.parameters.path) ? '' : session.parameters.path
+      }
       else {
         page.scanRoot = session.parameters.path
-        page.customRoot = session.parameters.path
+        page.customRoot = PRESET_ROOTS.has(session.parameters.path) ? '' : session.parameters.path
       }
     }
     if (typeof session.parameters.minSizeMB === 'number') page.minSizeMB = session.parameters.minSizeMB
+    if (typeof session.parameters.threshold === 'number') page.threshold = session.parameters.threshold
+    if (typeof session.parameters.includeDependencies === 'boolean') page.includeDependencies = session.parameters.includeDependencies
     const result = session.result ?? session.progress.snapshot
     if (result) page.applyResult(result)
     else if (page.scanning) {
@@ -168,7 +176,13 @@ function attachScanPage(page: ScanPage, kind: ScanKind): void {
       lastProgressAt = 0
       page.scanStalled = false
     }
-    if (session.status === 'failed' && typeof page.toast === 'function') page.toast(String(session.result?.error || 'Scan failed'), 'error')
+    if (session.status === 'failed' && typeof page.toast === 'function') {
+      const failKey = `${session.id || 'anon'}:${session.finishedAt ?? 0}`
+      if (failedToastShown.get(kind) !== failKey) {
+        failedToastShown.set(kind, failKey)
+        page.toast(String(session.result?.error || 'Scan failed'), 'error')
+      }
+    }
   })
   // STX's navigate event follows the content swap and precedes the next
   // route's setup. Detach that route's observer, never the shared scan itself.

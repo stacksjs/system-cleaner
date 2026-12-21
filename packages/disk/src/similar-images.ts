@@ -356,11 +356,13 @@ function collectImages(
   includeDependencies: boolean,
   maxEntries: number,
   deadline: number,
+  onProgress?: (scanned: number, total: number, currentPath: string) => void,
 ): { files: { path: string, sizeBytes: number, modifiedAt: Date }[], truncated: boolean } {
   const files: { path: string, sizeBytes: number, modifiedAt: Date }[] = []
   const queue = [...roots]
   const seen = new Set<string>()
   let visited = 0
+  let nextProgressAt = onProgress ? Date.now() + 250 : Number.POSITIVE_INFINITY
 
   while (queue.length > 0) {
     if (visited >= maxEntries || Date.now() > deadline)
@@ -379,10 +381,32 @@ function collectImages(
       visited++
       const full = path.join(dir, entry.name)
 
+      const now = Date.now()
+      if (now >= nextProgressAt) {
+        onProgress?.(visited, 0, full)
+        nextProgressAt = now + 250
+      }
+
       if (entry.isSymbolicLink())
         continue
 
-      if (entry.isDirectory()) {
+      let lstat: fs.Stats | null = null
+      let isDir = entry.isDirectory()
+      let isFile = entry.isFile()
+      if (!isDir && !isFile) {
+        try {
+          lstat = fs.lstatSync(full)
+        }
+        catch {
+          continue
+        }
+        if (lstat.isSymbolicLink())
+          continue
+        isDir = lstat.isDirectory()
+        isFile = lstat.isFile()
+      }
+
+      if (isDir) {
         // A `.photoslibrary` is the interesting case and the dangerous one:
         // it is full of images, and every one of them is owned by Photos
         // rather than by the user. Deleting from inside one corrupts the
@@ -402,13 +426,13 @@ function collectImages(
         continue
       }
 
-      if (!entry.isFile())
+      if (!isFile)
         continue
       if (!IMAGE_EXTENSIONS.has(path.extname(entry.name).toLowerCase()))
         continue
 
       try {
-        const stat = fs.statSync(full)
+        const stat = lstat ?? fs.statSync(full)
         files.push({ path: full, sizeBytes: stat.size, modifiedAt: stat.mtime })
       }
       catch { /* vanished between readdir and stat */ }
@@ -585,6 +609,7 @@ export async function findSimilarImages(
     options.includeDependencies === true,
     options.maxEntries ?? DEFAULT_MAX_ENTRIES,
     deadline,
+    options.onProgress,
   )
   let truncated = walked.truncated
 
@@ -609,12 +634,14 @@ export async function findSimilarImages(
     }
     catch { /* vanished; the walked path is still registered */ }
   }
+  let inspected = 0
   for (const batch of sized) {
     if (Date.now() > deadline) {
       truncated = true
       break
     }
     const dims = await readDimensions(batch, 30_000)
+    inspected += batch.length
     for (const [p, { width, height }] of dims) {
       const file = byPath.get(p)
       if (!file)
@@ -623,6 +650,7 @@ export async function findSimilarImages(
         continue
       candidates.push({ ...file, width, height })
     }
+    options.onProgress?.(inspected, walked.files.length, batch[0] ?? '')
   }
 
   if (candidates.length === 0)

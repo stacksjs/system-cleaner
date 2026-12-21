@@ -133,23 +133,26 @@ function signature(file: string, size: number, scratch: Buffer): string | null {
 }
 
 /** Hash a whole file in 1 MB blocks, so a 4 GB video does not become a 4 GB buffer. */
-function fullHash(file: string, buffer: Buffer): string | null {
+function fullHash(file: string, buffer: Buffer, deadline: number, onTick?: () => void): { hash: string | null, timedOut: boolean } {
   let fd: number | null = null
   try {
     fd = fs.openSync(file, 'r')
     const hash = crypto.createHash('sha256')
 
     for (;;) {
+      if (Date.now() > deadline)
+        return { hash: null, timedOut: true }
       const read = fs.readSync(fd, buffer, 0, buffer.length, null)
       if (read <= 0)
         break
       hash.update(buffer.subarray(0, read))
+      onTick?.()
     }
 
-    return hash.digest('hex')
+    return { hash: hash.digest('hex'), timedOut: false }
   }
   catch {
-    return null
+    return { hash: null, timedOut: false }
   }
   finally {
     if (fd !== null) {
@@ -262,7 +265,25 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
       if (entry.isSymbolicLink())
         continue
 
-      if (entry.isDirectory()) {
+      let stat: fs.Stats | null = null
+      let isDir = entry.isDirectory()
+      let isFile = entry.isFile()
+      if (!isDir && !isFile) {
+        // External exFAT/FUSE/network volumes often report DT_UNKNOWN from
+        // readdir, so fall back to lstat before deciding whether to descend.
+        try {
+          stat = fs.lstatSync(full)
+        }
+        catch {
+          continue
+        }
+        if (stat.isSymbolicLink())
+          continue
+        isDir = stat.isDirectory()
+        isFile = stat.isFile()
+      }
+
+      if (isDir) {
         if (SKIP_DIRS.has(entry.name))
           continue
         if (!includeDependencies && DEPENDENCY_DIRS.has(entry.name))
@@ -276,15 +297,16 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
         continue
       }
 
-      if (!entry.isFile())
+      if (!isFile)
         continue
 
-      let stat: fs.Stats
-      try {
-        stat = fs.lstatSync(full)
-      }
-      catch {
-        continue
+      if (!stat) {
+        try {
+          stat = fs.lstatSync(full)
+        }
+        catch {
+          continue
+        }
       }
 
       if (stat.size < minSize)
@@ -326,6 +348,15 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
 
     const bySignature = new Map<string, Array<{ path: string, mtimeMs: number }>>()
     for (const candidate of candidates) {
+      if (Date.now() > deadline) {
+        truncated = true
+        break
+      }
+      const now = Date.now()
+      if (now >= nextProgressAt) {
+        onProgress?.(scanned, candidate.path)
+        nextProgressAt = now + PROGRESS_INTERVAL_MS
+      }
       const sig = signature(candidate.path, size, sigBuffer)
       if (!sig)
         continue
@@ -336,9 +367,16 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
         bySignature.set(sig, [candidate])
     }
 
+    if (truncated && Date.now() > deadline)
+      break
+
     for (const bucket of bySignature.values()) {
       if (bucket.length < 2)
         continue
+      if (Date.now() > deadline) {
+        truncated = true
+        break
+      }
 
       // Hashing every file in this bucket costs `size * bucket.length`. If
       // that does not fit in what is left of the budget the bucket is dropped
@@ -352,18 +390,42 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
 
       hashBuffer ??= Buffer.allocUnsafe(1024 * 1024)
       const byHash = new Map<string, Array<{ path: string, mtimeMs: number }>>()
+      let timedOut = false
       for (const candidate of bucket) {
-        const hash = fullHash(candidate.path, hashBuffer)
-        if (!hash)
+        if (Date.now() > deadline) {
+          truncated = true
+          timedOut = true
+          break
+        }
+        const hashed = fullHash(candidate.path, hashBuffer, deadline, () => {
+          const now = Date.now()
+          if (now >= nextProgressAt) {
+            onProgress?.(scanned, candidate.path)
+            nextProgressAt = now + PROGRESS_INTERVAL_MS
+          }
+        })
+        if (hashed.timedOut) {
+          truncated = true
+          timedOut = true
+          break
+        }
+        if (!hashed.hash)
           continue
-        const matched = byHash.get(hash)
+        const matched = byHash.get(hashed.hash)
         if (matched)
           matched.push(candidate)
         else
-          byHash.set(hash, [candidate])
+          byHash.set(hashed.hash, [candidate])
 
-        onProgress?.(scanned, candidate.path)
+        const now = Date.now()
+        if (now >= nextProgressAt) {
+          onProgress?.(scanned, candidate.path)
+          nextProgressAt = now + PROGRESS_INTERVAL_MS
+        }
       }
+
+      if (timedOut)
+        break
 
       for (const [hash, identical] of byHash) {
         if (identical.length < 2)

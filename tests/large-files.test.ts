@@ -123,6 +123,22 @@ describe('scanLargeFiles', () => {
     const result = scanLargeFiles({ roots: [path.join(root, 'nope')], minSizeBytes: 1 })
     expect(result.files).toEqual([])
     expect(result.matched).toBe(0)
+    expect(result.unreadableFolders).toBe(0)
+  })
+
+  it('tracks unreadable folders when permissions block listing a directory', () => {
+    const blocked = path.join(root, 'blocked-dir')
+    fs.mkdirSync(blocked, { recursive: true })
+    fs.chmodSync(blocked, 0o000)
+    try {
+      const result = scanLargeFiles({ roots: [root], minSizeBytes: 100 * MB })
+      if (process.getuid && process.getuid() !== 0)
+        expect(result.unreadableFolders).toBeGreaterThanOrEqual(1)
+    }
+    finally {
+      fs.chmodSync(blocked, 0o755)
+      fs.rmSync(blocked, { recursive: true, force: true })
+    }
   })
 })
 
