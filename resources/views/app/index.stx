@@ -31,6 +31,10 @@
           <span class="i-f7-waveform-path-ecg" aria-hidden="true"></span>
           System Monitor
         </a>
+        <button type="button" class="hub-cta hub-cta-ghost" data-rescan onclick="window.dispatchEvent(new Event('systemcleaner:refresh-hub'))" title="Refresh overview metrics (⌘R)">
+          <span class="i-f7-arrow-2-circlepath" aria-hidden="true"></span>
+          Refresh
+        </button>
       </div>
     </div>
   </section>

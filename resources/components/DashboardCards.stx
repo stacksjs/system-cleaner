@@ -66,42 +66,42 @@
     an Apple one whatever the chip says. The card already names it in words —
     the mark is what the eye finds first.
   -->
-  <div class='card'>
+  <a class='card dash-card-link' href='/app/processes' data-stx-link>
     <div class='card-label'>CPU</div>
     <div class='card-value card-value-with-mark' style='font-size: 16px;'>
       <span class='card-mark i-f7-logo-apple' aria-hidden='true'></span>
       <span>{{ stats ? stats.cpuLabel : '…' }}</span>
     </div>
     <div class='card-detail'>{{ stats ? stats.cpuCores : '…' }} cores · <span>{{ stats ? stats.cpuAvgPercent + '% avg load' : '...' }}</span></div>
-  </div>
+  </a>
 
-  <div class='card'>
+  <a class='card dash-card-link' href='/app/processes' data-stx-link>
     <div class='card-label'>Memory</div>
     <div class='card-value'>{{ stats ? stats.usedMemGB : '…' }} <span class='card-value-unit'>/ {{ stats ? stats.totalMemGB : '…' }} GB</span></div>
     <div class='progress'>
       <div class='progress-fill' :style="memFillStyle()" style='width: 0%;'></div>
     </div>
     <div class='card-detail'>{{ stats ? stats.freeMemGB : '…' }} GB available</div>
-  </div>
+  </a>
 
-  <div class='card' x-show='stats' x-cloak>
+  <a class='card dash-card-link' href='/app/disk' data-stx-link x-show='stats' x-cloak>
     <div class='card-label'>Disk</div>
     <div class='card-value'><span>{{ stats.diskUsed }}</span> <span class='card-value-unit'>/ <span>{{ stats.diskTotal }}</span></span></div>
     <div class='progress'>
       <div class='progress-fill' :style="diskProgressStyle(stats.dUsedPct)"></div>
     </div>
     <div class='card-detail'><span>{{ stats.diskAvail }}</span> available</div>
-  </div>
+  </a>
   <div class='card' x-show='!stats'>
     <div class='card-label'>Disk</div>
     <div class='card-value dim'>...</div>
   </div>
 
-  <div class='card' data-sandbox-limit='startupItems' data-sandbox-note='none'>
+  <a class='card dash-card-link' href='/app/startup' data-stx-link data-sandbox-limit='startupItems' data-sandbox-note='none'>
     <div class='card-label'>Startup items</div>
     <div class='card-value'>{{ stats ? stats.enabledStartup : '...' }}</div>
     <div class='card-detail'><span>{{ stats ? stats.disabledStartup + ' disabled · ' + stats.totalStartup + ' total' : 'loading...' }}</span></div>
-  </div>
+  </a>
 </div>
 
 <style>
@@ -128,6 +128,8 @@
 .card-value-unit { color: var(--secondary); font-size: 14px; margin-left: 0.28em; }
 .card-value-with-mark { display: flex; align-items: center; gap: var(--space-2); }
 .card-mark { font-size: 15px; color: var(--secondary); flex: none; }
+.dash-card-link { text-decoration: none; color: inherit; transition: border-color .15s ease, transform .12s ease; }
+.dash-card-link:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); }
 @media (max-width: 1100px) {
   .dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dash-health { grid-row: auto; }

@@ -86,7 +86,7 @@ function api(path: string, priority = false): Promise<Json | null> {
  * catches all of them, including tools added later, without each page having
  * to announce what it did.
  */
-const CHANGES_DISK = /^\/api\/(?:clean(?!up-(?:targets|history))[\w-]*|empty-trash|bulk-delete|delete-[\w-]+|remove-[\w-]+|disk-remove-worktrees|shred-paths|privacy-clean|app-uninstall)(?:\?|$)/
+const CHANGES_DISK = /^\/api\/(?:clean(?!up-(?:targets|history))[\w-]*|empty-trash|bulk-delete|delete-[\w-]+|remove-[\w-]+|disk-remove-worktrees|shred-paths|privacy-clean|app-uninstall|toggle-startup|brew-update[\w-]*|app-update|pantry-update|schedule-save|reset-permission|protect-path|unprotect-path)(?:\?|$)/
 
 function forgetAfterChanges(): void {
   const original = window.fetch.bind(window)
@@ -778,4 +778,10 @@ setInterval(() => {
 }, TTL_MS)
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) fill()
+})
+window.addEventListener('systemcleaner:refresh-hub', () => {
+  cache.clear()
+  for (const panel of Array.from(document.querySelectorAll<HTMLElement>('[data-panel]')))
+    panel.removeAttribute('data-panel-filled')
+  fill()
 })

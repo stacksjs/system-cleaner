@@ -1,19 +1,51 @@
 window.dashboardXData = function () {
+  var pollTimer = null
+  var visHandler = null
   return {
     stats: null,
     statsLoading: true,
+    refreshing: false,
     pendingUpdates: null,
     powerNotice: '',
 
     init() {
       var self = this
-      fetch('/api/dashboard-stats', { method: 'POST', cache: 'no-store' })
+      this.refreshAll(false)
+
+      pollTimer = setInterval(function () {
+        if (!document.hidden) self.refreshStats(false)
+      }, 5000)
+
+      visHandler = function () {
+        if (!document.hidden) self.refreshStats(false)
+      }
+      document.addEventListener('visibilitychange', visHandler)
+    },
+
+    stop() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+      if (visHandler) { document.removeEventListener('visibilitychange', visHandler); visHandler = null }
+    },
+
+    refreshStats(manual) {
+      var self = this
+      if (manual) this.refreshing = true
+      return fetch('/api/dashboard-stats', { method: 'POST', cache: 'no-store' })
         .then(function (r) { return r.json() })
         .then(function (d) {
           if (d && d.success) self.stats = d
           self.statsLoading = false
+          self.refreshing = false
         })
-        .catch(function () { self.statsLoading = false })
+        .catch(function () {
+          self.statsLoading = false
+          self.refreshing = false
+        })
+    },
+
+    refreshAll(manual) {
+      var self = this
+      this.refreshStats(manual)
 
       fetch('/api/updates-summary', { method: 'POST', cache: 'no-store' })
         .then(function (r) { return r.json() })

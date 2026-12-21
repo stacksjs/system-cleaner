@@ -73,7 +73,12 @@ useEventListener('craft:window:blur', pauseTrayStats)
 useEventListener('focus', showTrayStats)
 useEventListener('blur', pauseTrayStats)
 useEventListener('systemcleaner:tray-refresh', refreshTrayStats)
-useEventListener('systemcleaner:tray-error', (event: CustomEvent) => actionError.set(String(event.detail)))
+let actionErrorTimer: ReturnType<typeof setTimeout> | null = null
+useEventListener('systemcleaner:tray-error', (event: CustomEvent) => {
+  actionError.set(String(event.detail))
+  if (actionErrorTimer) clearTimeout(actionErrorTimer)
+  actionErrorTimer = setTimeout(() => { actionError.set('') }, 5000)
+})
 useEventListener('systemcleaner:tray-power', (event: CustomEvent) => powerBadge.set(String(event.detail || '')))
 useEventListener('keydown', (event: KeyboardEvent) => {
   if (event.key === 'Escape') {

@@ -19,19 +19,23 @@ const healthDasharray = String(2 * Math.PI * 40)
 </style>
 
 <script src='/dashboard-xdata.js'></script>
-<div x-data='dashboardXData()'>
+<div x-data='dashboardXData()' x-destroy='stop()'>
 
 <div class='main-header'>
   <div class='monitor-header-row'>
     <div>
       <div class='main-title'>System Monitor</div>
-      <div class='main-subtitle'>System overview for {{ stats ? stats.hostname : 'This Mac' }}</div>
+      <div class='main-subtitle'>Live system metrics for {{ stats ? stats.hostname : 'This Mac' }}</div>
     </div>
     <div class='monitor-header-actions'>
       <span class='monitor-power-pill' x-show='powerNotice' x-cloak>
         <span class='i-lucide-thermometer' aria-hidden='true'></span>
         <span x-text='powerNotice'></span>
       </span>
+      <button type='button' class='btn btn-icon btn-sm' data-rescan @click='refreshAll(true)' :disabled='refreshing' :aria-busy='refreshing'>
+        <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
+        <span x-text="refreshing ? 'Refreshing…' : 'Refresh'">Refresh</span>
+      </button>
       <button type='button' class='btn btn-icon btn-sm' @click='copySystemSpecs()' :disabled='!stats'>
         <span class='i-f7-doc-on-doc' aria-hidden='true'></span>
         <span>Copy System Specs</span>
@@ -83,7 +87,7 @@ const healthDasharray = String(2 * Math.PI * 40)
           <td colspan='5' class='empty-state'>No processes to show</td>
         </tr>
         <template x-for='proc in (stats && stats.processes ? stats.processes.slice(0, 8) : [])' :key='proc.id'>
-          <tr x-show='!statsLoading' data-native-process='1' :data-pid='proc.pid' :data-name='proc.name' :data-command='proc.name' data-system='true'>
+          <tr x-show='!statsLoading' data-native-process='1' :data-pid='proc.pid' :data-name='proc.name' :data-command='proc.fullCommand || proc.name' :data-system="proc.isSystem ? 'true' : 'false'">
             <td><span class='font-medium'>{{ proc.name }}</span></td>
             <td class='font-mono text-[11px] dim'>{{ proc.pid }}</td>
             <!--

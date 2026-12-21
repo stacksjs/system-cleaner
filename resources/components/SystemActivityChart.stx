@@ -44,8 +44,9 @@ const loading = state(true)
 const plotted = derived(() => history().sampleCount > 1 && available())
 
 async function refreshActivity(): Promise<void> {
+  if (document.hidden) return
   try {
-    const response = await fetch('/api/dashboard-stats', { method: 'POST' })
+    const response = await fetch('/api/dashboard-stats', { method: 'POST', cache: 'no-store' })
     const data = await response.json() as DashboardStats
     if (!response.ok || !data.success)
       throw new Error('System activity is unavailable')
@@ -63,6 +64,7 @@ async function refreshActivity(): Promise<void> {
 
 void refreshActivity()
 useIntervalFn(refreshActivity, 5000)
+useEventListener('visibilitychange', () => { if (!document.hidden) void refreshActivity() })
 </script>
 
 <section class="activity-chart card" aria-labelledby="activity-heading">
