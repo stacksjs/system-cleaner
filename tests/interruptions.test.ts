@@ -54,10 +54,24 @@ describe('When a cleanup finishes', () => {
     runInNewContext(await Bun.file('public/native-dialog.js').text(), {
       window: browser,
       crypto,
+      setTimeout,
+      clearTimeout,
       fetch: async () => Response.json({ nativeTray }),
       BroadcastChannel: class {
+        private listeners: Array<(event: { data: unknown }) => void> = []
         constructor(readonly name: string) {}
-        postMessage(message: unknown) { relayed.push({ channel: this.name, message }) }
+        addEventListener(_type: string, listener: (event: { data: unknown }) => void) {
+          this.listeners.push(listener)
+        }
+        postMessage(message: Record<string, unknown>) {
+          relayed.push({ channel: this.name, message })
+          if (nativeTray && typeof message.replyId === 'string') {
+            queueMicrotask(() => {
+              for (const listener of this.listeners)
+                listener({ data: { action: 'notice-ack', replyId: message.replyId, delivered: true } })
+            })
+          }
+        }
         close() {}
       },
     })
@@ -65,9 +79,44 @@ describe('When a cleanup finishes', () => {
     await browser.notifyCleanup('Cleanup finished', 'One file moved')
 
     const notice = { title: 'Cleanup finished', body: 'One file moved' }
-    expect(relayed).toEqual(nativeTray ? [{ channel: 'systemcleaner-tray', message: { action: 'cleanup-notice', ...notice } }] : [])
+    expect(relayed).toEqual(nativeTray
+      ? [{ channel: 'systemcleaner-tray', message: expect.objectContaining({ action: 'cleanup-notice', replyId: expect.any(String), ...notice }) }]
+      : [])
     expect(permissionRequests).toBe(nativeTray ? 0 : 1)
     expect(displayed).toEqual(nativeTray ? [] : [expect.objectContaining({ ...notice, id: expect.any(String) })])
+  })
+
+  it('falls back to direct delivery when tray does not acknowledge a relayed notice', async () => {
+    const displayed: unknown[] = []
+    let permissionRequests = 0
+    const browser = {
+      craft: {
+        window: {},
+        notifications: {
+          requestPermission: async () => { permissionRequests++; return true },
+          show: async (notice: unknown) => { displayed.push(notice) },
+        },
+      },
+      notifyCleanup: async (_title: string, _body: string) => {},
+    }
+
+    runInNewContext(await Bun.file('public/native-dialog.js').text(), {
+      window: browser,
+      crypto,
+      setTimeout,
+      clearTimeout,
+      fetch: async () => Response.json({ nativeTray: true }),
+      BroadcastChannel: class {
+        addEventListener() {}
+        postMessage() {}
+        close() {}
+      },
+    })
+
+    await browser.notifyCleanup('Cleanup finished', 'Fallback delivered')
+
+    expect(permissionRequests).toBe(1)
+    expect(displayed).toEqual([expect.objectContaining({ title: 'Cleanup finished', body: 'Fallback delivered', id: expect.any(String) })])
   })
 
   it('falls back to /api/notify when Craft notifications are denied or absent', async () => {

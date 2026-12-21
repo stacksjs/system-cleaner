@@ -453,7 +453,7 @@
       </template>
       <div class='disk-sidebar-empty' x-show="sidebarFilter && filteredTopItems().length === 0" x-cloak>
         <div>No matching items in this folder.</div>
-        <button type='button' class='btn btn-sm mt-2' @click="sidebarFilter = ''">Clear filter</button>
+        <button type='button' class='mt-2 btn btn-sm' @click="sidebarFilter = ''">Clear filter</button>
       </div>
     </div>
   </div>
