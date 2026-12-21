@@ -628,6 +628,7 @@ export default async function (router: Router) {
     }));
     const removed = outcomes.filter(item => item.removed);
     const failedCount = outcomes.filter(item => item.failed).length;
+    if (removed.length) scanJobs.pruneDeletedPaths(removed.map(item => item.path));
     if (removed.length || failedCount) invalidateSizeCaches();
     const removedBytes = removed.reduce((total, item) => total + (item.removedBytes ?? 0), 0);
     const historyError = removed.length ? await recordRemoval({
@@ -684,6 +685,7 @@ export default async function (router: Router) {
       }
     }
     diskChanges.mark(resolved);
+    scanJobs.pruneDeletedPaths([resolved]);
     invalidateSizeCaches();
     const historyError = await recordRemoval({
       source: 'disk',
@@ -1098,6 +1100,7 @@ export default async function (router: Router) {
       : 'large-files';
 
     const result = await bulkDelete(paths, mode, source);
+    if (result.succeeded.length > 0) scanJobs.pruneDeletedPaths(result.succeeded);
     invalidateSizeCaches();
     return Response.json({
       success: result.failed.length === 0,
@@ -2213,6 +2216,7 @@ export default async function (router: Router) {
       return badRequest('None of those images were in the last scan', 403);
 
     const result = await bulkDelete(targets, 'trash', 'similar-images');
+    if (result.succeeded.length > 0) scanJobs.pruneDeletedPaths(result.succeeded);
     invalidateSizeCaches();
     dashboardStatsCache.clear();
 
@@ -2541,6 +2545,7 @@ export default async function (router: Router) {
     // the cleanup screen measures, and inside the orphan sweep. Both caches
     // now describe directories that are gone, and a stale orphan row sends the
     // Leftovers tab's Clean button at a path the scan no longer returns.
+    if (result.outcome.succeeded.length > 0) scanJobs.pruneDeletedPaths(result.outcome.succeeded);
     invalidateSizeCaches();
     orphanCache.clear();
 
@@ -2697,6 +2702,7 @@ export default async function (router: Router) {
 
     const mode = body.mode === 'permanent' ? 'permanent' : 'trash';
     const outcome = await bulkDelete(targets, mode, 'orphans');
+    if (outcome.succeeded.length > 0) scanJobs.pruneDeletedPaths(outcome.succeeded);
     orphanCache.clear();
     // Orphan rows live under ~/Library/Caches and ~/Library/Application
     // Support, which the cleanup screen sizes as targets in their own right.
@@ -2982,6 +2988,7 @@ export default async function (router: Router) {
     }
 
     const outcome = shredPaths(paths, { passes });
+    if (outcome.shredded.length > 0) scanJobs.pruneDeletedPaths(outcome.shredded);
 
     // Same ordering as /remove-extensions: the bytes are overwritten and
     // unlinked by now, so the invalidation cannot sit behind a failable write.

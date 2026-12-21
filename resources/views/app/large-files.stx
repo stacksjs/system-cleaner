@@ -183,11 +183,14 @@
       .then(function(r) {
         self.deleting = false;
         var gone = {};
-        (r.succeeded || []).forEach(function(p) { gone[p] = true; });
+        var removed = r.succeeded || [];
+        removed.forEach(function(p) { gone[p] = true; });
         self.files = self.files.filter(function(f) { return !gone[f.path]; });
         self.selected = self.selected.filter(function(p) { return !gone[p]; });
-        self.matched = Math.max(0, self.matched - (r.succeeded || []).length);
+        self.matched = Math.max(self.files.length, self.matched - removed.length);
         self.totalBytes = Math.max(0, self.totalBytes - (r.freedBytes || 0));
+        if (removed.length > 0 && window.scanSessions && typeof window.scanSessions.pruneDeleted === 'function')
+          window.scanSessions.pruneDeleted(removed);
 
         self.refreshHistory();
       })

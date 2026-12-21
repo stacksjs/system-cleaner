@@ -47,7 +47,7 @@ export class ScanSessions {
       const knownResults: Record<string, string> = {}
       for (const [kind, existing] of this.sessions) {
         if (!activeScan(existing) && existing.id && existing.result)
-          knownResults[kind] = existing.id
+          knownResults[kind] = existing.resultVersion ? `${existing.id}:${existing.resultVersion}` : existing.id
       }
       const response = await this.post('/api/scan-state', Object.keys(knownResults).length ? { knownResults } : {}, 15_000)
       this.consecutivePollFailures = 0
@@ -60,7 +60,7 @@ export class ScanSessions {
         }
         if (session.resultOmitted) {
           const cached = this.sessions.get(session.kind)
-          if (cached && cached.id === session.id && cached.result) {
+          if (cached && cached.id === session.id && (cached.resultVersion ?? 0) === (session.resultVersion ?? 0) && cached.result) {
             session.result = cached.result
             delete session.resultOmitted
           }
@@ -124,6 +124,92 @@ export class ScanSessions {
     if (result.scan) this.emit(result.scan)
     await this.pending
     await this.refresh()
+  }
+
+  pruneDeleted(paths: string[]): void {
+    const removed = paths.filter(p => typeof p === 'string' && p.length > 0).map(p => p.replace(/[\\/]+$/, '') || p)
+    if (removed.length === 0) return
+    const matches = (candidate: string) => {
+      const norm = candidate.replace(/[\\/]+$/, '') || candidate
+      return removed.some(target => norm === target || norm.startsWith(`${target}/`) || norm.startsWith(`${target}\\`))
+    }
+    const fmt = (bytes: number) => {
+      if (!bytes) return '0 B'
+      if (bytes >= 1e12) return `${(bytes / 1e12).toFixed(1)} TB`
+      if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`
+      if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`
+      if (bytes >= 1e3) return `${(bytes / 1e3).toFixed(1)} KB`
+      return `${bytes} B`
+    }
+
+    for (const [kind, session] of this.sessions) {
+      if (activeScan(session) || !session.result) continue
+      const res = { ...session.result }
+      let changed = false
+      if (kind === 'large-files' && Array.isArray(res.files)) {
+        const prev = res.files as Array<{ path: string, sizeBytes?: number }>
+        let removedBytes = 0
+        const kept = prev.filter((f) => {
+          if (matches(f.path)) {
+            removedBytes += Number(f.sizeBytes || 0)
+            changed = true
+            return false
+          }
+          return true
+        })
+        if (changed) {
+          res.files = kept
+          res.matched = Math.max(kept.length, Number(res.matched || 0) - (prev.length - kept.length))
+          res.totalBytes = Math.max(0, Number(res.totalBytes || 0) - removedBytes)
+        }
+      }
+      else if (kind === 'duplicates' && Array.isArray(res.groups)) {
+        const prev = res.groups as Array<{ sizeBytes?: number, count?: number, wastedBytes?: number, wastedFormatted?: string, files: Array<{ path: string, sizeBytes?: number, keep?: boolean }> }>
+        const nextGroups = prev.map((g) => {
+          const surviving = g.files.filter(f => !matches(f.path))
+          if (surviving.length !== g.files.length) changed = true
+          if (surviving.length < 2) return null
+          const fixedFiles = surviving.some(f => f.keep)
+            ? surviving
+            : surviving.map((f, idx) => (idx === 0 ? { ...f, keep: true } : f))
+          const sizeBytes = Number(g.sizeBytes ?? surviving[0]?.sizeBytes ?? 0)
+          const wastedBytes = sizeBytes * (fixedFiles.length - 1)
+          return { ...g, count: fixedFiles.length, wastedBytes, wastedFormatted: fmt(wastedBytes), files: fixedFiles }
+        }).filter((g): g is NonNullable<typeof g> => g !== null)
+        if (changed) {
+          const duplicateCount = nextGroups.reduce((sum, g) => sum + Math.max(0, g.files.length - 1), 0)
+          const wastedBytes = nextGroups.reduce((sum, g) => sum + Number(g.wastedBytes || 0), 0)
+          res.groups = nextGroups
+          res.groupCount = nextGroups.length
+          res.duplicateCount = duplicateCount
+          res.wastedBytes = wastedBytes
+          res.wastedFormatted = fmt(wastedBytes)
+        }
+      }
+      else if (kind === 'similar' && Array.isArray(res.groups)) {
+        const prev = res.groups as Array<{ keeperPath?: string, count?: number, wastedBytes?: number, wastedFormatted?: string, files: Array<{ path: string, sizeBytes?: number }> }>
+        const nextGroups = prev.map((g) => {
+          const surviving = g.files.filter(f => !matches(f.path))
+          if (surviving.length !== g.files.length) changed = true
+          if (surviving.length < 2) return null
+          const keeper = surviving.find(f => f.path === g.keeperPath) ?? surviving[0]
+          const totalGroupBytes = surviving.reduce((sum, f) => sum + Number(f.sizeBytes || 0), 0)
+          const wastedBytes = Math.max(0, totalGroupBytes - Number(keeper?.sizeBytes || 0))
+          return { ...g, keeperPath: keeper?.path ?? g.keeperPath, count: surviving.length, wastedBytes, wastedFormatted: fmt(wastedBytes), files: surviving }
+        }).filter((g): g is NonNullable<typeof g> => g !== null)
+        if (changed) {
+          const grouped = nextGroups.reduce((sum, g) => sum + g.files.length, 0)
+          const totalWastedBytes = nextGroups.reduce((sum, g) => sum + Number(g.wastedBytes || 0), 0)
+          res.groups = nextGroups
+          res.grouped = grouped
+          res.totalWastedBytes = totalWastedBytes
+          res.totalWastedFormatted = fmt(totalWastedBytes)
+        }
+      }
+      if (changed) {
+        this.emit({ ...session, result: res, resultVersion: (session.resultVersion ?? 0) + 1 })
+      }
+    }
   }
 
   dispose(): void {

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { formatBytes } from '@system-cleaner/core'
 
 export type ScanKind = 'tree' | 'large-files' | 'duplicates' | 'similar'
 export type ScanStatus = 'queued' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed'
@@ -19,6 +20,8 @@ export interface ScanSession {
   finishedAt?: number
   progress: ScanProgress
   result?: ScanResult
+  /** Incremented whenever cached results are pruned after deletions. */
+  resultVersion?: number
   /** True when the caller already holds `result` for this finished session id. */
   resultOmitted?: boolean
 }
@@ -31,6 +34,53 @@ interface Job<Request> {
 }
 export type ScanRunner<Request> = (request: Request, signal: AbortSignal, publish: (progress: ScanProgress) => void) => Promise<ScanResult>
 export const isScanActive = (status: ScanStatus) => status === 'queued' || status === 'running' || status === 'cancelling'
+
+function normalizePath(p: string): string {
+  const trimmed = p.replace(/[\\/]+$/, '')
+  return trimmed || p
+}
+
+function isPathRemoved(candidate: string, removed: string[]): boolean {
+  const norm = normalizePath(candidate)
+  for (const target of removed) {
+    if (norm === target || norm.startsWith(`${target}/`) || norm.startsWith(`${target}\\`))
+      return true
+  }
+  return false
+}
+
+function pruneTreeNode(node: Record<string, unknown>, removed: string[]): { changed: boolean, removedBytes: number } {
+  const children = Array.isArray(node.children) ? (node.children as Record<string, unknown>[]) : null
+  if (!children) return { changed: false, removedBytes: 0 }
+  let changed = false
+  let removedBytes = 0
+  const kept: Record<string, unknown>[] = []
+  for (const child of children) {
+    if (child.aggregate) {
+      kept.push(child)
+      continue
+    }
+    const childPath = typeof child.path === 'string' ? child.path : ''
+    if (childPath && isPathRemoved(childPath, removed)) {
+      removedBytes += Number(child.sizeBytes || 0)
+      changed = true
+      continue
+    }
+    const sub = pruneTreeNode(child, removed)
+    if (sub.changed) {
+      changed = true
+      removedBytes += sub.removedBytes
+    }
+    kept.push(child)
+  }
+  if (changed) {
+    node.children = kept.sort((a, b) => Number(b.sizeBytes || 0) - Number(a.sizeBytes || 0))
+    const nextSize = Math.max(0, Number(node.sizeBytes || 0) - removedBytes)
+    node.sizeBytes = nextSize
+    if (typeof node.sizeFormatted === 'string') node.sizeFormatted = formatBytes(nextSize)
+  }
+  return { changed, removedBytes }
+}
 
 /** One session per scan kind, retained until explicitly replaced by a new scan. */
 export class ScanJobs<Request> {
@@ -60,7 +110,8 @@ export class ScanJobs<Request> {
   sessions(knownResults?: Record<string, string>): ScanSession[] {
     return [...this.jobs.values()].map((job) => {
       const s = job.session
-      if (knownResults && !isScanActive(s.status) && s.result && knownResults[s.kind] === s.id) {
+      const token = s.resultVersion ? `${s.id}:${s.resultVersion}` : s.id
+      if (knownResults && !isScanActive(s.status) && s.result && knownResults[s.kind] === token) {
         return {
           id: s.id,
           kind: s.kind,
@@ -69,6 +120,7 @@ export class ScanJobs<Request> {
           createdAt: s.createdAt,
           startedAt: s.startedAt,
           finishedAt: s.finishedAt,
+          resultVersion: s.resultVersion,
           progress: {
             scanned: s.progress.scanned,
             path: s.progress.path,
@@ -79,6 +131,132 @@ export class ScanJobs<Request> {
       }
       return structuredClone(s)
     })
+  }
+
+  /**
+   * Drop paths that were just deleted from every cached scan result so
+   * navigating back to Large Files, Duplicates, Similar Images, or Disk Usage
+   * never resurrects items that are already gone.
+   */
+  pruneDeletedPaths(paths: string[]): number {
+    const removed = [...new Set(paths.filter(p => typeof p === 'string' && p.length > 0).map(normalizePath))]
+    if (removed.length === 0) return 0
+
+    let updatedSessions = 0
+    for (const job of this.jobs.values()) {
+      const s = job.session
+      const res = s.result
+      if (!res || isScanActive(s.status)) continue
+
+      let changed = false
+
+      if (s.kind === 'large-files' && Array.isArray(res.files)) {
+        const prev = res.files as Array<{ path: string, sizeBytes?: number }>
+        const kept: typeof prev = []
+        let removedBytes = 0
+        for (const f of prev) {
+          if (isPathRemoved(f.path, removed)) {
+            removedBytes += Number(f.sizeBytes || 0)
+            changed = true
+          }
+          else {
+            kept.push(f)
+          }
+        }
+        if (changed) {
+          const deltaCount = prev.length - kept.length
+          res.files = kept
+          res.matched = Math.max(kept.length, Number(res.matched || 0) - deltaCount)
+          res.totalBytes = Math.max(0, Number(res.totalBytes || 0) - removedBytes)
+        }
+      }
+      else if (s.kind === 'duplicates' && Array.isArray(res.groups)) {
+        const prevGroups = res.groups as Array<{
+          sizeBytes?: number
+          count?: number
+          wastedBytes?: number
+          wastedFormatted?: string
+          files: Array<{ path: string, sizeBytes?: number, keep?: boolean }>
+        }>
+        const nextGroups: typeof prevGroups = []
+        for (const g of prevGroups) {
+          const surviving = g.files.filter(f => !isPathRemoved(f.path, removed))
+          if (surviving.length !== g.files.length) changed = true
+          if (surviving.length < 2) continue
+          const hasKeeper = surviving.some(f => f.keep)
+          const fixedFiles = hasKeeper
+            ? surviving
+            : surviving.map((f, idx) => (idx === 0 ? { ...f, keep: true } : f))
+          const sizeBytes = Number(g.sizeBytes ?? surviving[0]?.sizeBytes ?? 0)
+          const wastedBytes = sizeBytes * (fixedFiles.length - 1)
+          nextGroups.push({
+            ...g,
+            count: fixedFiles.length,
+            wastedBytes,
+            wastedFormatted: formatBytes(wastedBytes),
+            files: fixedFiles,
+          })
+        }
+        if (changed) {
+          const duplicateCount = nextGroups.reduce((sum, g) => sum + Math.max(0, g.files.length - 1), 0)
+          const wastedBytes = nextGroups.reduce((sum, g) => sum + Number(g.wastedBytes || 0), 0)
+          res.groups = nextGroups
+          res.groupCount = nextGroups.length
+          res.duplicateCount = duplicateCount
+          res.wastedBytes = wastedBytes
+          res.wastedFormatted = formatBytes(wastedBytes)
+        }
+      }
+      else if (s.kind === 'similar' && Array.isArray(res.groups)) {
+        const prevGroups = res.groups as Array<{
+          keeperPath?: string
+          count?: number
+          wastedBytes?: number
+          wastedFormatted?: string
+          files: Array<{ path: string, sizeBytes?: number }>
+        }>
+        const nextGroups: typeof prevGroups = []
+        for (const g of prevGroups) {
+          const surviving = g.files.filter(f => !isPathRemoved(f.path, removed))
+          if (surviving.length !== g.files.length) changed = true
+          if (surviving.length < 2) continue
+          const keeper = surviving.find(f => f.path === g.keeperPath) ?? surviving[0]
+          const totalGroupBytes = surviving.reduce((sum, f) => sum + Number(f.sizeBytes || 0), 0)
+          const wastedBytes = Math.max(0, totalGroupBytes - Number(keeper?.sizeBytes || 0))
+          nextGroups.push({
+            ...g,
+            keeperPath: keeper?.path ?? g.keeperPath,
+            count: surviving.length,
+            wastedBytes,
+            wastedFormatted: formatBytes(wastedBytes),
+            files: surviving,
+          })
+        }
+        if (changed) {
+          const grouped = nextGroups.reduce((sum, g) => sum + g.files.length, 0)
+          const totalWastedBytes = nextGroups.reduce((sum, g) => sum + Number(g.wastedBytes || 0), 0)
+          res.groups = nextGroups
+          res.grouped = grouped
+          res.totalWastedBytes = totalWastedBytes
+          res.totalWastedFormatted = formatBytes(totalWastedBytes)
+        }
+      }
+      else if (s.kind === 'tree' && res.tree && typeof res.tree === 'object') {
+        const pruned = pruneTreeNode(res.tree as Record<string, unknown>, removed)
+        if (pruned.changed) {
+          const nextTotal = Number((res.tree as Record<string, unknown>).sizeBytes || 0)
+          res.totalBytes = nextTotal
+          if (typeof res.totalFormatted === 'string') res.totalFormatted = formatBytes(nextTotal)
+          changed = true
+        }
+      }
+
+      if (changed) {
+        s.resultVersion = (s.resultVersion ?? 0) + 1
+        updatedSessions++
+      }
+    }
+    return updatedSessions
   }
 
   /** Lightweight read for the single active scan without cloning completed results. */

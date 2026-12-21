@@ -119,6 +119,15 @@
 
   dimensions(file) { return file.width + ' x ' + file.height; },
 
+  fmtBytes(b) {
+    if (!b || b <= 0) return '0 B';
+    if (b >= 1e12) return (b / 1e12).toFixed(2) + ' TB';
+    if (b >= 1e9) return (b / 1e9).toFixed(2) + ' GB';
+    if (b >= 1e6) return (b / 1e6).toFixed(1) + ' MB';
+    if (b >= 1e3) return (b / 1e3).toFixed(1) + ' KB';
+    return b + ' B';
+  },
+
   shortPath(p) {
     if (!p || p.indexOf('/Users/') !== 0) return p;
     var rest = p.slice(7);
@@ -148,12 +157,28 @@
     }, () => self.post('/api/delete-similar', { paths: paths })).then(function(r) {
       self.busy = false;
       var gone = {};
-      (r.succeeded || []).forEach(function(p) { gone[p] = true; });
-      if ((r.succeeded || []).length > 0) {
+      var removed = r.succeeded || [];
+      removed.forEach(function(p) { gone[p] = true; });
+      if (removed.length > 0) {
         self.groups = self.groups.map(function(g) {
-          return Object.assign({}, g, { files: g.files.filter(function(f) { return !gone[f.path]; }) });
+          var surviving = g.files.filter(function(f) { return !gone[f.path]; });
+          var keeper = surviving.find(function(f) { return f.path === g.keeperPath; }) || surviving[0];
+          var totalBytes = surviving.reduce(function(sum, f) { return sum + (f.sizeBytes || 0); }, 0);
+          var groupWaste = Math.max(0, totalBytes - (keeper ? keeper.sizeBytes || 0 : 0));
+          return Object.assign({}, g, {
+            files: surviving,
+            count: surviving.length,
+            keeperPath: keeper ? keeper.path : g.keeperPath,
+            wastedBytes: groupWaste,
+            wastedFormatted: self.fmtBytes(groupWaste),
+          });
         }).filter(function(g) { return g.files.length > 1; });
         self.selected = self.selected.filter(function(p) { return !gone[p]; });
+        self.grouped = self.groups.reduce(function(sum, g) { return sum + g.files.length; }, 0);
+        var totalWaste = self.groups.reduce(function(sum, g) { return sum + (g.wastedBytes || 0); }, 0);
+        self.wasted = self.fmtBytes(totalWaste);
+        if (window.scanSessions && typeof window.scanSessions.pruneDeleted === 'function')
+          window.scanSessions.pruneDeleted(removed);
       }
     }).catch(function() { self.busy = false; });
   },

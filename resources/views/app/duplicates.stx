@@ -182,7 +182,8 @@
     }, () => self.post('/api/bulk-delete', { paths: paths, mode: mode, source: 'duplicates' })).then(function(r) {
       self.deleting = false;
       var gone = {};
-      (r.succeeded || []).forEach(function(p) { gone[p] = true; });
+      var removed = r.succeeded || [];
+      removed.forEach(function(p) { gone[p] = true; });
 
       self.groups = self.groups
         .map(function(g) {
@@ -192,15 +193,24 @@
               return idx === 0 ? Object.assign({}, f, { keep: true }) : f;
             });
           }
-          return Object.assign({}, g, { files: surviving });
+          var size = g.sizeBytes || (surviving[0] ? surviving[0].sizeBytes : 0) || 0;
+          var groupWaste = size * Math.max(0, surviving.length - 1);
+          return Object.assign({}, g, {
+            files: surviving,
+            count: surviving.length,
+            wastedBytes: groupWaste,
+            wastedFormatted: self.fmtBytes(groupWaste),
+          });
         })
         .filter(function(g) { return g.files.length > 1; });
 
       self.selected = self.selected.filter(function(p) { return !gone[p]; });
       self.groupCount = self.groups.length;
       self.duplicateCount = self.redundantPaths().length;
-      self.wastedBytes = Math.max(0, self.wastedBytes - (r.freedBytes || 0));
+      self.wastedBytes = self.groups.reduce(function(sum, g) { return sum + (g.wastedBytes || 0); }, 0);
       self.wastedFormatted = self.fmtBytes(self.wastedBytes);
+      if (removed.length > 0 && window.scanSessions && typeof window.scanSessions.pruneDeleted === 'function')
+        window.scanSessions.pruneDeleted(removed);
 
     }).catch(function() { self.deleting = false; });
   },
