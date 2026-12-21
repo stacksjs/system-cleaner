@@ -21,9 +21,52 @@
   </div>
   <div class='card'>
     <div class='card-label'>Selected</div>
-    <div class='card-value' :style="selected.length ? 'color: var(--orange);' : ''" x-text='selected.length'>0</div>
-    <div class='card-detail'>Nothing is ever pre-selected</div>
+    <div class='card-value' :style="selected.length ? 'color: var(--orange);' : ''" x-text="selected.length ? fmtBytes(selectedBytes()) : '0'">0</div>
+    <div class='card-detail' x-text="selected.length ? (selected.length + (selected.length === 1 ? ' image' : ' images') + ' ready for Trash') : 'Nothing is ever pre-selected'">Nothing is ever pre-selected</div>
   </div>
+</div>
+
+<div class='si-controls'>
+  <label class='si-field'>
+    <span class='si-field-label'>Search in</span>
+    <select class='si-input' :disabled='scanning' x-model='root' @change='rescanIfScanned()'>
+      <option value=''>Home folder</option>
+      <option value='Pictures'>Pictures</option>
+      <option value='Downloads'>Downloads</option>
+      <option value='Desktop'>Desktop</option>
+      <option value='Documents'>Documents</option>
+      <option x-show='customRoot' x-cloak :value='customRoot' x-text='customRootLabel()'></option>
+    </select>
+  </label>
+
+  <label class='si-field'>
+    <span class='si-field-label'>&nbsp;</span>
+    <button class='btn btn-icon' @click='pickRoot()' :disabled='scanning'>
+      <span class='i-f7-folder' aria-hidden='true'></span>
+      Choose&hellip;
+    </button>
+  </label>
+
+  <label class='si-field'>
+    <span class='si-field-label'>Sensitivity</span>
+    <select class='si-input' :disabled='scanning' x-model.number='threshold' @change='rescanIfScanned()'>
+      <option value='4'>Strict (near-identical)</option>
+      <option value='10'>Balanced (default)</option>
+      <option value='15'>Loose (bursts &amp; edits)</option>
+    </select>
+  </label>
+
+  <label class='si-field si-field-grow'>
+    <span class='si-field-label'>Filter</span>
+    <input class='si-input' type='search' placeholder='Filter by filename or path' x-model='filter' />
+  </label>
+
+  <button class='btn btn-icon' data-rescan @click='scan()' :disabled='scanning' :aria-busy='scanning'>
+    <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
+    <span x-text="scanning ? 'Scanning…' : (scanned ? 'Rescan' : 'Scan')">Scan</span>
+  </button>
+  <button class='btn' type='button' data-cancel-scan x-show='scanning' x-cloak
+    @click='cancelScan()' :disabled='cancelling || !scanId' x-text="cancelling ? 'Cancelling…' : 'Cancel Scan'">Cancel Scan</button>
 </div>
 
 <div class='tbl-wrap'>
@@ -31,22 +74,14 @@
     <div>
       <span class='tbl-title'>Similar Images</span>
       <span class='tbl-count'
-        x-text="scanning ? 'scanning…' : (scanned ? candidates + ' images examined in ' + (scanMs / 1000).toFixed(1) + 's' : 'photos, screenshots and exports in your home folder')"></span>
+        x-text="scanning ? 'scanning…' : (scanned ? candidates + ' images examined in ' + (scanMs / 1000).toFixed(1) + 's' : 'photos, screenshots and exports in ' + scanLabel())"></span>
     </div>
     <div class='si-bar'>
-      <span class='si-root' :title='root' x-text="'in ' + scanLabel()"></span>
-      <button class='btn btn-icon btn-sm' @click='pickRoot()' :disabled='scanning'>
-        <span class='i-f7-folder' aria-hidden='true'></span>
-        Choose Folder&hellip;
-      </button>
+      <button class='btn btn-sm' data-native-select-all x-show='visibleGroups().length > 0' x-cloak @click='toggleAllExtras()'
+        x-text="allExtrasSelected() ? 'Deselect All Extras' : 'Select All Extras'">Select All Extras</button>
+      <button class='btn btn-sm' x-show='selected.length > 0' x-cloak @click='selected = []'>Clear</button>
       <button class='btn btn-danger btn-sm' data-native-delete-action x-show='selected.length > 0' x-cloak @click='deletePicked()' :disabled='busy'
-        x-text="'Move ' + selected.length + ' to Trash'"></button>
-      <button class='btn btn-icon btn-sm' data-rescan @click='scan()' :disabled='scanning' :aria-busy='scanning'>
-        <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
-        <span x-text="scanning ? 'Scanning…' : (scanned ? 'Rescan' : 'Scan')">Scan</span>
-      </button>
-  <button class='btn btn-sm' type='button' data-cancel-scan x-show='scanning' x-cloak
-    @click='cancelScan()' :disabled='cancelling || !scanId' x-text="cancelling ? 'Cancelling…' : 'Cancel Scan'">Cancel Scan</button>
+        x-text="'Move ' + selected.length + ' to Trash (' + fmtBytes(selectedBytes()) + ')'"></button>
     </div>
   </div>
 
@@ -83,8 +118,13 @@
     <strong>Choose Folder</strong> to narrow it for a complete answer.
   </div>
 
-  <div class='si-groups' x-show='groups.length > 0' x-cloak>
-    <template x-for='group in groups' :key='group.id'>
+  <div class='si-note' x-show='scanned && supported && groups.length > 0 && visibleGroups().length === 0' x-cloak>
+    No similar image groups match your filter.
+    <button class='btn btn-sm' style='margin-left: var(--space-2);' @click="filter = ''">Clear Filter</button>
+  </div>
+
+  <div class='si-groups' x-show='visibleGroups().length > 0' x-cloak>
+    <template x-for='group in visibleGroups()' :key='group.id'>
       <div class='si-group'>
         <div class='si-group-head'>
           <div>
@@ -124,7 +164,10 @@
               <figcaption>
                 <span class='si-name' x-text='file.name'></span>
                 <span class='si-meta' x-text="dimensions(file) + ' · ' + file.sizeFormatted"></span>
-                <span class='si-dim si-meta' x-text='shortPath(file.path)'></span>
+                <div class='si-foot'>
+                  <span class='si-dim si-meta' x-text='shortPath(file.path)'></span>
+                  <button type='button' class='si-reveal' @click.stop='reveal(file.path)' title='Reveal in Finder'>Reveal</button>
+                </div>
               </figcaption>
             </figure>
           </template>
@@ -147,7 +190,13 @@
 </div>
 
 <style>
-.si-bar { display: flex; align-items: center; gap: var(--space-tight); }
+.si-controls { display: flex; align-items: flex-end; gap: var(--space-3); margin-bottom: var(--space-4); flex-wrap: wrap; }
+.si-field { display: flex; flex-direction: column; gap: var(--space-1); }
+.si-field-grow { flex: 1; min-width: 160px; }
+.si-field-label { color: var(--secondary); font-size: 10px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+.si-input { height: 28px; padding: 0 var(--space-2); border: .5px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-family: inherit; font-size: 12px; }
+.si-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.si-bar { display: flex; align-items: center; gap: var(--space-tight); flex-wrap: wrap; }
 .si-root { max-width: 26ch; overflow: hidden; color: var(--secondary); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .si-note { padding: var(--space-3) var(--space-4); max-width: 74ch; color: var(--secondary); font-size: 11px; line-height: 1.7; }
 .si-note strong { color: var(--ink); }
@@ -173,6 +222,9 @@
 .si-name { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .si-meta { color: var(--secondary); font-size: 10px; font-variant-numeric: tabular-nums; }
 .si-dim { overflow: hidden; font-family: 'SF Mono', Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; opacity: .75; }
+.si-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.si-reveal { flex-shrink: 0; padding: 0; border: 0; background: none; color: var(--accent); font: 10px/1.2 inherit; cursor: pointer; }
+.si-reveal:hover { text-decoration: underline; }
 .si-caveat { margin: 0 var(--space-4) var(--space-3); max-width: 74ch; padding: var(--space-3); border: .5px solid color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 8%, var(--surface)); color: var(--secondary); font-size: 11px; line-height: 1.6; }
 .si-caveat strong { color: var(--ink); }
 </style>

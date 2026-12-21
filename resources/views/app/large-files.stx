@@ -9,11 +9,14 @@
   selected: [],
   filter: '',
   activeCategory: '',
+  sortBy: 'size-desc',
+  includeDependencies: false,
   minSizeMB: 100,
   scanRoot: '',
   customRoot: '',
   matched: 0,
   totalBytes: 0,
+  unreadableFolders: 0,
   truncated: false,
   scanTime: '',
   scanning: false,
@@ -55,13 +58,14 @@
     }).catch(function() {});
   },
 
-  scan() { startScanPage(this, 'large-files', { minSizeMB: Number(this.minSizeMB), path: this.scanRoot }); },
+  scan() { startScanPage(this, 'large-files', { minSizeMB: Number(this.minSizeMB), path: this.scanRoot, includeDependencies: !!this.includeDependencies }); },
   cancelScan() { cancelScanPage(this, 'large-files'); },
 
   applyResult(r) {
     this.files = r.files || [];
     this.matched = r.matched || 0;
     this.totalBytes = r.totalBytes || 0;
+    this.unreadableFolders = Number(r.unreadableFolders || 0);
     this.truncated = !!r.truncated;
     this.scanTime = r.scanTime || '';
     this.scanned = true;
@@ -89,12 +93,25 @@
   visible() {
     var needle = this.filter.trim().toLowerCase();
     var cat = this.activeCategory;
-    return this.files.filter(function(f) {
+    var list = this.files.filter(function(f) {
       if (cat && f.category !== cat) return false;
       if (!needle) return true;
       return f.name.toLowerCase().indexOf(needle) !== -1
         || f.path.toLowerCase().indexOf(needle) !== -1;
     });
+    var mode = this.sortBy || 'size-desc';
+    return list.slice().sort(function(a, b) {
+      if (mode === 'size-asc') return (a.sizeBytes || 0) - (b.sizeBytes || 0);
+      if (mode === 'date-desc') return (new Date(b.modifiedAt || 0).getTime() || 0) - (new Date(a.modifiedAt || 0).getTime() || 0);
+      if (mode === 'date-asc') return (new Date(a.modifiedAt || 0).getTime() || 0) - (new Date(b.modifiedAt || 0).getTime() || 0);
+      if (mode === 'name-asc') return String(a.name || '').localeCompare(String(b.name || ''));
+      return (b.sizeBytes || 0) - (a.sizeBytes || 0);
+    });
+  },
+
+  clearFilters() {
+    this.filter = '';
+    this.activeCategory = '';
   },
 
   categoryGroups() {
@@ -224,7 +241,7 @@
         return marked[f.path] ? Object.assign({}, f, { protected: true }) : f;
       });
       self.selected = [];
-      self.toast('Protected ' + paths.length + ' item(s)', 'success');
+      self.toast('Protected ' + paths.length + (paths.length === 1 ? ' item' : ' items'), 'success');
     }).catch(function() { self.toast('Could not protect every item', 'error'); });
   },
 
@@ -233,6 +250,7 @@
   },
 
   async exportCsv() {
+    var self = this;
     var list = this.visible();
     if (!list.length || typeof window.saveNativeCSV !== 'function') return;
     await window.saveNativeCSV({
@@ -241,7 +259,7 @@
       subtitle: 'Large Files',
       headers: ['Name', 'Size', 'Bytes', 'Category', 'Modified', 'Path'],
       rows: list.map(function(f) {
-        return [f.name || '', f.formattedSize || '', f.sizeBytes || 0, f.category || '', f.modifiedAt || '', f.path || ''];
+        return [f.name || '', f.sizeFormatted || self.fmtBytes(f.sizeBytes || 0), f.sizeBytes || 0, f.category || '', f.modifiedAt || '', f.path || ''];
       }),
     });
   },

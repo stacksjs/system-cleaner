@@ -80,9 +80,25 @@
     </select>
   </label>
 
+  <label class='lf-field'>
+    <span class='lf-field-label'>Sort by</span>
+    <select class='lf-input' x-model='sortBy'>
+      <option value='size-desc'>Largest first</option>
+      <option value='size-asc'>Smallest first</option>
+      <option value='date-desc'>Newest modified</option>
+      <option value='date-asc'>Oldest modified</option>
+      <option value='name-asc'>Name (A–Z)</option>
+    </select>
+  </label>
+
   <label class='lf-field lf-field-grow'>
     <span class='lf-field-label'>Filter</span>
     <input class='lf-input' type='search' placeholder='Filter by name or path' x-model='filter' />
+  </label>
+
+  <label class='lf-check-field' title='Walk node_modules, .git, DerivedData, target, and other dependency or build folders'>
+    <input type='checkbox' class='check' x-model='includeDependencies' :disabled='scanning' @change='rescanIfScanned()' />
+    <span>Include build/deps</span>
   </label>
 
   <button class='btn btn-icon' data-rescan @click='scan()' :disabled='scanning' :aria-busy='scanning'>
@@ -133,6 +149,11 @@
   This scan hit its time limit before reaching every folder, so the list is the
   largest items found so far. Narrowing <strong>Search in</strong> to a single
   folder covers it completely and finishes much faster.
+</div>
+
+<div class='lf-partial' x-show='unreadableFolders > 0 && !scanning' x-cloak>
+  <strong x-text="unreadableFolders + (unreadableFolders === 1 ? ' folder was' : ' folders were') + ' skipped due to macOS permissions.'"></strong>
+  Grant Full Disk Access in <a href='/app/permissions'>Permissions</a> to inspect every protected location.
 </div>
 
 <div class='lf-live-status' role='status' x-show='scanning && files.length > 0' x-cloak>
@@ -204,10 +225,16 @@
       <strong>Still measuring this folder.</strong> Large folders can take longer. If macOS shows a permission prompt, answer it to continue.
     </div>
   </div>
-  <div class='empty-state' x-show='scanned && !scanning && visible().length === 0'>
+  <div class='empty-state' x-show='scanned && !scanning && files.length === 0'>
       <span class='empty-mark'><span class='i-f7-doc-on-doc-fill' aria-hidden='true'></span></span>
       <strong class='empty-title'>No files over <span x-text='minSizeMB'>100</span> MB</strong>
-      <p class='empty-body'>Lower the minimum size to see smaller files.</p>
+      <p class='empty-body'>Lower the minimum size or pick another folder to see more files.</p>
+  </div>
+  <div class='empty-state' x-show='scanned && !scanning && files.length > 0 && visible().length === 0' x-cloak>
+      <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
+      <strong class='empty-title'>No files match your filter</strong>
+      <p class='empty-body'>Clear the search or category filter to see all <span x-text='files.length'>0</span> found items.</p>
+      <button class='btn btn-sm' style='margin-top: var(--space-2);' @click='clearFilters()'>Clear Filter</button>
   </div>
 </div>
 
@@ -238,6 +265,7 @@
 .lf-field { display: flex; flex-direction: column; gap: var(--space-1); }
 .lf-field-grow { flex: 1; min-width: 180px; }
 .lf-field-label { color: var(--secondary); font-size: 10px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+.lf-check-field { display: inline-flex; align-items: center; gap: 6px; height: 28px; color: var(--secondary); font-size: 11px; cursor: pointer; user-select: none; }
 .lf-input { height: 28px; padding: 0 var(--space-2); border: .5px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 12px; font-family: inherit; }
 .lf-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lf-chips { display: flex; gap: var(--space-tight); margin-bottom: var(--space-3); overflow-x: auto; padding-bottom: var(--space-half); }

@@ -37,6 +37,9 @@
   scanned: false,
   supported: true,
   root: '',
+  customRoot: '',
+  threshold: 10,
+  filter: '',
   candidates: 0,
   grouped: 0,
   wasted: '0 B',
@@ -59,15 +62,23 @@
 
   async pickRoot() {
     var picked = await window.nativeChooseFolder('Choose a folder to scan for similar images');
-    if (picked) { this.root = picked; this.scan(); }
+    if (picked) { this.customRoot = picked; this.root = picked; this.scan(); }
   },
+
+  customRootLabel() {
+    if (!this.customRoot) return '';
+    var parts = this.customRoot.split('/').filter(Boolean);
+    return parts.length > 0 ? parts[parts.length - 1] : this.customRoot;
+  },
+
+  rescanIfScanned() { if (this.scanned && !this.scanning) this.scan(); },
 
   scanLabel() {
     if (!this.root) return 'your home folder';
     return this.shortPath(this.root);
   },
 
-  scan() { startScanPage(this, 'similar', { path: this.root }); },
+  scan() { startScanPage(this, 'similar', { path: this.root, threshold: Number(this.threshold) }); },
   cancelScan() { cancelScanPage(this, 'similar'); },
   applyResult(r) {
     this.scanned = true;
@@ -109,6 +120,57 @@
     var picked = this.selected;
     return group.files.filter(function(f) { return picked.indexOf(f.path) !== -1; }).length;
   },
+
+  visibleGroups() {
+    var needle = this.filter.trim().toLowerCase();
+    if (!needle) return this.groups;
+    return this.groups.filter(function(g) {
+      return g.files.some(function(f) {
+        return String(f.name || '').toLowerCase().indexOf(needle) !== -1
+          || String(f.path || '').toLowerCase().indexOf(needle) !== -1;
+      });
+    });
+  },
+
+  extraPaths() {
+    var paths = [];
+    this.visibleGroups().forEach(function(g) {
+      g.files.forEach(function(f) {
+        if (f.path !== g.keeperPath) paths.push(f.path);
+      });
+    });
+    return paths;
+  },
+
+  allExtrasSelected() {
+    var paths = this.extraPaths();
+    if (paths.length === 0) return false;
+    var self = this;
+    return paths.every(function(p) { return self.isPicked(p); });
+  },
+
+  toggleAllExtras() {
+    var paths = this.extraPaths();
+    var touched = {};
+    paths.forEach(function(p) { touched[p] = true; });
+    if (this.allExtrasSelected()) {
+      this.selected = this.selected.filter(function(p) { return !touched[p]; });
+      return;
+    }
+    this.selected = this.selected.filter(function(p) { return !touched[p]; }).concat(paths);
+  },
+
+  selectedBytes() {
+    var picked = {};
+    this.selected.forEach(function(p) { picked[p] = true; });
+    var total = 0;
+    this.groups.forEach(function(g) {
+      g.files.forEach(function(f) { if (picked[f.path]) total += (f.sizeBytes || 0); });
+    });
+    return total;
+  },
+
+  reveal(p) { revealPath(p); },
 
   matchWord(group) {
     if (group.spread === 0) return 'pixel-identical once resized';

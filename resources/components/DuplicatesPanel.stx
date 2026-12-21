@@ -14,7 +14,7 @@
     <div class='card-label'>Selected</div>
     <div class='card-value' :style="selected.length ? 'color: var(--accent);' : ''"
          x-text="scanned ? fmtBytes(selectedBytes()) : '-'">-</div>
-    <div class='card-detail' x-text="scanned ? (selected.length + ' copy(ies) marked for removal') : 'Nothing selected'">Nothing selected</div>
+    <div class='card-detail' x-text="scanned ? (selected.length + (selected.length === 1 ? ' copy' : ' copies') + ' marked for removal') : 'Nothing selected'">Nothing selected</div>
   </div>
   <div class='card'>
     <div class='card-label'>Reclaimable</div>
@@ -69,7 +69,24 @@
     </select>
   </label>
 
-  <div class='dp-spacer'></div>
+  <label class='dp-field'>
+    <span class='dp-field-label'>Keep</span>
+    <select class='dp-input' x-model='keeperRule' @change='applyKeeperRule()'>
+      <option value='oldest'>Oldest copy</option>
+      <option value='newest'>Newest copy</option>
+      <option value='shallowest'>Shallowest path</option>
+    </select>
+  </label>
+
+  <label class='dp-field dp-field-grow'>
+    <span class='dp-field-label'>Filter</span>
+    <input class='dp-input' type='search' placeholder='Filter by filename or path' x-model='filter' />
+  </label>
+
+  <label class='dp-check-field' title='Walk node_modules, .git, DerivedData, target, and other dependency or build folders'>
+    <input type='checkbox' class='check' x-model='includeDependencies' :disabled='scanning' @change='rescanIfScanned()' />
+    <span>Include build/deps</span>
+  </label>
 
   <button class='btn btn-icon' data-rescan @click='scan()' :disabled='scanning' :aria-busy='scanning'>
     <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
@@ -123,12 +140,15 @@
 
 <div x-show='scanned' x-cloak>
   <div class='dp-groupbar' x-show='groups.length > 0'>
-    <span class='tbl-count' x-text="groups.length + ' group(s)' + (scanTime ? ' · ' + scanTime : '')"></span>
-    <button class='btn btn-sm' data-native-select-all @click='selectAllDuplicates()'
-      x-text="allDuplicatesSelected() ? 'Deselect All Copies' : 'Select All Extra Copies'">Select All Extra Copies</button>
+    <span class='tbl-count' x-text="(visibleGroups().length !== groups.length ? visibleGroups().length + ' of ' + groups.length : groups.length) + (groups.length === 1 ? ' group' : ' groups') + (scanTime ? ' · ' + scanTime : '')"></span>
+    <div style='display: flex; gap: var(--space-tight); align-items: center;'>
+      <button class='btn btn-sm' x-show='visibleGroups().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
+      <button class='btn btn-sm' data-native-select-all x-show='visibleGroups().length > 0' @click='selectAllDuplicates()'
+        x-text="allDuplicatesSelected() ? 'Deselect All Copies' : 'Select All Extra Copies'">Select All Extra Copies</button>
+    </div>
   </div>
 
-  <template x-for='group in groups' :key='group.id'>
+  <template x-for='group in visibleGroups()' :key='group.id'>
     <div class='tbl-wrap'>
       <div class='tbl-bar'>
         <div>
@@ -179,6 +199,14 @@
       <p class='empty-body'>Nothing over <span x-text='minSizeMB'>1</span> MB in that folder has an identical copy.</p>
     </div>
   </div>
+  <div class='tbl-wrap' x-show='groups.length > 0 && visibleGroups().length === 0' x-cloak>
+    <div class='empty-state'>
+      <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
+      <strong class='empty-title'>No duplicate groups match your filter</strong>
+      <p class='empty-body'>Clear the filter to see all <span x-text='groups.length'>0</span> duplicate groups.</p>
+      <button class='btn btn-sm' style='margin-top: var(--space-2);' @click="filter = ''">Clear Filter</button>
+    </div>
+  </div>
 </div>
 
 <div class='tbl-wrap' x-show='!scanned && !scanning'>
@@ -207,6 +235,8 @@
 .dp-controls { display: flex; align-items: flex-end; gap: var(--space-3); margin-bottom: var(--space-4); flex-wrap: wrap; }
 .dp-field { display: flex; flex-direction: column; gap: var(--space-1); }
 .dp-field-label { color: var(--secondary); font-size: 10px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+.dp-field-grow { flex: 1; min-width: 160px; }
+.dp-check-field { display: inline-flex; align-items: center; gap: 6px; height: 28px; color: var(--secondary); font-size: 11px; cursor: pointer; user-select: none; }
 .dp-input { height: 28px; padding: 0 var(--space-2); border: .5px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-family: inherit; font-size: 12px; }
 .dp-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .dp-spacer { flex: 1; }

@@ -39,6 +39,9 @@
   scanRoot: '',
   customRoot: '',
   minSizeMB: 1,
+  filter: '',
+  keeperRule: 'oldest',
+  includeDependencies: false,
   selected: [],
   deleting: false,
   scanProgress: '',
@@ -59,12 +62,12 @@
     });
   },
 
-  scan() { startScanPage(this, 'duplicates', { minSizeMB: Number(this.minSizeMB), path: this.scanRoot }); },
+  scan() { startScanPage(this, 'duplicates', { minSizeMB: Number(this.minSizeMB), path: this.scanRoot, includeDependencies: !!this.includeDependencies }); },
   cancelScan() { cancelScanPage(this, 'duplicates'); },
 
   applyResult(r) {
-    this.groups = r.groups || [];
-    this.groupCount = r.groupCount || 0;
+    this.groups = this.rankKeepers(r.groups || []);
+    this.groupCount = r.groupCount || this.groups.length;
     this.duplicateCount = r.duplicateCount || 0;
     this.wastedBytes = r.wastedBytes || 0;
     this.wastedFormatted = r.wastedFormatted || '0 B';
@@ -74,6 +77,53 @@
     var present = {};
     this.groups.forEach(function(g) { g.files.forEach(function(f) { present[f.path] = true; }); });
     this.selected = this.selected.filter(function(p) { return present[p]; });
+  },
+
+  rankKeepers(groups) {
+    var rule = this.keeperRule || 'oldest';
+    return groups.map(function(g) {
+      if (!g.files || g.files.length === 0) return g;
+      var best = g.files[0];
+      g.files.slice(1).forEach(function(f) {
+        var ft = new Date(f.modifiedAt || 0).getTime() || 0;
+        var bt = new Date(best.modifiedAt || 0).getTime() || 0;
+        var fd = String(f.path || '').split(/[\\/]+/).length;
+        var bd = String(best.path || '').split(/[\\/]+/).length;
+        if (rule === 'newest') {
+          if (ft > bt || (ft === bt && fd < bd)) best = f;
+        }
+        else if (rule === 'shallowest') {
+          if (fd < bd || (fd === bd && ft < bt)) best = f;
+        }
+        else {
+          if (ft < bt || (ft === bt && fd < bd)) best = f;
+        }
+      });
+      var files = g.files.map(function(f) {
+        return Object.assign({}, f, { keep: f.path === best.path });
+      });
+      return Object.assign({}, g, { files: files });
+    });
+  },
+
+  applyKeeperRule() {
+    this.groups = this.rankKeepers(this.groups);
+    var keepers = {};
+    this.groups.forEach(function(g) {
+      g.files.forEach(function(f) { if (f.keep) keepers[f.path] = true; });
+    });
+    this.selected = this.selected.filter(function(p) { return !keepers[p]; });
+  },
+
+  visibleGroups() {
+    var needle = this.filter.trim().toLowerCase();
+    if (!needle) return this.groups;
+    return this.groups.filter(function(g) {
+      return g.files.some(function(f) {
+        return String(f.name || '').toLowerCase().indexOf(needle) !== -1
+          || String(f.path || '').toLowerCase().indexOf(needle) !== -1;
+      });
+    });
   },
 
   async chooseFolder() {
@@ -116,7 +166,7 @@
 
   redundantPaths() {
     var paths = [];
-    this.groups.forEach(function(g) {
+    this.visibleGroups().forEach(function(g) {
       g.files.forEach(function(f) { if (!f.keep) paths.push(f.path); });
     });
     return paths;
@@ -130,7 +180,32 @@
   },
 
   selectAllDuplicates() {
-    this.selected = this.allDuplicatesSelected() ? [] : this.redundantPaths();
+    var paths = this.redundantPaths();
+    var touched = {};
+    paths.forEach(function(p) { touched[p] = true; });
+    if (this.allDuplicatesSelected()) {
+      this.selected = this.selected.filter(function(p) { return !touched[p]; });
+      return;
+    }
+    this.selected = this.selected.filter(function(p) { return !touched[p]; }).concat(paths);
+  },
+
+  async exportCsv() {
+    var list = this.visibleGroups();
+    if (!list.length || typeof window.saveNativeCSV !== 'function') return;
+    var rows = [];
+    list.forEach(function(g) {
+      g.files.forEach(function(f) {
+        rows.push([g.id || '', f.name || '', f.keep ? 'Keeper' : 'Duplicate', g.sizeFormatted || '', f.sizeBytes || g.sizeBytes || 0, f.modifiedAt || '', f.path || '']);
+      });
+    });
+    await window.saveNativeCSV({
+      title: 'Export Duplicate Files',
+      defaultPath: 'systemcleaner-duplicates.csv',
+      subtitle: 'Duplicates',
+      headers: ['Group', 'Name', 'Role', 'Size', 'Bytes', 'Modified', 'Path'],
+      rows: rows,
+    });
   },
 
   selectGroup(group) {
