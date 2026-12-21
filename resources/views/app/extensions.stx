@@ -28,6 +28,7 @@
   selected: [],
   searchQuery: '',
   browserFilter: 'all',
+  sortBy: 'perms-desc',
   loading: true,
   sizesPending: true,
   removing: false,
@@ -55,7 +56,7 @@
         self.browserExtensions = self.browserExtensions.map(function(extension) { return Object.assign({}, extension, { sizeBytes: sizes[extension.id] === undefined ? extension.sizeBytes : sizes[extension.id] }); });
       });
     }).then(function(d) {
-      self.running = d.running || [];
+      self.running = (d && d.running) || [];
       self.sizesPending = false;
       var present = {};
       self.browserExtensions.forEach(function(e) { if (!self.isBusy(e)) present[e.id] = true; });
@@ -89,13 +90,35 @@
   visibleExtensions() {
     var bf = this.browserFilter || 'all';
     var q = (this.searchQuery || '').trim().toLowerCase();
-    return this.browserExtensions.filter(function(e) {
+    var list = this.browserExtensions.filter(function(e) {
       if (bf !== 'all' && e.browser !== bf) return false;
       if (!q) return true;
       return String(e.name || '').toLowerCase().indexOf(q) !== -1
         || String(e.description || '').toLowerCase().indexOf(q) !== -1
         || String(e.browser || '').toLowerCase().indexOf(q) !== -1
         || String(e.extId || '').toLowerCase().indexOf(q) !== -1;
+    });
+    var mode = this.sortBy || 'perms-desc';
+    return list.slice().sort(function(a, b) {
+      if (mode === 'size-desc') return (b.sizeBytes || 0) - (a.sizeBytes || 0);
+      if (mode === 'name-asc') return String(a.name || '').localeCompare(String(b.name || ''));
+      if (mode === 'browser-asc') return String(a.browser || '').localeCompare(String(b.browser || '')) || String(a.name || '').localeCompare(String(b.name || ''));
+      return ((b.permissions || 0) + (b.hostPermissions || 0)) - ((a.permissions || 0) + (a.hostPermissions || 0)) || String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  },
+
+  async exportCsv() {
+    var list = this.visibleExtensions();
+    if (!list.length || typeof window.saveNativeCSV !== 'function') return;
+    var self = this;
+    await window.saveNativeCSV({
+      title: 'Export Browser Extensions',
+      defaultPath: 'systemcleaner-extensions.csv',
+      subtitle: 'Browser Extensions',
+      headers: ['Name', 'Browser', 'Version', 'Permissions', 'Syncable', 'Size', 'Bytes', 'Path'],
+      rows: list.map(function(e) {
+        return [e.name || '', e.browser || '', e.version || '', (e.permissions || 0) + (e.hostPermissions || 0), e.mayReturn ? 'Yes' : 'No', e.sizeBytes == null ? '' : self.fmtBytes(e.sizeBytes), e.sizeBytes || 0, e.path || ''];
+      }),
     });
   },
   allSelected() {
@@ -172,7 +195,7 @@
       self.removing = false;
       var returning = (r.removed || []).filter(function(e) { return e.mayReturn; });
       if (returning.length > 0)
-        self.toast(returning.length + ' may return if browser sync is on.', 'info');
+        self.toast(returning.length + (returning.length === 1 ? ' extension' : ' extensions') + ' may return if browser sync is on.', 'info');
       self.selected = [];
       self.refresh();
     }).catch(function() { self.removing = false; });

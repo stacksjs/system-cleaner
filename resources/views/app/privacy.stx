@@ -142,7 +142,8 @@
       verb: 'cleared',
     }, () => self.post('/api/privacy-clean', { ids: ids })).then(function(r) {
       self.cleaning = false;
-      self.selected = [];
+      var removed = (r && Array.isArray(r.succeeded)) ? r.succeeded : ids;
+      self.selected = self.selected.filter(function(id) { return removed.indexOf(id) === -1; });
       self.refresh(true);
     }).catch(function() { self.cleaning = false; });
   },
@@ -161,7 +162,12 @@
 
   removeDomain(domain) {
     var self = this;
-    this.post('/api/unkeep-cookie', { domain: domain }).then(function() {
+    this.post('/api/unkeep-cookie', { domain: domain }).then(function(r) {
+      if (r && r.success === false) {
+        self.toast(r.error || 'Could not remove that domain', 'error');
+        return;
+      }
+      self.toast('Stopped keeping cookies for ' + domain, 'info');
       self.refreshKept();
     }).catch(function() { self.toast('Could not remove that domain', 'error'); });
   },

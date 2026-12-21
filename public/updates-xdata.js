@@ -386,6 +386,8 @@ window.updatesXData = function (lazy = false) {
           self.setUpdating(key, false)
           if (r && r.success) {
             self.updated = Object.assign({}, self.updated, Object.fromEntries([[key, true]]))
+            if (self.appFilter === 'outdated' && self.remainingDesktopOutdated().length === 0)
+              self.appFilter = 'all'
             self.syncUpdatesBadge()
             self.toast(name + ' updated', 'success')
           } else {
@@ -413,6 +415,8 @@ window.updatesXData = function (lazy = false) {
           self.setUpdating(key, false)
           if (r && r.success) {
             self.updated = Object.assign({}, self.updated, Object.fromEntries([[key, true]]))
+            if (self.appFilter === 'outdated' && self.remainingDesktopOutdated().length === 0)
+              self.appFilter = 'all'
             self.syncUpdatesBadge()
             self.toast(name + ' updated to ' + (r.version || 'latest'), 'success')
           } else {

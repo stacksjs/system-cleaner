@@ -28,7 +28,7 @@
       <div class='main-title'>Updates</div>
       <div class='main-subtitle'>
         <span x-show='loading'>Checking for updates...</span>
-        <span x-show='!loading' x-cloak>{{ totalOutdated() + ' outdated item' + (totalOutdated() !== 1 ? 's' : '') + ' found' }}</span>
+        <span x-show='!loading' x-cloak>{{ totalOutdated() + ' outdated item' + (totalOutdated() !== 1 ? 's' : '') + ' found' + (updateScannedAt ? ' \u00B7 checked ' + lastCheckedLabel() : '') }}</span>
       </div>
     </div>
     <div x-show='!loading' x-cloak style='display: flex; gap: var(--space-tight); flex-shrink: 0;'>
@@ -167,6 +167,8 @@
       <span class='tbl-count' x-show='selected.length > 0'>{{ ' \u00B7 ' + selected.length + ' selected' }}</span>
     </div>
     <div style='display: flex; gap: var(--space-tight);'>
+      <button class='btn btn-sm' data-native-select-all @click='allOn(allBrewKeys())'
+        x-text="allBrewSelected() ? 'Deselect All' : 'Select All'">Select All</button>
       <button class='btn btn-sm' x-show='selected.length > 0' :disabled='updatingAll' @click='doUpdateSelected()'>
         Update Selected (<span x-text='selected.length'>0</span>)
       </button>
@@ -272,14 +274,14 @@
       </tbody>
     </table>
   </div>
-  <div x-show='pantryOutdated.length === 0 && pantryPackages.length > 0' style='padding: var(--space-3) var(--space-4);'>
+  <div x-show='remainingPantryOutdated().length === 0 && pantryPackages.length > 0' style='padding: var(--space-3) var(--space-4);'>
     <div style='display: flex; flex-wrap: wrap; gap: var(--space-tight);'>
       <template x-for='pkg in pantryPackages' :key='pkg'>
         <span class='badge badge-green'>{{ pkg }}</span>
       </template>
     </div>
   </div>
-  <div x-show='pantryOutdated.length === 0 && pantryTrackedCount === 0' class='empty-state' style='padding: var(--space-5);'>No Pantry packages in this project</div>
+  <div x-show='remainingPantryOutdated().length === 0 && pantryTrackedCount === 0' class='empty-state' style='padding: var(--space-5);'>No Pantry packages in this project</div>
 </div>
 
 <div x-show='desktopApps.length > 0' class='tbl-wrap'>

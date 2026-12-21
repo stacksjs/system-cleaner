@@ -36,8 +36,15 @@
   <button class='btn btn-sm' data-native-select-all @click='toggleAll()' :disabled='selectableIds().length === 0'
     x-text="allSelected() ? 'Deselect All' : 'Select All'">Select All</button>
   <button class='btn btn-sm' @click='clearSelection()' :disabled='selected.length === 0'>Clear</button>
+  <button class='btn btn-sm' x-show='visibleExtensions().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
   <button class='btn btn-icon btn-sm' data-rescan @click='refresh()' :disabled='sizesPending'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Rescan</button>
-  <input type='search' class='search-box' style='width: 210px; margin-left: auto;' placeholder='Filter extensions…' x-model='searchQuery' aria-label='Filter browser extensions' />
+  <select class='search-box' style='width: auto; margin-left: auto;' x-model='sortBy' aria-label='Sort browser extensions'>
+    <option value='perms-desc'>Most permissions</option>
+    <option value='size-desc'>Largest first</option>
+    <option value='name-asc'>Name (A–Z)</option>
+    <option value='browser-asc'>Browser (A–Z)</option>
+  </select>
+  <input type='search' class='search-box' style='width: 210px;' placeholder='Filter extensions…' x-model='searchQuery' aria-label='Filter browser extensions' />
   <button class='btn btn-danger btn-icon' data-native-delete-action @click='remove(selected)' :aria-busy='removing' :disabled='removing || selected.length === 0'>
     <span :class="removing ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
     <span x-text="removing ? 'Removing…' : 'Remove Selected'">Remove Selected</span>
