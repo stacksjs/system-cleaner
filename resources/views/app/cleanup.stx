@@ -20,6 +20,8 @@ function esc(str) { return escapeHtml(str || '') }
   diskPercent: 0,
   targetsLoading: true,
   filter: 'all',
+  searchQuery: '',
+  sizeTick: 0,
 
   init() {
     var self = this;
@@ -89,16 +91,55 @@ function esc(str) { return escapeHtml(str || '') }
   isOn(id) { return this.selected.includes(id); },
   allOn(ids) { const keep = this.selected.filter(id => !ids.includes(id)); this.selected = ids.every(id => this.selected.includes(id)) ? keep : keep.concat(ids); },
 
-  safeIds() { return this.cleanCategories.filter(function(c) { return c.risk !== 'caution'; }).map(function(c) { return c.id; }); },
+  matchesFilter(c) {
+    if (this.filter !== 'all' && c.category !== this.filter) return false;
+    var q = (this.searchQuery || '').trim().toLowerCase();
+    if (!q) return true;
+    return String(c.name || '').toLowerCase().indexOf(q) !== -1
+      || String(c.desc || '').toLowerCase().indexOf(q) !== -1
+      || String(c.path || '').toLowerCase().indexOf(q) !== -1
+      || String(c.category || '').toLowerCase().indexOf(q) !== -1;
+  },
+  safeIds() {
+    var self = this;
+    return this.cleanCategories
+      .filter(function(c) { return c.risk !== 'caution' && self.matchesFilter(c); })
+      .map(function(c) { return c.id; });
+  },
   allSafeSelected() { var s = this.selected; var ids = this.safeIds(); return ids.length > 0 && ids.every(function(id) { return s.indexOf(id) !== -1; }); },
-  toggleAllSafe() { this.selected = this.allSafeSelected() ? [] : this.safeIds(); },
+  toggleAllSafe() {
+    var ids = this.safeIds();
+    var touched = {};
+    ids.forEach(function(id) { touched[id] = true; });
+    if (this.allSafeSelected()) {
+      this.selected = this.selected.filter(function(id) { return !touched[id]; });
+      return;
+    }
+    this.selected = this.selected.filter(function(id) { return !touched[id]; }).concat(ids);
+  },
+  selectedBytes() {
+    void this.sizeTick;
+    var s = this.selected;
+    if (!s.length || typeof window._cleanupSelectedBytes !== 'function') return 0;
+    var paths = this.cleanCategories
+      .filter(function(c) { return s.indexOf(c.id) !== -1 && c.path; })
+      .map(function(c) { return c.path; });
+    return window._cleanupSelectedBytes(paths);
+  },
+  reveal(p) { revealPath(p); },
+  clearFilters() {
+    this.filter = 'all';
+    this.searchQuery = '';
+    applyCleanupFilter('all', '');
+  },
 
   markCleaning(id) { this.cleaning = Object.assign({}, this.cleaning, { [id]: true }); },
   clearCleaning(id) { var next = Object.assign({}, this.cleaning); delete next[id]; this.cleaning = next; },
   markCleaningMany(ids) { var next = Object.assign({}, this.cleaning); (ids || []).forEach(function(id) { next[id] = true; }); this.cleaning = next; },
   clearCleaningMany(ids) { var next = Object.assign({}, this.cleaning); (ids || []).forEach(function(id) { delete next[id]; }); this.cleaning = next; },
   categoriesPresent() { var seen = []; this.cleanCategories.forEach(function(c) { if (seen.indexOf(c.category) === -1) seen.push(c.category); }); return seen.sort(); },
-  setFilter(c) { this.filter = c; applyCleanupFilter(c); },
+  setFilter(c) { this.filter = c; applyCleanupFilter(c, this.searchQuery); },
+  onSearchInput() { applyCleanupFilter(this.filter, this.searchQuery); },
   shortPath(p) {
     if (!p || p.indexOf('/Users/') !== 0) return p;
     var rest = p.slice(7);
@@ -397,17 +438,27 @@ var _cleanupSizes = {};
  * counted it.
  */
 function _sumWithoutOverlap(paths, sizes) {
+  var entries = paths.map(function(p) { return { raw: p, norm: _normCleanPath(p) }; });
   var total = 0;
-  for (var i = 0; i < paths.length; i++) {
-    var p = paths[i];
+  for (var i = 0; i < entries.length; i++) {
+    var cur = entries[i];
     var nested = false;
-    for (var j = 0; j < paths.length; j++) {
-      if (j !== i && p.indexOf(paths[j] + '/') === 0) { nested = true; break; }
+    for (var j = 0; j < entries.length; j++) {
+      if (j === i) continue;
+      var other = entries[j];
+      if (cur.norm === other.norm ? j < i : cur.norm.indexOf(other.norm + '/') === 0) {
+        nested = true;
+        break;
+      }
     }
-    if (!nested) total += sizes[p] || 0;
+    if (!nested) total += sizes[cur.raw] || 0;
   }
   return total;
 }
+
+window._cleanupSelectedBytes = function(paths) {
+  return _sumWithoutOverlap(paths || [], _cleanupSizes || {});
+};
 
 /** Re-total and re-count from whichever rows the current filter leaves visible. */
 function recomputeCleanupTotal() {
@@ -423,12 +474,19 @@ function recomputeCleanupTotal() {
   }
   var countEl = document.getElementById('cleanup-visible-count');
   if (countEl) countEl.textContent = String(rows.length);
+  var emptyFilterEl = document.getElementById('cleanup-filter-empty');
+  if (emptyFilterEl) emptyFilterEl.style.display = rows.length === 0 ? '' : 'none';
 }
 
-function applyCleanupFilter(cat) {
+function applyCleanupFilter(cat, query) {
+  var state = _scope()?.__stx_state;
+  var activeCat = typeof cat === 'string' ? cat : (state ? state.filter : 'all');
+  var needle = (typeof query === 'string' ? query : (state ? state.searchQuery : '') || '').trim().toLowerCase();
   document.querySelectorAll('[data-clean-path]').forEach(function(row) {
-    var match = cat === 'all' || row.getAttribute('data-clean-category') === cat;
-    row.style.display = match ? '' : 'none';
+    var matchCat = activeCat === 'all' || row.getAttribute('data-clean-category') === activeCat;
+    var matchSearch = !needle
+      || (row.getAttribute('data-clean-search') || '').toLowerCase().indexOf(needle) !== -1;
+    row.style.display = (matchCat && matchSearch) ? '' : 'none';
   });
   recomputeCleanupTotal();
 }
@@ -457,7 +515,8 @@ function applySizes(sizes, pending) {
     rowArr.sort(function(a, b) { return (sizes[b.getAttribute('data-clean-path')] || 0) - (sizes[a.getAttribute('data-clean-path')] || 0); });
     rowArr.forEach(function(r) { tbody.appendChild(r); });
   }
-  recomputeCleanupTotal();
+  applyCleanupFilter();
+  _exec('sizeTick = sizeTick + 1');
   if (pending) {
     var totalEl = document.getElementById('total-cleanable');
     if (totalEl) totalEl.textContent += ' so far';

@@ -44,16 +44,18 @@
     <button class='btn' data-native-select-all @click='toggleAllSafe()'>
       <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Safe'">Select All Safe</span>
     </button>
+    <button class='btn btn-sm' x-cloak x-show='selected.length > 0' @click='selected = []'>Clear</button>
     <button class='btn btn-danger btn-icon' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='cleaningBatch' :disabled='cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
       <span :class="cleaningBatch ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-xmark-circle-fill'" aria-hidden='true'></span>
-      <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>)</span>
+      <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>)<span x-show='selectedBytes() > 0' x-text="' · ' + fmtBytes(selectedBytes())"></span></span>
       <span x-cloak x-show='cleaningBatch'>Cleaning&hellip;</span>
     </button>
     <button class='btn btn-icon btn-warning' data-native-empty-trash data-sandbox-limit='trash' data-sandbox-note='none' onclick='doEmptyTrash()' :aria-busy='emptyingTrash' :disabled='emptyingTrash'>
       <span :class="emptyingTrash ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
       <span x-text="emptyingTrash ? 'Emptying Trash…' : 'Empty Trash'">Empty Trash</span>
     </button>
-    <button class='btn btn-icon btn-sm' data-rescan style='margin-left: auto;' @click='refreshTargets(true)'
+    <input type='search' class='search-box' style='width: 200px; margin-left: auto;' placeholder='Filter categories…' x-model='searchQuery' @input='onSearchInput()' />
+    <button class='btn btn-icon btn-sm' data-rescan @click='refreshTargets(true)'
       :aria-busy='scanPending' :disabled='scanPending || cleaningBatch || emptyingTrash || Object.keys(cleaning).length > 0'>
       <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
       <span x-text="scanPending ? 'Scanning…' : 'Rescan'">Rescan</span>
@@ -79,7 +81,7 @@
       </thead>
       <tbody id='cleanup-tbody'>
         <template x-for="cat in cleanCategories" :key="cat.id">
-          <tr :class="cleaning[cat.id] ? 'is-cleaning-row' : ''" :data-clean-id="cat.id" :data-clean-path="cat.path" :data-native-path="cat.path" data-native-open="0" :data-clean-category="cat.category" :data-clean-risk="cat.risk">
+          <tr :class="cleaning[cat.id] ? 'is-cleaning-row' : ''" :data-clean-id="cat.id" :data-clean-path="cat.path" :data-native-path="cat.path" data-native-open="0" :data-clean-category="cat.category" :data-clean-risk="cat.risk" :data-clean-search="cat.name + ' ' + cat.desc + ' ' + cat.path + ' ' + cat.category">
             <td><input type='checkbox' class='check' :checked="isOn(cat.id)" :disabled="cleaningBatch || cleaning[cat.id]" @click="toggle(cat.id)" /></td>
             <td>
               <div class='item-row'>
@@ -94,7 +96,8 @@
             </td>
             <td class='clean-size is-pending'>-</td>
             <td><div class="item-path" :title="cat.path">{{ shortPath(cat.path) }}</div></td>
-            <td>
+            <td class='action-cell'>
+              <button class='btn btn-sm' @click='reveal(cat.path)'>Reveal</button>
               <!-- Neutral, deliberately. Thirty-nine red buttons in a column
                    stop reading as danger by about the twentieth; the colour is
                    spent on the toolbar actions that genuinely warrant it. -->
@@ -110,6 +113,12 @@
         </template>
       </tbody>
     </table>
+    <div id='cleanup-filter-empty' class='empty-state' style='display: none;'>
+      <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
+      <strong class='empty-title'>No categories match your filter</strong>
+      <p class='empty-body'>Clear the search or category filter to see every cleanable folder.</p>
+      <button class='btn btn-sm' style='margin-top: var(--space-2);' @click='clearFilters()'>Clear Filter</button>
+    </div>
   </div>
 
   <div style='margin-top: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface-soft); border-radius: 8px; border: 0.5px solid var(--line); font-size: 11px; color: var(--tertiary);'>

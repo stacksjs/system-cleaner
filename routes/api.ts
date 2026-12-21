@@ -2662,7 +2662,17 @@ export default async function (router: Router) {
    * Quick Clean works from a fixed list of paths, and this is by definition the
    * data of software that list never knew about.
    */
-  await router.post('/orphaned-data', async () => {
+  await router.post('/orphaned-data', async (req: Request) => {
+    let refresh = false;
+    try {
+      const text = await req.text();
+      if (text.trim()) {
+        const parsed = JSON.parse(text) as { refresh?: unknown };
+        refresh = parsed?.refresh === true;
+      }
+    }
+    catch { /* empty or non-JSON body defaults to cached lookup */ }
+    if (refresh) orphanCache.clear();
     const cached = orphanCache.get('orphans');
     if (cached) return Response.json({ success: true, ...cached, cached: true });
 

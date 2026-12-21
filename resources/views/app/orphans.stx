@@ -37,12 +37,43 @@
   itemCount: 0,
   totalFormatted: '0 B',
   reclaimableFormatted: '0 B',
+  filter: '',
   selected: [],
   cleaning: {},
   loading: true,
 
   init() {
-    scanOrphans();
+    scanOrphans(false);
+  },
+
+  visibleItems() {
+    var needle = (this.filter || '').trim().toLowerCase();
+    if (!needle) return this.items;
+    return this.items.filter(function(i) {
+      return String(i.bundleId || '').toLowerCase().indexOf(needle) !== -1
+        || String(i.displayPath || '').toLowerCase().indexOf(needle) !== -1
+        || String(i.type || '').toLowerCase().indexOf(needle) !== -1;
+    });
+  },
+
+  reveal(p) { revealPath(p); },
+
+  toggleProtect(item) {
+    var self = this;
+    var endpoint = item.protected ? '/api/unprotect-path' : '/api/protect-path';
+    fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: item.path, reason: 'Marked from Leftover Data' }),
+    }).then(function(r) { return r.json(); }).then(function(r) {
+      if (!r || !r.success) { self.toast('Could not update protection', 'error'); return; }
+      var next = !item.protected;
+      self.items = self.items.map(function(i) {
+        return i.path === item.path ? Object.assign({}, i, { protected: next }) : i;
+      });
+      if (next) self.selected = self.selected.filter(function(p) { return p !== item.path; });
+      self.toast(next ? 'Protected ' + item.bundleId : 'Unprotected ' + item.bundleId, 'success');
+    }).catch(function() { self.toast('Could not update protection', 'error'); });
   },
 
   toggle(p) {
@@ -52,9 +83,18 @@
   },
   isOn(p) { return this.selected.includes(p); },
 
-  safePaths() { return this.items.filter(function(i) { return !i.holdsUserData && !i.protected; }).map(function(i) { return i.path; }); },
+  safePaths() { return this.visibleItems().filter(function(i) { return !i.holdsUserData && !i.protected; }).map(function(i) { return i.path; }); },
   allSafeSelected() { var s = this.selected; var ids = this.safePaths(); return ids.length > 0 && ids.every(function(p) { return s.indexOf(p) !== -1; }); },
-  toggleAllSafe() { this.selected = this.allSafeSelected() ? [] : this.safePaths(); },
+  toggleAllSafe() {
+    var ids = this.safePaths();
+    var touched = {};
+    ids.forEach(function(p) { touched[p] = true; });
+    if (this.allSafeSelected()) {
+      this.selected = this.selected.filter(function(p) { return !touched[p]; });
+      return;
+    }
+    this.selected = this.selected.filter(function(p) { return !touched[p]; }).concat(ids);
+  },
 
   selectedBytes() { var s = this.selected; return this.items.reduce(function(n, i) { return s.indexOf(i.path) !== -1 ? n + i.sizeBytes : n; }, 0); },
   selectedFormatted() { return this.fmtBytes(this.selectedBytes()); },
@@ -102,12 +142,14 @@
       <button class='btn' data-native-select-all @click='toggleAllSafe()'>
         <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Rebuildable'">Select All Rebuildable</span>
       </button>
+      <button class='btn btn-sm' x-cloak x-show='selected.length > 0' @click='selected = []'>Clear</button>
       <button class='btn btn-icon btn-warning' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='Object.keys(cleaning).length > 0' :disabled='Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
         <span :class="Object.keys(cleaning).length > 0 ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
         <span x-show='Object.keys(cleaning).length === 0'>Move to Trash (<span x-text='selected.length'>0</span>) &middot; <span x-text='selectedFormatted()'>0 B</span></span>
         <span x-cloak x-show='Object.keys(cleaning).length > 0'>Moving to Trash&hellip;</span>
       </button>
-      <button class='btn btn-icon btn-sm' style='margin-left: auto;' data-rescan onclick='scanOrphans()'>
+      <input type='search' class='search-box' style='width: 220px; margin-left: auto;' placeholder='Filter by app or path…' x-model='filter' />
+      <button class='btn btn-icon btn-sm' data-rescan onclick='scanOrphans(true)'>
         <span class='i-f7-arrow-clockwise' aria-hidden='true'></span>
         Rescan
       </button>
@@ -118,7 +160,7 @@
         <div>
           <span class='tbl-title'>Orphaned Data</span>
           <span class='tbl-count'>
-            <span x-text='itemCount'>0</span> items &middot;
+            <span x-text="visibleItems().length !== itemCount ? (visibleItems().length + ' of ' + itemCount) : itemCount">0</span> items &middot;
             <span x-text='totalFormatted'>0 B</span> &middot;
             <span x-text='reclaimableFormatted'>0 B</span> rebuildable
           </span>
@@ -132,25 +174,37 @@
             <th>Kind</th>
             <th>Size</th>
             <th>Unused</th>
+            <th style='width: 140px;'>Actions</th>
           </tr>
         </thead>
         <tbody>
-          <template x-for='i in items' :key='i.path'>
-            <tr :data-path='i.path' :data-native-path='i.path' :data-native-bundle-id='i.bundleId' data-native-open='0'>
+          <template x-for='i in visibleItems()' :key='i.path'>
+            <tr :data-path='i.path' :data-native-path='i.path' :data-native-bundle-id='i.bundleId' :data-native-protected="i.protected ? 'true' : 'false'" data-native-open='0'>
               <td><input type='checkbox' class='check' :disabled='i.protected' :checked='isOn(i.path)' @change='toggle(i.path)' /></td>
               <td>
                 <span x-text='i.bundleId'></span>
                 <span class='badge badge-orange' x-cloak x-show='i.holdsUserData'>may hold documents</span>
                 <span class='badge badge-red' x-cloak x-show='i.protected'>protected</span>
-                <div class='item-path' x-text='i.displayPath'></div>
+                <div class='item-path' :title='i.path' x-text='i.displayPath'></div>
               </td>
               <td><span class='badge' x-text='typeLabel(i.type)'></span></td>
               <td x-text='fmtBytes(i.sizeBytes)'></td>
               <td><span x-text='i.daysSinceModified'></span> days</td>
+              <td class='action-cell'>
+                <button class='btn btn-sm' @click='reveal(i.path)'>Reveal</button>
+                <button class='btn btn-sm' data-native-protect-trigger @click='toggleProtect(i)'
+                  x-text="i.protected ? 'Unprotect' : 'Protect'">Protect</button>
+              </td>
             </tr>
           </template>
         </tbody>
       </table>
+      <div class='empty-state' x-show='visibleItems().length === 0' x-cloak>
+        <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
+        <strong class='empty-title'>No leftovers match your filter</strong>
+        <p class='empty-body'>Clear the search filter to see all <span x-text='itemCount'>0</span> items.</p>
+        <button class='btn btn-sm' style='margin-top: var(--space-2);' @click="filter = ''">Clear Filter</button>
+      </div>
     </div>
   </div>
 </div>
@@ -201,12 +255,12 @@ if (!window._orphansNavCleanup) {
   });
 }
 
-function scanOrphans() {
+function scanOrphans(refresh) {
   if (window._orphansAbort) window._orphansAbort.abort();
   const controller = new AbortController();
   window._orphansAbort = controller;
   _exec('loading = true');
-  _api('/api/orphaned-data', {}, controller.signal).then(function(r) {
+  _api('/api/orphaned-data', { refresh: refresh === true }, controller.signal).then(function(r) {
     if (window._orphansAbort === controller) window._orphansAbort = null;
     if (!r || !r.success) {
       _exec('loading = false');
@@ -275,11 +329,12 @@ async function doCleanSelected() {
     finished: 'App leftovers moved to the Trash',
     target: 'App Leftovers',
     trash: true,
-  }, () => _api('/api/clean-orphans', { paths: paths, mode: 'trash' })).then(function() {
+  }, () => _api('/api/clean-orphans', { paths: paths, mode: 'trash' })).then(function(r) {
     window.__orphansBatchPaths = paths;
     _exec('clearCleaningMany(window.__orphansBatchPaths)');
-    _exec('selected = []');
-    scanOrphans();
+    var removed = (r && Array.isArray(r.succeeded)) ? r.succeeded : paths;
+    _exec('selected = selected.filter(p => !' + JSON.stringify(removed) + '.includes(p))');
+    scanOrphans(true);
   }).catch(function() {
     window.__orphansBatchPaths = paths;
     _exec('clearCleaningMany(window.__orphansBatchPaths)');

@@ -31,8 +31,12 @@
 <div data-developer-page x-data="{
   artifacts: [],
   artifactCount: 0,
+  totalBytes: 0,
+  safeBytes: 0,
   totalFormatted: '0 B',
   safeFormatted: '0 B',
+  filter: '',
+  riskFilter: 'all',
   selected: [],
   cleaning: {},
   cleaningBatch: false,
@@ -42,6 +46,28 @@
     scanArtifacts(false);
   },
 
+  visibleArtifacts() {
+    var needle = (this.filter || '').trim().toLowerCase();
+    var rf = this.riskFilter || 'all';
+    return this.artifacts.filter(function(a) {
+      if (rf !== 'all' && a.risk !== rf) return false;
+      if (!needle) return true;
+      return String(a.name || '').toLowerCase().indexOf(needle) !== -1
+        || String(a.project || '').toLowerCase().indexOf(needle) !== -1
+        || String(a.type || '').toLowerCase().indexOf(needle) !== -1
+        || String(a.path || '').toLowerCase().indexOf(needle) !== -1;
+    });
+  },
+
+  shortPath(p) {
+    if (!p || p.indexOf('/Users/') !== 0) return p;
+    var rest = p.slice(7);
+    var slash = rest.indexOf('/');
+    return '~' + (slash >= 0 ? rest.slice(slash) : '');
+  },
+
+  reveal(p) { revealPath(p); },
+
   toggle(p) {
     var row = this.artifacts.find(function(a) { return a.path === p; });
     if (row && row.risk === 'blocked') return;
@@ -49,11 +75,20 @@
   },
   isOn(p) { return this.selected.includes(p); },
 
-  safePaths() { return this.artifacts.filter(function(a) { return a.risk === 'safe'; }).map(function(a) { return a.path; }); },
+  safePaths() { return this.visibleArtifacts().filter(function(a) { return a.risk === 'safe'; }).map(function(a) { return a.path; }); },
   blockedCount() { return this.artifacts.filter(function(a) { return a.risk === 'blocked'; }).length; },
   blockedBytes() { return this.artifacts.reduce(function(n, a) { return a.risk === 'blocked' ? n + a.sizeBytes : n; }, 0); },
   allSafeSelected() { var s = this.selected; var ids = this.safePaths(); return ids.length > 0 && ids.every(function(p) { return s.indexOf(p) !== -1; }); },
-  toggleAllSafe() { this.selected = this.allSafeSelected() ? [] : this.safePaths(); },
+  toggleAllSafe() {
+    var ids = this.safePaths();
+    var touched = {};
+    ids.forEach(function(p) { touched[p] = true; });
+    if (this.allSafeSelected()) {
+      this.selected = this.selected.filter(function(p) { return !touched[p]; });
+      return;
+    }
+    this.selected = this.selected.filter(function(p) { return !touched[p]; }).concat(ids);
+  },
 
   selectedBytes() { var s = this.selected; return this.artifacts.reduce(function(n, a) { return s.indexOf(a.path) !== -1 ? n + a.sizeBytes : n; }, 0); },
   selectedFormatted() { return this.fmtBytes(this.selectedBytes()); },
@@ -83,16 +118,25 @@
   </div>
 
   <div x-cloak x-show='!loading && artifactCount > 0'>
+    <div class='filter-row'>
+      <button class='btn btn-sm' :class="riskFilter === 'all' ? 'btn-active' : ''" @click="riskFilter = 'all'">All</button>
+      <button class='btn btn-sm' :class="riskFilter === 'safe' ? 'btn-active' : ''" @click="riskFilter = 'safe'">Safe</button>
+      <button class='btn btn-sm' :class="riskFilter === 'caution' ? 'btn-active' : ''" @click="riskFilter = 'caution'">Keep?</button>
+      <button class='btn btn-sm' :class="riskFilter === 'blocked' ? 'btn-active' : ''" @click="riskFilter = 'blocked'" x-show='blockedCount() > 0'>In Git (<span x-text='blockedCount()'>0</span>)</button>
+    </div>
+
     <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap;'>
       <button class='btn' data-native-select-all @click='toggleAllSafe()'>
         <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Safe'">Select All Safe</span>
       </button>
+      <button class='btn btn-sm' x-cloak x-show='selected.length > 0' @click='selected = []'>Clear</button>
       <button class='btn btn-danger btn-icon' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='cleaningBatch' :disabled='cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
         <span :class="cleaningBatch ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-xmark-circle-fill'" aria-hidden='true'></span>
         <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>) &middot; <span x-text='selectedFormatted()'>0 B</span></span>
         <span x-cloak x-show='cleaningBatch'>Cleaning&hellip;</span>
       </button>
-      <button class='btn btn-icon btn-sm' data-rescan style='margin-left: auto;' onclick='scanArtifacts(true)'
+      <input type='search' class='search-box' style='width: 220px; margin-left: auto;' placeholder='Filter by project, type, or path…' x-model='filter' />
+      <button class='btn btn-icon btn-sm' data-rescan onclick='scanArtifacts(true)'
         :disabled='cleaningBatch || Object.keys(cleaning).length > 0'>
         <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
         Rescan
@@ -104,7 +148,7 @@
         <div>
           <span class='tbl-title'>Project Artifacts</span>
           <span class='tbl-count'>
-            <span x-text='artifactCount'>0</span> directories &middot;
+            <span x-text="visibleArtifacts().length !== artifactCount ? (visibleArtifacts().length + ' of ' + artifactCount) : artifactCount">0</span> directories &middot;
             <span x-text='totalFormatted'>0 B</span> &middot;
             <span x-text='safeFormatted'>0 B</span> rebuilds from a command
           </span>
@@ -117,22 +161,26 @@
             <th>Directory</th>
             <th>Project</th>
             <th>Size</th>
-            <th></th>
+            <th style='width: 136px;'>Actions</th>
           </tr>
         </thead>
         <tbody>
-          <template x-for='a in artifacts' :key='a.path'>
+          <template x-for='a in visibleArtifacts()' :key='a.path'>
             <tr :class="cleaning[a.path] ? 'is-cleaning-row' : ''" :data-path='a.path' :data-native-path='a.path' data-native-open='0' :data-label='a.label' :data-risk='a.risk'>
               <td><input type='checkbox' class='check' :checked='isOn(a.path)' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'" @change='toggle(a.path)' /></td>
               <td>
-                <span x-text='a.name'></span>
-                <span class='badge' x-text='a.type'></span>
-                <span class='badge badge-orange' x-cloak x-show="a.risk === 'caution'">keep?</span>
-                <span class='badge badge-red' x-cloak x-show="a.risk === 'blocked'">in git</span>
+                <div class='item-row'>
+                  <span class='item-name' x-text='a.name'></span>
+                  <span class='badge' x-text='a.type'></span>
+                  <span class='badge badge-orange' x-cloak x-show="a.risk === 'caution'">keep?</span>
+                  <span class='badge badge-red' x-cloak x-show="a.risk === 'blocked'">in git</span>
+                </div>
+                <div class='item-path' :title='a.path' x-text='shortPath(a.path)'></div>
               </td>
               <td x-text='a.project'></td>
               <td x-text='a.sizeFormatted'></td>
-              <td>
+              <td class='action-cell'>
+                <button class='btn btn-sm' @click='reveal(a.path)'>Reveal</button>
                 <button class='btn btn-icon btn-sm' :aria-busy='!!cleaning[a.path]' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'"
                   :title="a.risk === 'blocked' ? 'Git tracks files in here, so this is not build output' : ''"
                   onclick="doCleanOne(this.closest('tr').getAttribute('data-path'), this.closest('tr').getAttribute('data-label'), this.closest('tr').getAttribute('data-risk'))">
@@ -144,6 +192,12 @@
           </template>
         </tbody>
       </table>
+      <div class='empty-state' x-show='visibleArtifacts().length === 0' x-cloak>
+        <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
+        <strong class='empty-title'>No project artifacts match your filter</strong>
+        <p class='empty-body'>Clear the search or risk filter to see all <span x-text='artifactCount'>0</span> directories.</p>
+        <button class='btn btn-sm' style='margin-top: var(--space-2);' @click="filter = ''; riskFilter = 'all'">Clear Filter</button>
+      </div>
     </div>
   </div>
 </div>
@@ -247,7 +301,10 @@ async function doCleanOne(p, label, risk) {
     finished: 'Project directory cleaned',
     target: label || 'Project Directory',
   }, () => _api('/api/clean-dir', { path: p })).then(function(r) {
-    if (r.success || r.freedBytes || r.measured === false) scanArtifacts(true);
+    if (r.success || r.freedBytes || r.measured === false) {
+      _exec('selected = selected.filter(x => x !== ' + JSON.stringify(p) + ')');
+      scanArtifacts(true);
+    }
   }).catch(function() {}).finally(function() { _exec('clearCleaning(' + JSON.stringify(p) + ')'); });
 }
 
