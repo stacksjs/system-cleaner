@@ -87,7 +87,7 @@ import {
   // and this is the guard deciding what may be deleted. It has to look now.
   discoverStartupItems,
 } from '@system-cleaner/uninstall';
-import { categoryPresentation, findProjectArtifacts, renderImageThumbnail, shredPaths, THUMBNAIL_SIZES } from '@system-cleaner/disk';
+import { categoryPresentation, findProjectArtifacts, moveToTrash, renderImageThumbnail, shredPaths, THUMBNAIL_SIZES } from '@system-cleaner/disk';
 import { getTopProcesses, sampleCpuUsage, summarizeProcesses } from '@system-cleaner/monitor';
 import { recordSystemActivity } from '../app/Support/System/activity-chart';
 import { isLocalAgent } from '../app/Support/Runtime/local-agent';
@@ -641,10 +641,11 @@ export default async function (router: Router) {
   });
 
   await router.post('/delete-path', async (req: Request) => {
-    const body = await readJsonBody<{ path: string }>(req);
+    const body = await readJsonBody<{ path: string, mode?: unknown }>(req);
     if (body === null) return badJson();
     const { path: target } = body;
     if (typeof target !== 'string' || !target) return badRequest('No path provided');
+    const mode = body.mode === 'trash' ? 'trash' : 'permanent';
 
     const check = isPathSafe(target);
     if (!check.safe) return badRequest(check.reason || 'Unsafe path', 403);
@@ -666,23 +667,32 @@ export default async function (router: Router) {
     // undeletable entry throws after the other nine are already gone, so the
     // error path can have freed gigabytes. Leaving the size cached there keeps
     // the directory at its old figure for five minutes.
-    try {
-      await fs.promises.rm(resolved, { recursive: true });
+    if (mode === 'trash') {
+      const outcome = await moveToTrash(resolved);
+      if (!outcome.success) {
+        invalidateSizeCaches();
+        return badRequest(outcome.error || 'Could not move to Trash', 500);
+      }
     }
-    catch (err: any) {
-      invalidateSizeCaches();
-      return badRequest(err.message || 'Delete failed', 500);
+    else {
+      try {
+        await fs.promises.rm(resolved, { recursive: true, force: true });
+      }
+      catch (err: any) {
+        invalidateSizeCaches();
+        return badRequest(err.message || 'Delete failed', 500);
+      }
     }
     diskChanges.mark(resolved);
     invalidateSizeCaches();
     const historyError = await recordRemoval({
       source: 'disk',
-      mode: 'permanent',
+      mode,
       itemCount: 1,
       failedCount: 0,
       freedBytes: size,
     });
-    return Response.json({ success: true, freedBytes: size, historyError });
+    return Response.json({ success: true, mode, freedBytes: size, historyError });
   });
 
   await router.post('/reveal-in-finder', async (req: Request) => {

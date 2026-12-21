@@ -92,6 +92,23 @@ describe('isPathSafe', () => {
     }
   })
 
+  it('allows subpaths inside external /Volumes/<vol>/... while refusing /Volumes, mount roots, and volume system metadata', () => {
+    if (process.platform === 'win32')
+      return
+
+    expect(isPathSafe('/Volumes').safe).toBe(false)
+    expect(isPathSafe('/Volumes/ExternalDrive').safe).toBe(false)
+    expect(isPathSafe('/Volumes/ExternalDrive/.Spotlight-V100/store').safe).toBe(false)
+    expect(isPathSafe('/Volumes/ExternalDrive/.Trashes/501').safe).toBe(false)
+    expect(isPathSafe('/Volumes/ExternalDrive/.ssh/id_rsa').safe).toBe(false)
+
+    // A regular item strictly inside an external volume passes the scope gate
+    // (failing only on lstat because the synthetic drive is not mounted).
+    const r = isPathSafe('/Volumes/ExternalDrive/Backups/old-archive.zip')
+    expect(r.safe).toBe(false)
+    expect(r.reason).toBe('Path does not exist')
+  })
+
   it('accepts a regular file inside an allowed scope', () => {
     // Skipped: requires a writable HOME-side test fixture, which we
     // deliberately avoid for safety. The lstat-success branch is exercised

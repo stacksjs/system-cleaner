@@ -53,6 +53,16 @@
     for (var i = 0; i < node.c.length; i++) { var hit = findTreePath(node.c[i], path); if (hit) return hit; }
     return null;
   }
+  function findAncestorChain(root, target) {
+    if (!root || !target) return null;
+    if (root === target || (root.p && root.p === target.p)) return [root];
+    var children = root.c || [];
+    for (var i = 0; i < children.length; i++) {
+      var sub = findAncestorChain(children[i], target);
+      if (sub) return [root].concat(sub);
+    }
+    return null;
+  }
   function pruneTree(node, targets) {
     let removedBytes = 0;
     node.c = node.c.filter(child => {
@@ -159,7 +169,7 @@
     for (var key in fields) {
       if (!Object.prototype.hasOwnProperty.call(fields, key)) continue;
       var v = fields[key];
-      if (key === 'topItems' || key === 'scanInfo' || key === 'hovered' || key === 'suggestions') {
+      if (key === 'topItems' || key === 'scanInfo' || key === 'hovered' || key === 'suggestions' || key === 'protectedPaths') {
         window['__diskPatch_' + key] = v;
         parts.push(key + ' = window.__diskPatch_' + key);
       } else if (typeof v === 'string') {
@@ -203,7 +213,7 @@
 
     var top = segs.filter(function(s){ return s.depth === 1; })
                   .sort(function(a,b){ return b.size - a.size; })
-                  .slice(0, 20);
+                  .slice(0, 100);
     var maxS = top.length > 0 ? top[0].size : 1;
     window.__diskTopItems = top.map(function(t){
       return {
@@ -272,10 +282,7 @@
       if (seg) {
         var idx = parseInt(seg.getAttribute('data-idx'));
         var s = segs[idx];
-        if (s && s.isDir && s._node && s._node.c && s._node.c.length > 0) {
-          viewStack.push(currentRoot);
-          renderSegments(s._node);
-        }
+        drillInto(s);
       }
       if (e.target.closest('.center-bg')) {
         if (viewStack.length > 0) renderSegments(viewStack.pop());
@@ -510,6 +517,16 @@
     clearInterval(changeTimer);
   }
 
+  async function refreshProtectedPaths() {
+    const owner = mountedPanel;
+    try {
+      const data = await diskPost('protected-paths');
+      if (owner !== mountedPanel || !owner?.isConnected) return;
+      const list = Array.isArray(data.paths) ? data.paths.map(item => item.path).filter(Boolean) : [];
+      patchDiskScope({ protectedPaths: list });
+    } catch {}
+  }
+
   function diskPanelMount() {
     const panel = document.querySelector('.disk-layout');
     if (!panel || !panel.__stx_execute || mountedPanel === panel) return;
@@ -521,6 +538,7 @@
     attachedScan = window.scanSessions.subscribe('tree', renderSession);
     patchDiskScope({ cleanupBusy });
     void refreshVolume();
+    void refreshProtectedPaths();
     void pollChanges();
     changeTimer = setInterval(() => {
       void pollChanges();
@@ -585,15 +603,22 @@
     if (id === 'sc.ql' && typeof window.quickLookPath === 'function') window.quickLookPath(s.fullPath);
     else if (id === 'sc.reveal') window.diskRevealInFinder(s.fullPath);
     else if (id === 'sc.open' && typeof window.openNativePath === 'function') window.openNativePath(s.fullPath);
-    else if (id === 'sc.copy') window.nativeCopy(s.fullPath);
+    else if (id === 'sc.copy') window.diskCopyPath(s.fullPath);
     else if (id === 'sc.drill') drillInto(s);
-    else if (id === 'sc.trash' && !window.__diskLiveScanning) window.diskDeletePath(s.fullPath, s.name, s.size);
+    else if (id === 'sc.trash' && !window.__diskLiveScanning) window.diskDeletePath(s.fullPath, s.name, s.size, 'trash');
+    else if (id === 'sc.delete' && !window.__diskLiveScanning) window.diskDeletePath(s.fullPath, s.name, s.size, 'permanent');
   };
   window.addEventListener('craft:contextmenu:action', window._diskMenuAction);
 
   function drillInto(s) {
     if (!s || !s.isDir || !s._node || !s._node.c || !s._node.c.length) return;
-    viewStack.push(currentRoot);
+    var chain = findAncestorChain(currentRoot, s._node);
+    if (chain && chain.length > 1) {
+      for (var i = 0; i < chain.length - 1; i++) viewStack.push(chain[i]);
+    } else if (currentRoot) {
+      viewStack.push(currentRoot);
+    }
+    patchDiskScope({ sidebarFilter: '' });
     renderSegments(s._node);
   }
 
@@ -616,6 +641,7 @@
     if (level < 0 || level >= viewStack.length) return;
     var target = viewStack[level];
     viewStack = viewStack.slice(0, level);
+    patchDiskScope({ sidebarFilter: '' });
     renderSegments(target);
   };
 
@@ -639,7 +665,7 @@
     }
     if (e.key === 'Backspace' && e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && !window.__diskLiveScanning) {
       e.preventDefault();
-      window.diskDeletePath(hovered.fullPath, hovered.name, hovered.size);
+      window.diskDeletePath(hovered.fullPath, hovered.name, hovered.size, 'trash');
     }
   };
   window.addEventListener('keydown', window._diskKey);
@@ -693,7 +719,11 @@
       ];
       if (s.isDir && s.childCount)
         items.push({ id: 'sc.sep1', title: '', type: 'separator' }, { id: 'sc.drill', title: 'Open in Chart', icon: 'chart.pie' });
-      items.push({ id: 'sc.sep2', title: '', type: 'separator' }, { id: 'sc.trash', title: 'Delete…', icon: 'trash', enabled: !window.__diskLiveScanning });
+      items.push(
+        { id: 'sc.sep2', title: '', type: 'separator' },
+        { id: 'sc.trash', title: 'Move to Trash…', icon: 'trash', enabled: !window.__diskLiveScanning },
+        { id: 'sc.delete', title: 'Delete Permanently…', icon: 'xmark.circle', enabled: !window.__diskLiveScanning },
+      );
 
       try {
         native.showContextMenu({ targetId: s.fullPath, targetType: 'general', x: Math.round(x), y: Math.round(y), items: items });
@@ -733,7 +763,7 @@
 
     addItem('Reveal in Finder', false, function() { window.diskRevealInFinder(s.fullPath); });
     addItem('Copy Path', false, function() {
-      window.nativeCopy(s.fullPath);
+      window.diskCopyPath(s.fullPath);
     });
 
     if (s.isDir && s.childCount) {
@@ -742,9 +772,13 @@
     }
 
     addSeparator();
-    addItem('Delete…', true, function() {
+    addItem('Move to Trash…', false, function() {
       if (window.__diskLiveScanning) return;
-      window.diskDeletePath(s.fullPath, s.name, s.size);
+      window.diskDeletePath(s.fullPath, s.name, s.size, 'trash');
+    });
+    addItem('Delete Permanently…', true, function() {
+      if (window.__diskLiveScanning) return;
+      window.diskDeletePath(s.fullPath, s.name, s.size, 'permanent');
     });
 
     // Offscreen first so it can be measured, then placed. Flipping rather than
@@ -785,25 +819,54 @@
     void refreshVolume(true);
   }
 
-  window.diskDeletePath = async function(path, name, sizeBytes) {
+  window.diskCopyPath = async function(path) {
+    if (!path || typeof window.nativeCopy !== 'function') return;
+    const ok = await window.nativeCopy(path);
+    if (ok && typeof window.nativeNotify === 'function')
+      void window.nativeNotify('Path copied to clipboard', { type: 'info', subtitle: 'Disk Usage', sound: 'silent' });
+  };
+
+  window.diskToggleProtect = async function(path, name) {
+    if (!path) return;
+    const current = readDiskState('protectedPaths') || [];
+    const already = current.includes(path);
+    try {
+      await diskPost(already ? 'unprotect-path' : 'protect-path', { path, reason: 'Protected from Disk Usage' });
+      const next = already ? current.filter(item => item !== path) : current.concat([path]);
+      patchDiskScope({ protectedPaths: next });
+      if (typeof window.nativeNotify === 'function')
+        void window.nativeNotify((already ? 'Removed protection for ' : 'Protected ') + (name || path), { type: 'success', subtitle: 'Disk Usage' });
+    } catch (error) {
+      if (typeof window.nativeNotify === 'function')
+        void window.nativeNotify(error.message || 'Could not update protection', { type: 'error', subtitle: 'Disk Usage' });
+    }
+  };
+
+  window.diskDeletePath = async function(path, name, sizeBytes, mode) {
     if (window.__diskLiveScanning || cleanupBusy) return;
+    const deleteMode = mode === 'permanent' ? 'permanent' : 'trash';
+    const permanent = deleteMode === 'permanent';
     cleanupBusy = true;
     patchDiskScope({ cleanupBusy });
     let attempted = false;
     try {
       const ok = await window.nativeConfirm({
-        title: 'Delete “' + name + '”?',
-        message: fmtBytes(sizeBytes || 0) + ' will be permanently removed from ' + path + '.',
-        confirmLabel: 'Delete permanently',
+        title: permanent ? 'Permanently delete “' + name + '”?' : 'Move “' + name + '” to the Trash?',
+        message: permanent
+          ? fmtBytes(sizeBytes || 0) + ' will be permanently removed from ' + path + '. This cannot be undone.'
+          : fmtBytes(sizeBytes || 0) + ' moves to the Trash from ' + path + '. You can put it back from Finder.',
+        confirmLabel: permanent ? 'Delete permanently' : 'Move to Trash',
         destructive: true,
+        recoverable: !permanent,
       });
       if (!ok) return;
       attempted = true;
       await window.trackRemoval({
-        title: 'Deleting “' + name + '”…',
-        finished: '“' + name + '” deleted',
+        title: permanent ? 'Deleting “' + name + '”…' : 'Moving “' + name + '” to the Trash…',
+        finished: permanent ? '“' + name + '” deleted' : '“' + name + '” moved to the Trash',
         target: name,
-      }, async () => ({ ...await diskPost('delete-path', { path }), succeeded: [path] }));
+        trash: !permanent,
+      }, async () => ({ ...await diskPost('delete-path', { path, mode: deleteMode }), succeeded: [path] }));
       updateAfterRemoval([path]);
     } catch (_) {
     } finally {

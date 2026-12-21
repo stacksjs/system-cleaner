@@ -288,6 +288,31 @@ function checkProtectedAndSensitive(candidate: string, allowSensitiveExceptions 
 }
 
 /**
+ * Check if a path is strictly beneath an external volume mount under `/Volumes/<vol>/...`.
+ * Never matches `/Volumes` itself or a volume mount point root `/Volumes/<vol>`.
+ * System bookkeeping roots on external volumes (Spotlight, fsevents, Trashes) are refused.
+ */
+const VOLUME_SYSTEM_ROOTS = new Set([
+  '.spotlight-v100',
+  '.fseventsd',
+  '.trashes',
+  '.documentrevisions-v100',
+  '.temporaryitems',
+  '.mobilebackups',
+])
+
+function isWithinExternalVolume(candidate: string): boolean {
+  if (IS_WINDOWS) return false
+  if (!isWithinCaseAware(candidate, '/Volumes') || samePath(candidate, '/Volumes'))
+    return false
+  const parts = segmentsOf(candidate).filter(Boolean)
+  // Must be at least /Volumes/<volume>/<item> — never delete a mount point root.
+  if (parts.length < 3) return false
+  if (VOLUME_SYSTEM_ROOTS.has(parts[2].toLowerCase())) return false
+  return true
+}
+
+/**
  * Check if a path is safe to delete
  */
 export function isPathSafe(targetPath: string): PathSafetyCheck {
@@ -298,14 +323,14 @@ export function isPathSafe(targetPath: string): PathSafetyCheck {
   const resolved = canonical(raw)
 
   const checkCandidate = (candidate: string): PathSafetyCheck | null => {
-    // Allow /Applications (for app uninstall) but reject other system paths.
-    // The allowance is macOS-only on purpose: Windows uninstalls through the
-    // registry rather than by deleting a bundle, and `appUninstall` is false
-    // there, so opening up Program Files would widen the gate for a feature
-    // that does not exist.
+    // Allow /Applications (for app uninstall) and external volume contents
+    // (/Volumes/<volume>/<item>, never the mount point root itself), while
+    // rejecting other system paths. The allowances are macOS/POSIX-only:
+    // Windows uninstalls through the registry rather than by deleting bundles.
     const inHome = isWithinCaseAware(candidate, CANONICAL_HOME)
     const inAppBundles = !IS_WINDOWS && isWithinCaseAware(candidate, '/Applications') && !samePath(candidate, '/Applications')
-    if (!inHome && !inAppBundles) {
+    const inExternalVolume = isWithinExternalVolume(candidate)
+    if (!inHome && !inAppBundles && !inExternalVolume) {
       return { safe: false, reason: 'Path is outside home directory' }
     }
 

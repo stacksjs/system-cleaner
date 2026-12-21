@@ -110,6 +110,19 @@
     return item.modifiedAt ? new Date(item.modifiedAt).toLocaleDateString() : 'Unknown';
   },
   topItems: [],
+  sidebarFilter: '',
+  protectedPaths: [],
+  filteredTopItems() {
+    const q = (this.sidebarFilter || '').trim().toLowerCase();
+    if (!q) return this.topItems.slice(0, 25);
+    return this.topItems.filter(item =>
+      (item.name || '').toLowerCase().includes(q) || (item.fullPath || '').toLowerCase().includes(q),
+    ).slice(0, 50);
+  },
+  isHoveredProtected() {
+    if (!this.hovered || !this.hovered.fullPath) return false;
+    return this.protectedPaths.includes(this.hovered.fullPath);
+  },
   hovered: null,
   scanState: 'idle',
   scanId: '',
@@ -389,12 +402,14 @@
 
     <div class='disk-list-head disk-sidebar-section'>
       <div class='disk-section-label'>Largest items</div>
+      <input type='search' class='disk-sidebar-search' placeholder='Filter items…' x-show='topItems.length > 5' x-cloak
+        :value='sidebarFilter' @input='sidebarFilter = $event.target.value' aria-label='Filter largest items'>
     </div>
     <!-- Pointing at a row shows it in the inspector and keeps it there, the
          same rule the chart follows, so the inspector's buttons stay
          reachable; clicking a folder opens it in the chart. -->
     <div class='folder-list'>
-      <template x-for="item in topItems" :key="item.idx">
+      <template x-for="item in filteredTopItems()" :key="item.idx">
         <button type='button' class="folder-item"
             :data-native-path="item.fullPath"
             data-native-quicklook="1"
@@ -409,6 +424,9 @@
           </span>
         </button>
       </template>
+      <div class='disk-sidebar-empty' x-show="sidebarFilter && filteredTopItems().length === 0" x-cloak>
+        No matching items in this folder.
+      </div>
     </div>
   </div>
 
@@ -478,7 +496,7 @@
       <circle cx='0' cy='0' r='170' fill='none' stroke='var(--line-soft)' stroke-width='0.5' />
       <circle cx='0' cy='0' r='225' fill='none' stroke='var(--line-soft)' stroke-width='0.5' />
       <g id='segments-group'></g>
-      <circle cx='0' cy='0' r='57' class='center-bg' />
+      <circle cx='0' cy='0' r='57' class='center-bg' :class="drilled ? 'is-drilled' : ''" />
       <circle cx='0' cy='0' r='57' class='center-ring' />
       <text x='0' y='-5' class='center-text-size' x-text="centerSize()"></text>
       <text x='0' y='12' class='center-text-name' x-text="centerName()"></text>
@@ -516,16 +534,30 @@
           </div>
           <div class="info-path" x-show="hovered.fullPath">{{ hovered.fullPath }}</div>
           <div class="info-actions" x-show="hovered.fullPath && !hovered.aggregate">
-            <button class="btn btn-accent btn-sm" x-show="hovered.isDir && hovered.childCount > 0" @click="diskOpen(hovered.idx)">Open folder</button>
-            <button class="btn btn-sm" @click="diskQuickLook(hovered.fullPath)">Quick Look</button>
-            <button class="btn btn-sm" @click="diskRevealInFinder(hovered.fullPath)">Reveal in Finder</button>
+            <button type='button' class="btn btn-accent btn-sm" x-show="hovered.isDir && hovered.childCount > 0" @click="diskOpen(hovered.idx)">Open folder</button>
+            <button type='button' class="btn btn-sm" @click="diskQuickLook(hovered.fullPath)">Quick Look</button>
+            <button type='button' class="btn btn-sm" @click="diskRevealInFinder(hovered.fullPath)">Reveal in Finder</button>
+            <button type='button' class="btn btn-sm" @click="diskCopyPath(hovered.fullPath)">Copy Path</button>
+            <button type='button' class="btn btn-sm" @click="diskToggleProtect(hovered.fullPath, hovered.name)"
+              x-text="isHoveredProtected() ? 'Unprotect' : 'Protect'">Protect</button>
           </div>
-          <!-- The one destructive action, set apart from the two that only
-               look, and labelled with what it costs. It asks first. -->
+          <!-- Recoverable Trash is the default destructive action; permanent
+               removal sits beneath it and always asks before erasing. -->
           <div class="info-danger" x-show="hovered.fullPath && !hovered.aggregate && hovered.depth >= 1">
-            <button class="btn btn-danger btn-sm"
-                    :disabled="scanState === 'scanning' || cleanupBusy"
-                    @click="diskDeletePath(hovered.fullPath, hovered.name, hovered.size)">{{ 'Delete ' + hovered.formattedSize + '…' }}</button>
+            <button type='button' class="btn btn-icon btn-sm btn-warning"
+                    :disabled="scanState === 'scanning' || cleanupBusy || isHoveredProtected()"
+                    :title="isHoveredProtected() ? 'Unprotect this item before removing it' : ''"
+                    @click="diskDeletePath(hovered.fullPath, hovered.name, hovered.size, 'trash')">
+              <span class='i-f7-trash-fill' aria-hidden='true'></span>
+              <span>{{ 'Move to Trash (' + hovered.formattedSize + ')…' }}</span>
+            </button>
+            <button type='button' class="btn btn-danger btn-icon btn-sm"
+                    :disabled="scanState === 'scanning' || cleanupBusy || isHoveredProtected()"
+                    :title="isHoveredProtected() ? 'Unprotect this item before removing it' : ''"
+                    @click="diskDeletePath(hovered.fullPath, hovered.name, hovered.size, 'permanent')">
+              <span class='i-f7-xmark-circle-fill' aria-hidden='true'></span>
+              <span>Delete Permanently…</span>
+            </button>
           </div>
         </div>
       </template>
@@ -601,5 +633,11 @@
 /* Centred like everything else in this column: a max-width block with no auto
    margin sits left, which read as misaligned against the text above it. */
 .scan-path { margin: var(--space-1) auto 0; max-width: 46ch; overflow: hidden; color: var(--tertiary); font: 10px/1.5 'SF Mono', Menlo, monospace; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.disk-sidebar-search { width: 100%; height: 26px; margin-top: 6px; padding: 0 8px; border: .5px solid var(--line); border-radius: 6px; background: var(--app-bg); color: var(--ink); font: inherit; font-size: 11px; }
+.disk-sidebar-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.disk-sidebar-empty { padding: 12px 10px; color: var(--tertiary); font-size: 11px; text-align: center; }
+.center-bg.is-drilled { cursor: pointer; }
+.info-danger { display: flex; flex-direction: column; gap: 6px; }
+.info-danger .btn { width: 100%; justify-content: center; }
 @media (prefers-reduced-motion: reduce) { .disk-empty-glyph.is-scanning { animation: none; } }
 </style>
