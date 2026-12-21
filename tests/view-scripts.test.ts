@@ -23,7 +23,7 @@ async function publicGlobals(): Promise<Map<string, string>> {
 
   for await (const file of new Bun.Glob('public/**/*.js').scan('.')) {
     const source = await Bun.file(file).text()
-    for (const match of source.matchAll(/\bwindow\.([A-Za-z_$][\w$]*)\s*=/g))
+    for (const match of source.matchAll(/\bwindow\.([A-Za-z_$][\w$]*)\s*=(?!=)/g))
       defined.set(match[1], `/${file.slice('public/'.length)}`)
   }
 

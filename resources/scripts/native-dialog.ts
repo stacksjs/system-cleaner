@@ -21,7 +21,7 @@
  */
 import { biometric, clipboard, fs, nativeWindow, printing, shell, showMessageBox, showOpenDialog, showSaveDialog } from '@stacksjs/desktop/browser'
 
-import { postCleanupNotice, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
+import { deliverNativeNotice } from '../lib/cleanup-notifications'
 import { formatReadableError } from '../lib/error-messages'
 import { needsConfirmation, shouldNotifyAway } from '../lib/interruptions'
 import { bounceDock, clearNativeClipboard as wipeClipboard, formatCsv, formatPowerNotice, getMacPowerState, hapticImpact, hapticNotification, hapticSelection, openMacNetworkSettings as openNetPrefs, openMacSystemSettings as openSysPrefs, previewWithQuickLook, relaunchApp } from '../lib/native-bridge'
@@ -340,19 +340,6 @@ async function readJsonSafe<T>(response: Response): Promise<T | null> {
   }
 }
 
-let cachedNativeTray: Promise<boolean> | undefined
-
-function isNativeTraySession(): Promise<boolean> {
-  cachedNativeTray ??= fetch('/api/platform', { method: 'POST', cache: 'no-store' })
-    .then(async response => (response.ok ? await readJsonSafe<{ nativeTray?: boolean }>(response) : null))
-    .then(data => Boolean(data?.nativeTray))
-    .catch(() => {
-      cachedNativeTray = undefined
-      return false
-    })
-  return cachedNativeTray
-}
-
 function currentAppRoute(): string | undefined {
   if (typeof location === 'undefined') return undefined
   const path = location.pathname
@@ -366,45 +353,11 @@ async function deliverSystemNotification(
   subtitle?: string,
   options?: { sound?: string, route?: string },
 ): Promise<boolean> {
-  if (nativeWindow.available && typeof BroadcastChannel === 'function') {
-    // Craft sends async permission replies to the primary webview. In the
-    // direct macOS app that is the tray, even while the dashboard has focus.
-    // Wait briefly for an acknowledgement from the tray webview; if it is
-    // asleep or not mounted yet, fall back to direct delivery so notifications
-    // are never silently dropped.
-    if (await isNativeTraySession()) {
-      const replyId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random()}`
-      const relayed = await new Promise<boolean>((resolve) => {
-        const tray = new BroadcastChannel(TRAY_CHANNEL)
-        let settled = false
-        const finish = (ok: boolean) => {
-          if (settled) return
-          settled = true
-          clearTimeout(timer)
-          try { tray.close() }
-          catch {}
-          resolve(ok)
-        }
-        const timer = setTimeout(() => finish(false), 350)
-        tray.addEventListener?.('message', (event: MessageEvent) => {
-          const data = event.data as { action?: string, replyId?: string, delivered?: boolean } | undefined
-          if (data?.action === 'notice-ack' && data.replyId === replyId)
-            finish(data.delivered === true)
-        })
-        const payload: Record<string, unknown> = { action, replyId, title, body }
-        if (subtitle) payload.subtitle = subtitle
-        if (options?.sound) payload.sound = options.sound
-        if (options?.route) payload.route = options.route
-        tray.postMessage(payload)
-      })
-      if (relayed) return true
-    }
-  }
-  if (action === 'cleanup-notice')
-    return await postCleanupNotice(title, body, subtitle, options)
-  return await sendNativeNotice(title, body, subtitle, options)
+  return await deliverNativeNotice(title, body, subtitle, {
+    ...options,
+    action,
+    isNativeWindow: nativeWindow.available,
+  })
 }
 
 /**

@@ -371,6 +371,12 @@ const localAgent = isLocalAgent()
     .set-btn-primary { border-color: transparent; background: var(--accent-fill); color: #fff; }
     .set-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-fill) 88%, #000); }
     .set-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .set-btn-sm { padding: 2px 8px; font-size: 11px; }
+    .set-protected-list:empty { display: none; }
+    .set-protected-list { box-shadow: inset 0 .5px 0 var(--set-card-line); }
+    .set-protected-item { display: flex; align-items: center; gap: var(--space-2); padding: 7px var(--space-4) 7px var(--space-5); }
+    .set-protected-item + .set-protected-item { box-shadow: inset 0 .5px 0 var(--set-card-line); }
+    .set-protected-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'SF Mono', Menlo, monospace; font-size: 11px; color: var(--secondary); }
 
     @media (prefers-reduced-motion: reduce) {
       .set-switch, .set-knob { transition: none; }

@@ -18,7 +18,7 @@
  */
 import { nativeWindow } from '@stacksjs/desktop/browser'
 
-import { sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
+import { deliverNativeNotice } from '../lib/cleanup-notifications'
 import { scheduledRunAction } from '../lib/interruptions'
 import { readPref } from '../lib/preferences'
 
@@ -77,14 +77,10 @@ async function tick(): Promise<void> {
 
     const title = 'Scheduled clean finished'
     const body = schedule.lastStatus ? `${schedule.lastStatus}.` : `Freed ${schedule.lastFreedFormatted || 'nothing'}.`
-    if (nativeWindow.available && location.pathname !== '/app/tray' && typeof BroadcastChannel === 'function') {
-      const tray = new BroadcastChannel(TRAY_CHANNEL)
-      tray.postMessage({ action: 'system-notice', title, body, subtitle: 'Scheduled Clean', route: '/app/schedule' })
-      tray.close()
-    }
-    else {
-      await sendNativeNotice(title, body, 'Scheduled Clean', { route: '/app/schedule' })
-    }
+    await deliverNativeNotice(title, body, 'Scheduled Clean', {
+      route: '/app/schedule',
+      isNativeWindow: nativeWindow.available,
+    })
   }
   finally {
     running = false

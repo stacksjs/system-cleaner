@@ -499,8 +499,31 @@ function wire(): void {
       window.openMacSystemSettings()
       return
     }
+    if (item.action === 'privacy-settings') {
+      void fetch('/api/open-privacy-settings', { method: 'POST' })
+      return
+    }
     if (item.action === 'network-settings') {
       window.openMacNetworkSettings()
+      return
+    }
+    if (item.action === 'copy-specs') {
+      void fetch('/api/dashboard-stats', { method: 'POST', cache: 'no-store' })
+        .then(r => r.json())
+        .then(async (d: { hostname?: string, macosVersion?: string, cpuLabel?: string, cpuCores?: number, totalMemGB?: string, diskUsed?: string, diskTotal?: string, diskAvail?: string }) => {
+          const lines = [
+            `Computer: ${d.hostname || 'Unknown'}`,
+            `macOS: ${d.macosVersion || 'Unknown'}`,
+            `Chip: ${d.cpuLabel || 'Unknown'}${d.cpuCores ? ` (${d.cpuCores} cores)` : ''}`,
+            `Memory: ${d.totalMemGB ? `${d.totalMemGB} GB` : 'Unknown'}`,
+            `Storage: ${d.diskUsed && d.diskTotal ? `${d.diskUsed} / ${d.diskTotal} (${d.diskAvail || '?'} free)` : 'Unknown'}`,
+          ].join('\n')
+          const ok = await window.nativeCopy(lines)
+          if (ok) void window.nativeNotify('System specs copied to clipboard.', { type: 'success', subtitle: 'System', sound: 'silent' })
+        })
+        .catch(() => {
+          void window.nativeNotify('Could not read system specs.', { type: 'error', subtitle: 'System' })
+        })
       return
     }
     if (item.action === 'relaunch') {
@@ -734,6 +757,28 @@ function wire(): void {
             ? (current < rows.length - 1 ? current + 1 : 0)
             : (current > 0 ? current - 1 : rows.length - 1)
           setFocusedRow(rows[nextIdx])
+          hapticSelection()
+          return
+        }
+      }
+    }
+
+    // Pressing Enter on a keyboard-focused row toggles its checkbox or triggers
+    // its primary action button so full keyboard triage works across tables.
+    if (event.key === 'Enter' && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && !isInteractiveControl(event.target)) {
+      const sheetOpen = Boolean((paletteBackdrop && !paletteBackdrop.hidden) || (shortcutsBackdrop && !shortcutsBackdrop.hidden))
+      if (!sheetOpen && focusedRowEl?.isConnected && focusedRowEl.offsetParent !== null) {
+        const checkbox = focusedRowEl.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)')
+        if (checkbox) {
+          event.preventDefault()
+          checkbox.click()
+          hapticSelection()
+          return
+        }
+        const primary = focusedRowEl.querySelector<HTMLButtonElement>('button:not(:disabled)')
+        if (primary) {
+          event.preventDefault()
+          primary.click()
           hapticSelection()
           return
         }

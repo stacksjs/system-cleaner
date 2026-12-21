@@ -194,9 +194,11 @@ function rescan(): void {
   }
 
   // The other screens keep their scan inside an x-data scope. Clicking the
-  // screen's own button is the one path that is right for all of them and
-  // cannot fall out of sync with what the button does.
-  document.querySelector<HTMLElement>('[data-rescan]')?.click()
+  // screen's own visible, enabled button is the one path that is right for all
+  // of them and cannot hit a hidden tab's trigger.
+  const button = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-rescan]'))
+    .find(el => !el.disabled && el.offsetParent !== null)
+  button?.click()
 }
 
 const APP_NAME = 'SystemCleaner'

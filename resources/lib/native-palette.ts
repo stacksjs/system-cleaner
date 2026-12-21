@@ -16,7 +16,9 @@ export type PaletteActionId =
   | 'toggle-sidebar'
   | 'check-updates'
   | 'system-settings'
+  | 'privacy-settings'
   | 'network-settings'
+  | 'copy-specs'
   | 'relaunch'
   | 'open-shortcuts'
 
@@ -170,6 +172,15 @@ const actionItems: PaletteItem[] = [
     keywords: ['macos', 'system settings', 'preferences', 'apple'],
   },
   {
+    id: 'action:privacy-settings',
+    label: 'Open Privacy & Security (Full Disk Access)…',
+    category: 'macOS',
+    description: 'Grant Full Disk Access so scans can read protected folders.',
+    icon: 'i-f7-hand-raised-fill',
+    action: 'privacy-settings',
+    keywords: ['privacy', 'security', 'full disk access', 'fda', 'permissions', 'macos'],
+  },
+  {
     id: 'action:network-settings',
     label: 'Open macOS Network Settings…',
     category: 'macOS',
@@ -177,6 +188,15 @@ const actionItems: PaletteItem[] = [
     icon: 'i-f7-wifi',
     action: 'network-settings',
     keywords: ['network', 'wifi', 'vpn', 'dns', 'macos'],
+  },
+  {
+    id: 'action:copy-specs',
+    label: 'Copy System Specs',
+    category: 'System',
+    description: 'Copy hostname, macOS version, chip, memory, and disk usage.',
+    icon: 'i-f7-doc-on-doc',
+    action: 'copy-specs',
+    keywords: ['specs', 'copy', 'system', 'hardware', 'chip', 'memory', 'macos', 'version'],
   },
   {
     id: 'action:relaunch',
@@ -254,6 +274,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     items: [
       { keys: 'Space', label: 'Quick Look Hovered or Selected Item' },
       { keys: '↑ / ↓', label: 'Step Through File & Process Rows' },
+      { keys: 'Enter', label: 'Toggle Checkbox on Focused Row' },
       { keys: '⌘⌥C', label: 'Copy Full Pathname' },
       { keys: '⌘⇧R', label: 'Reveal Item in Finder' },
       { keys: 'Right-Click', label: 'Native macOS Context Menu' },

@@ -21,21 +21,21 @@
 // app does, orange for anything on a timer.
 export const groups = [
   [
-    { id: 'general', label: 'General', icon: 'i-f7-gear-alt-fill', tone: 'grey' },
-    { id: 'appearance', label: 'Appearance', icon: 'i-f7-circle-lefthalf-fill', tone: 'ink' },
-    { id: 'notifications', label: 'Notifications', icon: 'i-f7-bell-fill', tone: 'red' },
+    { id: 'general', label: 'General', icon: 'i-f7-gear-alt-fill', tone: 'grey', terms: 'General login startup open at login menu bar readout cpu memory disk global shortcut hotkey updates automatic check reset defaults' },
+    { id: 'appearance', label: 'Appearance', icon: 'i-f7-circle-lefthalf-fill', tone: 'ink', terms: 'Appearance theme light dark auto system accent color match macos' },
+    { id: 'notifications', label: 'Notifications', icon: 'i-f7-bell-fill', tone: 'red', terms: 'Notifications banner alert scan cleanup schedule update low disk dock badge sound effects haptic feedback permission test' },
   ],
   [
-    { id: 'cleaning', label: 'Cleaning', icon: 'i-f7-sparkles', tone: 'blue' },
-    { id: 'schedule', label: 'Schedule', icon: 'i-f7-clock-fill', tone: 'orange' },
-    { id: 'privacy', label: 'Privacy', icon: 'i-f7-hand-raised-fill', tone: 'indigo' },
+    { id: 'cleaning', label: 'Cleaning', icon: 'i-f7-sparkles', tone: 'blue', terms: 'Cleaning confirm delete trash touch id face id biometric history activity protected paths never touched kept cookies' },
+    { id: 'schedule', label: 'Schedule', icon: 'i-f7-clock-fill', tone: 'orange', terms: 'Schedule automatic daily weekly monthly launchd browser data empty trash last run' },
+    { id: 'privacy', label: 'Privacy', icon: 'i-f7-hand-raised-fill', tone: 'indigo', terms: 'Privacy bughq crash reports bug reports analytics full disk access permissions local' },
   ],
   [
-    { id: 'software-update', label: 'Software Update', icon: 'i-f7-arrow-down-circle-fill', tone: 'grey' },
-    { id: 'storage', label: 'Storage', icon: 'i-f7-tray-2-fill', tone: 'grey' },
+    { id: 'software-update', label: 'Software Update', icon: 'i-f7-arrow-down-circle-fill', tone: 'grey', terms: 'Software Update macos homebrew brew pantry applications apps command line tools version' },
+    { id: 'storage', label: 'Storage', icon: 'i-f7-tray-2-fill', tone: 'grey', terms: 'Storage startup disk free space application support data folder' },
   ],
   [
-    { id: 'about', label: 'About', icon: 'i-f7-info-circle-fill', tone: 'grey' },
+    { id: 'about', label: 'About', icon: 'i-f7-info-circle-fill', tone: 'grey', terms: 'About version computer hostname macos chip cpu memory specs' },
   ],
 ]
 </script>
@@ -98,7 +98,7 @@ export const groups = [
             class='set-row'
             type='button'
             data-pane-link='{{ item.id }}'
-            data-search-terms='{{ item.label }}'
+            data-search-terms='{{ item.terms }}'
             @if(item.id === 'general')data-active aria-current="page"@endif
           >
             <span class='set-tile' data-tone='{{ item.tone }}' aria-hidden='true'>

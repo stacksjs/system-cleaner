@@ -19,7 +19,7 @@
  */
 import { nativeWindow } from '@stacksjs/desktop/browser'
 
-import { sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
+import { deliverNativeNotice } from '../lib/cleanup-notifications'
 import { readPref } from '../lib/preferences'
 import { shouldAnnounce, shouldCheck } from '../lib/update-schedule'
 
@@ -87,13 +87,10 @@ async function announce(status: SelfUpdateStatus | null): Promise<void> {
   write(NOTIFIED_KEY, version)
   const title = `SystemCleaner ${version} is available`
   const body = 'Click to open Software Update in Settings. Nothing installs until you choose to.'
-  if (nativeWindow.available && location.pathname !== '/app/tray' && typeof BroadcastChannel === 'function') {
-    const tray = new BroadcastChannel(TRAY_CHANNEL)
-    tray.postMessage({ action: 'system-notice', title, body, subtitle: 'Software Update', route: 'settings:software-update' })
-    tray.close()
-    return
-  }
-  await sendNativeNotice(title, body, 'Software Update', { route: 'settings:software-update' })
+  await deliverNativeNotice(title, body, 'Software Update', {
+    route: 'settings:software-update',
+    isNativeWindow: nativeWindow.available,
+  })
 }
 
 let running = false

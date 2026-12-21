@@ -202,7 +202,7 @@
         <span class='set-card-label'>Test macOS notification</span>
         <span class='set-card-hint' data-test-notification-status>Send a sample banner to verify Notification Center delivery.</span>
       </span>
-      <button class='set-button' type='button' data-action='test-notification'>Send Test</button>
+      <button class='set-btn' type='button' data-action='test-notification'>Send Test</button>
     </div>
   </div>
   <p class='set-card-note'>
@@ -253,7 +253,9 @@
         <span class='set-card-hint'>Folders no clean is allowed to enter.</span>
       </span>
       <span class='set-card-value' data-value='protectedCount'>-</span>
+      <button class='set-btn' type='button' data-action='addProtectedPath'>Protect Folder&hellip;</button>
     </div>
+    <div data-protected-list class='set-protected-list'></div>
     <div class='set-card-row'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Kept cookies</span>
@@ -263,8 +265,7 @@
     </div>
   </div>
   <p class='set-card-note'>
-    Both lists are edited where the things in them are: the Privacy screen in
-    the main window.
+    Add or remove protected folders right here, or right-click any item in Disk Usage. Kept cookies are managed on the Privacy screen in the main window.
   </p>
 </section>
 
@@ -399,19 +400,19 @@
           <span class='set-card-label'>Homebrew</span>
           <span class='set-card-hint' x-text="loading ? 'Checking…' : brewTotal() + ' outdated'"></span>
         </span>
-        <span class='set-card-value' x-show='!loading' x-text="brewFormulae.length + ' formulae · ' + brewCasks.length + ' casks'"></span>
+        <span class='set-card-value' x-show='!loading' x-text="remainingBrewFormulae().length + ' formulae · ' + remainingBrewCasks().length + ' casks'"></span>
       </div>
       <div class='set-card-row'>
         <span class='set-card-row-text'>
           <span class='set-card-label'>Pantry</span>
-          <span class='set-card-hint' x-text="loading ? 'Checking…' : pantryOutdated.length + ' outdated'"></span>
+          <span class='set-card-hint' x-text="loading ? 'Checking…' : remainingPantryOutdated().length + ' outdated'"></span>
         </span>
         <span class='set-card-value' x-show='!loading' x-text="pantryTrackedCount + ' tracked'"></span>
       </div>
       <div class='set-card-row'>
         <span class='set-card-row-text'>
           <span class='set-card-label'>Applications</span>
-          <span class='set-card-hint' x-text="loading ? 'Checking…' : desktopOutdated.length + ' outdated'"></span>
+          <span class='set-card-hint' x-text="loading ? 'Checking…' : remainingDesktopOutdated().length + ' outdated'"></span>
         </span>
         <span class='set-card-value' x-show='!loading' x-text="desktopApps.length + ' scanned'"></span>
       </div>

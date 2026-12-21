@@ -329,9 +329,45 @@ function loadUpdateCount(): void {
   })
 }
 
+function renderProtectedPaths(paths: Array<{ path?: string, reason?: string }>): void {
+  const container = document.querySelector<HTMLElement>('[data-protected-list]')
+  setValue('protectedCount', String(paths.length))
+  if (!container) return
+  container.textContent = ''
+  for (const entry of paths) {
+    const targetPath = entry.path || ''
+    if (!targetPath) continue
+    const row = document.createElement('div')
+    row.className = 'set-protected-item'
+    const label = document.createElement('span')
+    label.className = 'set-protected-path'
+    label.title = entry.reason ? `${targetPath} — ${entry.reason}` : targetPath
+    label.textContent = targetPath
+    const reveal = document.createElement('button')
+    reveal.type = 'button'
+    reveal.className = 'set-btn set-btn-sm'
+    reveal.textContent = 'Reveal'
+    reveal.addEventListener('click', () => {
+      void window.revealPath?.(targetPath)
+    })
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.className = 'set-btn set-btn-sm'
+    remove.textContent = 'Remove'
+    remove.addEventListener('click', () => {
+      remove.disabled = true
+      void post<{ success?: boolean }>('/unprotect-path', { path: targetPath })
+        .then(() => loadCleaningCounts())
+        .finally(() => { remove.disabled = false })
+    })
+    row.append(label, reveal, remove)
+    container.appendChild(row)
+  }
+}
+
 function loadCleaningCounts(): void {
-  void post<{ paths?: unknown[] }>('/protected-paths')
-    .then(d => setValue('protectedCount', String(d?.paths?.length ?? 0)))
+  void post<{ paths?: Array<{ path?: string, reason?: string }> }>('/protected-paths')
+    .then(d => renderProtectedPaths(Array.isArray(d?.paths) ? d.paths : []))
   void post<{ domains?: unknown[] }>('/kept-cookies')
     .then(d => setValue('keptCookieCount', String(d?.domains?.length ?? 0)))
 }
@@ -603,10 +639,40 @@ function loadPane(id: string): void {
 }
 
 function handleAction(action: string): void {
+  if (action === 'addProtectedPath') {
+    if (typeof window.nativeChooseFolder !== 'function') return
+    void window.nativeChooseFolder('Choose a folder to protect from cleaning').then((picked) => {
+      if (!picked) return
+      void post<{ success?: boolean, error?: string }>('/protect-path', { path: picked, reason: 'Protected in Settings' })
+        .then((res) => {
+          if (res?.success) {
+            loadCleaningCounts()
+            void sendNativeNotice('Folder protected', `${picked} will be skipped by cleaners.`, 'Settings')
+          }
+          else if (res?.error) {
+            void sendNativeNotice('Could not protect folder', res.error, 'Settings')
+          }
+        })
+    })
+    return
+  }
   if (action === 'resetPrefs') {
-    writeJson(PREFS_KEY, {})
-    paintAll()
-    saveAppPreferences({ recordHistory: true, shareBugReports: false })
+    void (async () => {
+      const confirmed = typeof window.nativeConfirm === 'function'
+        ? await window.nativeConfirm({
+            title: 'Restore default settings?',
+            message: 'Every toggle and option in Settings will return to its default value. Your files, protected paths, and cleanup history will not be touched.',
+            confirmLabel: 'Restore Defaults',
+            destructive: true,
+            recoverable: true,
+          })
+        : true
+      if (!confirmed) return
+      writeJson(PREFS_KEY, {})
+      paintAll()
+      saveAppPreferences({ recordHistory: true, shareBugReports: false })
+      void sendNativeNotice('Settings restored', 'All preferences returned to defaults.', 'Settings')
+    })()
     return
   }
   if (action === 'openSoftwareUpdate') {
