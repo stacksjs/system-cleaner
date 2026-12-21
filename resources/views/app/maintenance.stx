@@ -68,10 +68,10 @@
     });
   },
 
-  refreshJunk() {
+  refreshJunk(refresh) {
     var self = this;
     this.junkLoading = true;
-    this.post('/api/junk-scan').then(function(r) {
+    this.post('/api/junk-scan', { refresh: refresh === true }).then(function(r) {
       self.junkLoading = false;
       if (!r.success) return;
       self.dsStoreCount = r.dsStoreCount;
@@ -150,7 +150,7 @@
     var dates = this.snapSelected.slice();
     var count = dates.length;
     if (!await window.nativeConfirm({
-      title: 'Delete ' + count + ' snapshot(s)?',
+      title: 'Delete ' + count + (count === 1 ? ' snapshot?' : ' snapshots?'),
       message: 'The space they hold is returned to the disk. You lose the ability to restore files from those points in time, and macOS may ask for your password.',
       confirmLabel: 'Delete',
       destructive: true,
@@ -218,7 +218,7 @@
   async cleanDsStore() {
     if (this.junkBusy || !this.dsStoreCount) return;
     if (!await window.nativeConfirm({
-      title: 'Remove ' + this.dsStoreCount + ' .DS_Store file(s)?',
+      title: 'Remove ' + this.dsStoreCount + ' .DS_Store ' + (this.dsStoreCount === 1 ? 'file?' : 'files?'),
       message: 'Finder recreates them as you open folders. Any custom icon positions and view settings in those folders are lost.',
       confirmLabel: 'Remove',
       destructive: true,
@@ -230,14 +230,14 @@
       title: 'Removing Finder view files…',
       finished: 'Finder view files removed',
       target: 'Finder View Files',
-    }, () => self.post('/api/clean-ds-store')).then(function() { self.refreshJunk(); })
+    }, () => self.post('/api/clean-ds-store')).then(function() { self.refreshJunk(true); })
       .catch(function() {}).finally(function() { self.junkBusy = false; });
   },
 
   async cleanIncomplete() {
     if (this.junkBusy || this.incompleteDownloads.length === 0) return;
     if (!await window.nativeConfirm({
-      title: 'Delete ' + this.incompleteDownloads.length + ' unfinished download(s)?',
+      title: 'Delete ' + this.incompleteDownloads.length + ' unfinished ' + (this.incompleteDownloads.length === 1 ? 'download?' : 'downloads?'),
       message: this.fmtBytes(this.incompleteBytes) + ' is freed. Downloads still in progress are skipped.',
       confirmLabel: 'Delete',
       destructive: true,
@@ -249,7 +249,7 @@
       title: 'Deleting unfinished downloads…',
       finished: 'Unfinished downloads removed',
       target: 'Unfinished Downloads',
-    }, () => self.post('/api/clean-incomplete-downloads')).then(function() { self.refreshJunk(); })
+    }, () => self.post('/api/clean-incomplete-downloads')).then(function() { self.refreshJunk(true); })
       .catch(function() {}).finally(function() { self.junkBusy = false; });
   },
 
@@ -272,7 +272,7 @@
     var paths = this.shredTargets.slice();
     var count = paths.length;
     if (!await window.nativeConfirm({
-      title: 'Erase ' + count + ' item(s) beyond recovery?',
+      title: 'Erase ' + count + (count === 1 ? ' item' : ' items') + ' beyond recovery?',
       message: 'Each file is overwritten with random data before it is deleted. There is no Trash step and no undo.',
       confirmLabel: 'Erase',
       destructive: true,

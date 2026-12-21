@@ -26,6 +26,8 @@
   browserExtensions: [],
   running: [],
   selected: [],
+  searchQuery: '',
+  browserFilter: 'all',
   loading: true,
   sizesPending: true,
   removing: false,
@@ -80,9 +82,21 @@
 
   selectableIds() {
     var self = this;
-    return this.browserExtensions
+    return this.visibleExtensions()
       .filter(function(e) { return !self.isBusy(e); })
       .map(function(e) { return e.id; });
+  },
+  visibleExtensions() {
+    var bf = this.browserFilter || 'all';
+    var q = (this.searchQuery || '').trim().toLowerCase();
+    return this.browserExtensions.filter(function(e) {
+      if (bf !== 'all' && e.browser !== bf) return false;
+      if (!q) return true;
+      return String(e.name || '').toLowerCase().indexOf(q) !== -1
+        || String(e.description || '').toLowerCase().indexOf(q) !== -1
+        || String(e.browser || '').toLowerCase().indexOf(q) !== -1
+        || String(e.extId || '').toLowerCase().indexOf(q) !== -1;
+    });
   },
   allSelected() {
     var ids = this.selectableIds();
@@ -90,7 +104,16 @@
     var self = this;
     return ids.every(function(id) { return self.isOn(id); });
   },
-  toggleAll() { this.selected = this.allSelected() ? [] : this.selectableIds(); },
+  toggleAll() {
+    var ids = this.selectableIds();
+    var touched = {};
+    ids.forEach(function(id) { touched[id] = true; });
+    if (this.allSelected()) {
+      this.selected = this.selected.filter(function(id) { return !touched[id]; });
+      return;
+    }
+    this.selected = this.selected.filter(function(id) { return !touched[id]; }).concat(ids);
+  },
   clearSelection() { this.selected = []; },
 
   selectedExtensions() {

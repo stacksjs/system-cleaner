@@ -2741,7 +2741,17 @@ export default async function (router: Router) {
    * Neither is worth its own screen, and both have been sitting in
    * `packages/clean` with no caller since they were written.
    */
-  await router.post('/junk-scan', async () => {
+  await router.post('/junk-scan', async (req: Request) => {
+    let refresh = false;
+    try {
+      const text = await req.text();
+      if (text.trim()) {
+        const parsed = JSON.parse(text) as { refresh?: unknown };
+        refresh = parsed?.refresh === true;
+      }
+    }
+    catch { /* empty or non-JSON body defaults to cached lookup */ }
+    if (refresh) junkScanCache.clear();
     // Walks the whole home folder for .DS_Store files, several seconds on a
     // full disk, so the result is kept briefly and shared by overlapping calls.
     const hit = junkScanCache.get('junk');

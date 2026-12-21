@@ -39,6 +39,7 @@
   loading: true,
   saving: false,
   runningNow: false,
+  dirty: false,
 
   init() {
     var self = this;
@@ -77,9 +78,10 @@
     this.lastFreedFormatted = payload.lastFreedFormatted || '0 B';
     this.lastStatus = payload.lastStatus;
     this.log = payload.log || '';
+    this.dirty = false;
   },
 
-  set(key, value) { this.spec = Object.assign({}, this.spec, { [key]: value }); },
+  set(key, value) { this.spec = Object.assign({}, this.spec, { [key]: value }); this.dirty = true; },
 
   hours() { var out = []; for (var h = 0; h < 24; h++) out.push({ value: h, label: (h < 10 ? '0' : '') + h }); return out; },
   monthDays() { var out = []; for (var d = 1; d <= 28; d++) out.push(d); return out; },
@@ -104,6 +106,21 @@
     this.targetIds = this.targetIds.indexOf(id) === -1
       ? this.targetIds.concat([id])
       : this.targetIds.filter(function(x) { return x !== id; });
+    this.dirty = true;
+  },
+
+  categorySelectedCount(category) {
+    var self = this;
+    return this.targets.filter(function(t) { return t.category === category && self.isOn(t.id); }).length;
+  },
+
+  categoryTotalCount(category) {
+    return this.targets.filter(function(t) { return t.category === category; }).length;
+  },
+
+  categoryAllSelected(category) {
+    var total = this.categoryTotalCount(category);
+    return total > 0 && this.categorySelectedCount(category) === total;
   },
 
   selectCategory(category) {
@@ -113,20 +130,22 @@
     var self = this;
     if (ids.every(function(id) { return self.isOn(id); })) {
       this.targetIds = this.targetIds.filter(function(id) { return !touched[id]; });
+      this.dirty = true;
       return;
     }
     this.targetIds = this.targetIds.filter(function(id) { return !touched[id]; }).concat(ids);
+    this.dirty = true;
   },
 
-  clearTargets() { this.targetIds = []; },
+  clearTargets() { this.targetIds = []; this.dirty = true; },
 
   hasWork() { return this.targetIds.length > 0 || this.includePrivacy || this.emptyTrash; },
 
-  save() {
-    if (this.saving) return;
+  save(silent) {
+    if (this.saving) return Promise.resolve(false);
     var self = this;
     this.saving = true;
-    this.post('/api/schedule-save', {
+    return this.post('/api/schedule-save', {
       spec: this.spec,
       targetIds: this.targetIds,
       includePrivacy: this.includePrivacy,
@@ -136,12 +155,14 @@
       if (r && r.spec) self.apply(r);
       if (!r || !r.success || r.error) {
         self.toast(r && r.spec ? 'Saved, but launchd refused it: ' + r.error : (r && r.error ? r.error : 'Could not save schedule'), 'error');
-        return;
+        return false;
       }
-      self.toast(r.installed ? 'Scheduled - ' + r.description : 'Automatic cleaning is off', 'success');
+      if (!silent) self.toast(r.installed ? 'Scheduled - ' + r.description : 'Automatic cleaning is off', 'success');
+      return true;
     }).catch(function(err) {
       self.saving = false;
       self.toast('Could not save: ' + (err && err.message ? err.message : 'network'), 'error');
+      return false;
     });
   },
 
@@ -149,10 +170,15 @@
     if (this.runningNow || !this.hasWork()) return;
     if (!await window.nativeConfirm({
       title: 'Run the scheduled clean now?',
-      message: 'It removes exactly what the schedule below would remove, immediately. Cleaned items are not recoverable from the Trash.',
+      message: (this.dirty ? 'Saves your changes first, then removes ' : 'Removes ') + 'exactly what the schedule below would remove, immediately. Cleaned items are not recoverable from the Trash.',
       confirmLabel: 'Run Now',
       destructive: true,
     })) return;
+
+    if (this.dirty) {
+      var saved = await this.save(true);
+      if (!saved) return;
+    }
 
     var self = this;
     this.runningNow = true;

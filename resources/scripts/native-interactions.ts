@@ -683,9 +683,10 @@ function wire(): void {
         }
       }
       if (event.key === 'f' || event.key === 'F') {
-        const search = document.querySelector<HTMLInputElement>(
+        const candidates = Array.from(document.querySelectorAll<HTMLInputElement>(
           'main input[type="search"], main input[placeholder*="Filter" i], main input[placeholder*="Search" i]',
-        )
+        ))
+        const search = candidates.find(el => !el.disabled && el.offsetParent !== null)
         if (search) {
           event.preventDefault()
           search.focus()

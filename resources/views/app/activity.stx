@@ -46,7 +46,15 @@
     this.load();
   },
   count(value) { return Number(value || 0).toLocaleString(); },
-  bytes(value) { return diskFormatBytes(Number(value || 0)); },
+  bytes(value) {
+    var b = Number(value || 0);
+    if (!b || b <= 0) return '0 B';
+    if (b >= 1e12) return (b / 1e12).toFixed(2) + ' TB';
+    if (b >= 1e9) return (b / 1e9).toFixed(2) + ' GB';
+    if (b >= 1e6) return (b / 1e6).toFixed(1) + ' MB';
+    if (b >= 1e3) return (b / 1e3).toFixed(1) + ' KB';
+    return Math.round(b) + ' B';
+  },
   date(value) {
     return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(value);
   },

@@ -31,10 +31,11 @@
   keptCookieCount: 0,
   selected: [],
   loading: true,
+  refreshing: false,
   cleaning: false,
   newDomain: '',
 
-  init() { this.refresh(); },
+  init() { this.refresh(false); },
 
   post(endpoint, data) {
     return fetch(endpoint, {
@@ -47,10 +48,12 @@
     });
   },
 
-  refresh() {
+  refresh(isRescan) {
     var self = this;
+    if (isRescan) this.refreshing = true;
     this.post('/api/privacy-scan').then(function(r) {
       self.loading = false;
+      self.refreshing = false;
       if (!r.success) return;
       self.items = r.items || [];
       self.running = r.running || [];
@@ -59,7 +62,7 @@
       var present = {};
       self.items.forEach(function(item) { if (!self.isBusy(item)) present[item.id] = true; });
       self.selected = self.selected.filter(function(id) { return present[id]; });
-    }).catch(function() { self.loading = false; });
+    }).catch(function() { self.loading = false; self.refreshing = false; });
   },
 
   isBusy(item) { return this.running.indexOf(item.browser) !== -1; },
@@ -122,7 +125,7 @@
     var ids = this.selected.slice();
     var sensitive = this.selectedSensitive().map(function(item) { return item.browser + ' ' + item.label.toLowerCase(); });
     if (!await window.nativeConfirm({
-      title: 'Clear ' + this.selected.length + ' item(s)?',
+      title: 'Clear ' + this.selected.length + (this.selected.length === 1 ? ' item?' : ' items?'),
       message: sensitive.length > 0
         ? 'This cannot be undone. It includes ' + sensitive.slice(0, 3).join(', ') + (sensitive.length > 3 ? ' and more' : '') + ', so you will lose those logins or tabs.'
         : 'This cannot be undone. Nothing here is a document - it is cache, history and site data browsers rebuild as you use them.',
@@ -140,7 +143,7 @@
     }, () => self.post('/api/privacy-clean', { ids: ids })).then(function(r) {
       self.cleaning = false;
       self.selected = [];
-      self.refresh();
+      self.refresh(true);
     }).catch(function() { self.cleaning = false; });
   },
 

@@ -20,7 +20,7 @@
   <div class='card'>
     <div class='card-label'>Freed last time</div>
     <div class='card-value' :style="lastRunAt ? 'color: var(--green);' : ''" x-text='lastFreedFormatted'>0 B</div>
-    <div class='card-detail' x-text="targetIds.length + ' target(s) selected'">0 targets selected</div>
+    <div class='card-detail' x-text="targetIds.length + (targetIds.length === 1 ? ' target' : ' targets') + ' selected'">0 targets selected</div>
   </div>
 </div>
 
@@ -116,14 +116,14 @@
 
   <div class='sc-extras'>
     <label class='sc-check'>
-      <input type='checkbox' class='check' :checked='includePrivacy' @change='includePrivacy = $event.target.checked' />
+      <input type='checkbox' class='check' :checked='includePrivacy' @change='includePrivacy = $event.target.checked; dirty = true' />
       <span>
         <strong>Clear browser caches and history</strong>
         <span class='sc-check-note'>Cookies, sessions and logins are never touched by a scheduled run. Only the parts browsers rebuild on their own are cleared.</span>
       </span>
     </label>
     <label class='sc-check'>
-      <input type='checkbox' class='check' :checked='emptyTrash' @change='emptyTrash = $event.target.checked' />
+      <input type='checkbox' class='check' :checked='emptyTrash' @change='emptyTrash = $event.target.checked; dirty = true' />
       <span>
         <strong>Empty the Trash</strong>
         <span class='sc-check-note'>Off by default. This is the one step in an unattended run that cannot be undone.</span>
@@ -133,7 +133,8 @@
 
   <div class='sc-chips'>
     <template x-for='category in categories()' :key='category'>
-      <button class='cap tab' @click='selectCategory(category)' x-text='category'></button>
+      <button class='cap tab' :class="categoryAllSelected(category) ? 'btn-active' : ''" @click='selectCategory(category)'
+        x-text="category + ' (' + categorySelectedCount(category) + '/' + categoryTotalCount(category) + ')'"></button>
     </template>
   </div>
 
@@ -168,14 +169,18 @@
   <div class='empty-state' x-show='visibleTargets().length === 0' x-cloak>
       <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
       <strong class='empty-title'>Nothing matches that filter</strong>
-      <p class='empty-body'>Pick another category to see its folders.</p>
+      <p class='empty-body'>Clear the search filter to see every available target.</p>
+      <button class='btn btn-sm' style='margin-top: var(--space-2);' @click="filter = ''">Clear Filter</button>
   </div>
 
   <div class='sc-actions'>
     <div class='sc-summary' x-show='!hasWork()' x-cloak>
       Nothing selected. Saving now turns automatic cleaning off.
     </div>
-    <div class='sc-summary' x-show='hasWork()' x-text='description'></div>
+    <div class='sc-summary' x-show='hasWork()'>
+      <span x-text='description'></span>
+      <span class='badge badge-orange' style='margin-left: var(--space-2);' x-show='dirty' x-cloak>unsaved changes</span>
+    </div>
     <button class='btn btn-sm' @click='runNow()' :disabled='runningNow || !hasWork()'
       x-text="runningNow ? 'Running…' : 'Run Now'">Run Now</button>
     <button class='btn btn-icon' @click='save()' :disabled='saving'>

@@ -38,7 +38,7 @@
       <span class='tbl-title'>Housekeeping</span>
       <span class='tbl-count'>small sweeps, run on demand</span>
     </div>
-    <button class='btn btn-icon btn-sm' data-rescan @click='refreshJunk()' :disabled='junkLoading'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Rescan</button>
+    <button class='btn btn-icon btn-sm' data-rescan @click='refreshJunk(true)' :disabled='junkLoading'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Rescan</button>
   </div>
   <table>
     <tbody>
@@ -219,11 +219,12 @@
           <button class='btn btn-sm' @click='dropShredTarget(target)'>Remove</button>
         </div>
       </template>
-      <div class='mt-shred-actions'>
+      <div class='mt-shred-actions' style='display: flex; gap: var(--space-2); align-items: center;'>
         <button class='btn btn-danger btn-icon' @click='shred()' :disabled='shredding'>
           <span class='i-f7-flame-fill' aria-hidden='true'></span>
-          <span x-text="shredding ? 'Erasing…' : 'Erase ' + shredTargets.length + ' Item(s)'">Erase</span>
+          <span x-text="shredding ? 'Erasing…' : 'Erase ' + shredTargets.length + (shredTargets.length === 1 ? ' Item' : ' Items')">Erase</span>
         </button>
+        <button class='btn btn-sm' @click='shredTargets = []' :disabled='shredding'>Clear List</button>
       </div>
     </div>
 

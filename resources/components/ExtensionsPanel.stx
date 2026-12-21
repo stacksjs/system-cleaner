@@ -11,7 +11,7 @@
   <div class='card'>
     <div class='card-label'>Installed</div>
     <div class='card-value' style='color: var(--purple);' x-text='browserExtensions.length'>0</div>
-    <div class='card-detail' x-text="browsers().length + ' browser(s)'">across your browsers</div>
+    <div class='card-detail' x-text="browsers().length + (browsers().length === 1 ? ' browser' : ' browsers')">across your browsers</div>
   </div>
   <div class='card'>
     <div class='card-label'>Total size</div>
@@ -25,12 +25,19 @@
   </div>
 </div>
 
+<div class='filter-row' x-show='browsers().length > 1' x-cloak>
+  <button class='btn btn-sm' :class="browserFilter === 'all' ? 'btn-active' : ''" @click="browserFilter = 'all'">All (<span x-text='browserExtensions.length'>0</span>)</button>
+  <template x-for='b in browsers()' :key='b'>
+    <button class='btn btn-sm' :class="browserFilter === b ? 'btn-active' : ''" @click='browserFilter = b' x-text="b + ' (' + countFor(b) + ')'"></button>
+  </template>
+</div>
+
 <div class='ex-bar'>
   <button class='btn btn-sm' data-native-select-all @click='toggleAll()' :disabled='selectableIds().length === 0'
     x-text="allSelected() ? 'Deselect All' : 'Select All'">Select All</button>
   <button class='btn btn-sm' @click='clearSelection()' :disabled='selected.length === 0'>Clear</button>
   <button class='btn btn-icon btn-sm' data-rescan @click='refresh()' :disabled='sizesPending'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Rescan</button>
-  <div class='ex-spacer'></div>
+  <input type='search' class='search-box' style='width: 210px; margin-left: auto;' placeholder='Filter extensions…' x-model='searchQuery' aria-label='Filter browser extensions' />
   <button class='btn btn-danger btn-icon' data-native-delete-action @click='remove(selected)' :aria-busy='removing' :disabled='removing || selected.length === 0'>
     <span :class="removing ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
     <span x-text="removing ? 'Removing…' : 'Remove Selected'">Remove Selected</span>
@@ -71,7 +78,7 @@
         </tr>
       </thead>
       <tbody>
-        <template x-for='ext in browserExtensions' :key='ext.id'>
+        <template x-for='ext in visibleExtensions()' :key='ext.id'>
           <tr :class="isOn(ext.id) ? 'ex-row-on' : ''" :data-native-path='ext.path' data-native-open='0'>
             <td>
               <input type='checkbox' class='check' :checked='isOn(ext.id)' @click='toggle(ext.id)'
@@ -109,6 +116,12 @@
         </template>
       </tbody>
     </table>
+    <div class='empty-state' x-show='visibleExtensions().length === 0' x-cloak>
+      <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
+      <strong class='empty-title'>No extensions match your filter</strong>
+      <p class='empty-body'>Clear the search or browser filter to see all <span x-text='browserExtensions.length'>0</span> extensions.</p>
+      <button class='btn btn-sm' style='margin-top: var(--space-2);' @click="searchQuery = ''; browserFilter = 'all'">Clear Filter</button>
+    </div>
   </div>
 </div>
 

@@ -35,6 +35,7 @@
   systemStoreUnreadable: false,
   missing: 0,
   filter: 'all',
+  searchQuery: '',
   expanded: {},
   busy: '',
 
@@ -72,11 +73,33 @@
 
   visibleApps() {
     var f = this.filter;
+    var q = (this.searchQuery || '').trim().toLowerCase();
     return this.apps.filter(function(app) {
-      if (f === 'missing') return app.installed === 'no';
-      if (f === 'third-party') return !app.apple;
-      return true;
+      if (f === 'missing' && app.installed !== 'no') return false;
+      if (f === 'third-party' && app.apple) return false;
+      if (!q) return true;
+      return String(app.name || '').toLowerCase().indexOf(q) !== -1
+        || String(app.client || '').toLowerCase().indexOf(q) !== -1
+        || (app.grants || []).some(function(g) { return String(g.label || '').toLowerCase().indexOf(q) !== -1; });
     });
+  },
+
+  allExpanded() {
+    var list = this.visibleApps();
+    if (list.length === 0) return false;
+    var self = this;
+    return list.every(function(app) { return self.isOpen(app.client); });
+  },
+
+  toggleExpandAll() {
+    var list = this.visibleApps();
+    if (this.allExpanded()) {
+      this.expanded = {};
+      return;
+    }
+    var next = Object.assign({}, this.expanded);
+    list.forEach(function(app) { next[app.client] = true; });
+    this.expanded = next;
   },
 
   fullDiskHolders() {
