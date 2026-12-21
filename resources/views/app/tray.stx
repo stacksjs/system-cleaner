@@ -99,6 +99,22 @@ useEventListener('keydown', (event: KeyboardEvent) => {
       event.preventDefault()
       trayOpenApp()
     }
+    else if (key === 'q') {
+      event.preventDefault()
+      trayQuit()
+    }
+    else if (key === '1') {
+      event.preventDefault()
+      trayOpenRoute('/app/cleanup')
+    }
+    else if (key === '2') {
+      event.preventDefault()
+      trayOpenRoute('/app/disk')
+    }
+    else if (key === '3') {
+      event.preventDefault()
+      trayOpenRoute('/app/updates')
+    }
   }
 })
 </script>

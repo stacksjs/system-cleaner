@@ -40,6 +40,7 @@
   customRoot: '',
   threshold: 10,
   filter: '',
+  sortBy: 'wasted-desc',
   candidates: 0,
   grouped: 0,
   wasted: '0 B',
@@ -69,6 +70,12 @@
     if (!this.customRoot) return '';
     var parts = this.customRoot.split('/').filter(Boolean);
     return parts.length > 0 ? parts[parts.length - 1] : this.customRoot;
+  },
+
+  resetRoot() {
+    this.customRoot = '';
+    this.root = '';
+    this.rescanIfScanned();
   },
 
   rescanIfScanned() { if (this.scanned && !this.scanning) this.scan(); },
@@ -123,12 +130,42 @@
 
   visibleGroups() {
     var needle = this.filter.trim().toLowerCase();
-    if (!needle) return this.groups;
-    return this.groups.filter(function(g) {
-      return g.files.some(function(f) {
-        return String(f.name || '').toLowerCase().indexOf(needle) !== -1
-          || String(f.path || '').toLowerCase().indexOf(needle) !== -1;
+    var list = needle
+      ? this.groups.filter(function(g) {
+          return g.files.some(function(f) {
+            return String(f.name || '').toLowerCase().indexOf(needle) !== -1
+              || String(f.path || '').toLowerCase().indexOf(needle) !== -1;
+          });
+        })
+      : this.groups.slice();
+    var mode = this.sortBy || 'wasted-desc';
+    return list.sort(function(a, b) {
+      if (mode === 'spread-asc') return (a.spread || 0) - (b.spread || 0) || (b.wastedBytes || 0) - (a.wastedBytes || 0);
+      if (mode === 'copies-desc') return (b.count || 0) - (a.count || 0) || (b.wastedBytes || 0) - (a.wastedBytes || 0);
+      if (mode === 'largest-desc') {
+        var am = (a.files || []).reduce(function(m, f) { return Math.max(m, f.sizeBytes || 0); }, 0);
+        var bm = (b.files || []).reduce(function(m, f) { return Math.max(m, f.sizeBytes || 0); }, 0);
+        return bm - am;
+      }
+      return (b.wastedBytes || 0) - (a.wastedBytes || 0);
+    });
+  },
+
+  async exportCsv() {
+    var list = this.visibleGroups();
+    if (!list.length || typeof window.saveNativeCSV !== 'function') return;
+    var rows = [];
+    list.forEach(function(g) {
+      (g.files || []).forEach(function(f) {
+        rows.push([g.id || '', f.name || '', f.path === g.keeperPath ? 'Keeping' : 'Similar', f.width + 'x' + f.height, f.sizeFormatted || '', f.sizeBytes || 0, g.spread, f.path || '']);
       });
+    });
+    await window.saveNativeCSV({
+      title: 'Export Similar Images',
+      defaultPath: 'systemcleaner-similar-images.csv',
+      subtitle: 'Similar Images',
+      headers: ['Group', 'Name', 'Role', 'Dimensions', 'Size', 'Bytes', 'Distance', 'Path'],
+      rows: rows,
     });
   },
 

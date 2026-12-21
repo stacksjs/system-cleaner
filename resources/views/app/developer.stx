@@ -37,6 +37,7 @@
   safeFormatted: '0 B',
   filter: '',
   riskFilter: 'all',
+  sortBy: 'size-desc',
   selected: [],
   cleaning: {},
   cleaningBatch: false,
@@ -49,13 +50,34 @@
   visibleArtifacts() {
     var needle = (this.filter || '').trim().toLowerCase();
     var rf = this.riskFilter || 'all';
-    return this.artifacts.filter(function(a) {
+    var list = this.artifacts.filter(function(a) {
       if (rf !== 'all' && a.risk !== rf) return false;
       if (!needle) return true;
       return String(a.name || '').toLowerCase().indexOf(needle) !== -1
         || String(a.project || '').toLowerCase().indexOf(needle) !== -1
         || String(a.type || '').toLowerCase().indexOf(needle) !== -1
         || String(a.path || '').toLowerCase().indexOf(needle) !== -1;
+    });
+    var mode = this.sortBy || 'size-desc';
+    return list.slice().sort(function(a, b) {
+      if (mode === 'size-asc') return (a.sizeBytes || 0) - (b.sizeBytes || 0);
+      if (mode === 'project-asc') return String(a.project || '').localeCompare(String(b.project || '')) || (b.sizeBytes || 0) - (a.sizeBytes || 0);
+      if (mode === 'type-asc') return String(a.type || '').localeCompare(String(b.type || '')) || (b.sizeBytes || 0) - (a.sizeBytes || 0);
+      return (b.sizeBytes || 0) - (a.sizeBytes || 0);
+    });
+  },
+
+  async exportCsv() {
+    var list = this.visibleArtifacts();
+    if (!list.length || typeof window.saveNativeCSV !== 'function') return;
+    await window.saveNativeCSV({
+      title: 'Export Developer Junk',
+      defaultPath: 'systemcleaner-developer-junk.csv',
+      subtitle: 'Developer Junk',
+      headers: ['Directory', 'Project', 'Type', 'Risk', 'Size', 'Bytes', 'Path'],
+      rows: list.map(function(a) {
+        return [a.name || '', a.project || '', a.type || '', a.risk || '', a.sizeFormatted || '', a.sizeBytes || 0, a.path || ''];
+      }),
     });
   },
 
@@ -135,7 +157,14 @@
         <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>) &middot; <span x-text='selectedFormatted()'>0 B</span></span>
         <span x-cloak x-show='cleaningBatch'>Cleaning&hellip;</span>
       </button>
-      <input type='search' class='search-box' style='width: 220px; margin-left: auto;' placeholder='Filter by project, type, or path…' x-model='filter' />
+      <select class='search-box' style='width: auto; margin-left: auto;' x-model='sortBy' aria-label='Sort project artifacts'>
+        <option value='size-desc'>Largest first</option>
+        <option value='size-asc'>Smallest first</option>
+        <option value='project-asc'>Project (A–Z)</option>
+        <option value='type-asc'>Type (A–Z)</option>
+      </select>
+      <input type='search' class='search-box' style='width: 220px;' placeholder='Filter by project, type, or path…' x-model='filter' />
+      <button class='btn btn-sm' x-show='visibleArtifacts().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
       <button class='btn btn-icon btn-sm' data-rescan onclick='scanArtifacts(true)'
         :disabled='cleaningBatch || Object.keys(cleaning).length > 0'>
         <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>

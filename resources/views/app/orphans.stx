@@ -38,6 +38,8 @@
   totalFormatted: '0 B',
   reclaimableFormatted: '0 B',
   filter: '',
+  safetyFilter: 'all',
+  sortBy: 'size-desc',
   selected: [],
   cleaning: {},
   loading: true,
@@ -48,11 +50,43 @@
 
   visibleItems() {
     var needle = (this.filter || '').trim().toLowerCase();
-    if (!needle) return this.items;
-    return this.items.filter(function(i) {
+    var sf = this.safetyFilter || 'all';
+    var list = this.items.filter(function(i) {
+      if (sf === 'safe' && (i.holdsUserData || i.protected)) return false;
+      if (sf === 'userdata' && !i.holdsUserData) return false;
+      if (sf === 'protected' && !i.protected) return false;
+      if (!needle) return true;
       return String(i.bundleId || '').toLowerCase().indexOf(needle) !== -1
         || String(i.displayPath || '').toLowerCase().indexOf(needle) !== -1
         || String(i.type || '').toLowerCase().indexOf(needle) !== -1;
+    });
+    var mode = this.sortBy || 'size-desc';
+    return list.slice().sort(function(a, b) {
+      if (mode === 'age-desc') return (b.daysSinceModified || 0) - (a.daysSinceModified || 0);
+      if (mode === 'name-asc') return String(a.bundleId || '').localeCompare(String(b.bundleId || ''));
+      if (mode === 'kind-asc') return String(a.type || '').localeCompare(String(b.type || '')) || (b.sizeBytes || 0) - (a.sizeBytes || 0);
+      return (b.sizeBytes || 0) - (a.sizeBytes || 0);
+    });
+  },
+
+  unusedLabel(days) {
+    var n = Number(days || 0);
+    if (n <= 0) return 'Today';
+    return n + (n === 1 ? ' day' : ' days');
+  },
+
+  async exportCsv() {
+    var list = this.visibleItems();
+    if (!list.length || typeof window.saveNativeCSV !== 'function') return;
+    var self = this;
+    await window.saveNativeCSV({
+      title: 'Export Leftover Data',
+      defaultPath: 'systemcleaner-leftovers.csv',
+      subtitle: 'Leftover Data',
+      headers: ['Bundle ID', 'Kind', 'Size', 'Bytes', 'Days Unused', 'May Hold Documents', 'Protected', 'Path'],
+      rows: list.map(function(i) {
+        return [i.bundleId || '', self.typeLabel(i.type), self.fmtBytes(i.sizeBytes || 0), i.sizeBytes || 0, i.daysSinceModified || 0, i.holdsUserData ? 'Yes' : 'No', i.protected ? 'Yes' : 'No', i.path || ''];
+      }),
     });
   },
 
@@ -138,6 +172,12 @@
   </div>
 
   <div x-cloak x-show='!loading && itemCount > 0'>
+    <div class='filter-row'>
+      <button class='btn btn-sm' :class="safetyFilter === 'all' ? 'btn-active' : ''" @click="safetyFilter = 'all'">All</button>
+      <button class='btn btn-sm' :class="safetyFilter === 'safe' ? 'btn-active' : ''" @click="safetyFilter = 'safe'">Rebuildable</button>
+      <button class='btn btn-sm' :class="safetyFilter === 'userdata' ? 'btn-active' : ''" @click="safetyFilter = 'userdata'">May hold documents</button>
+      <button class='btn btn-sm' :class="safetyFilter === 'protected' ? 'btn-active' : ''" @click="safetyFilter = 'protected'">Protected</button>
+    </div>
     <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap;'>
       <button class='btn' data-native-select-all @click='toggleAllSafe()'>
         <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Rebuildable'">Select All Rebuildable</span>
@@ -148,7 +188,14 @@
         <span x-show='Object.keys(cleaning).length === 0'>Move to Trash (<span x-text='selected.length'>0</span>) &middot; <span x-text='selectedFormatted()'>0 B</span></span>
         <span x-cloak x-show='Object.keys(cleaning).length > 0'>Moving to Trash&hellip;</span>
       </button>
-      <input type='search' class='search-box' style='width: 220px; margin-left: auto;' placeholder='Filter by app or path…' x-model='filter' />
+      <select class='search-box' style='width: auto; margin-left: auto;' x-model='sortBy' aria-label='Sort leftover data'>
+        <option value='size-desc'>Largest first</option>
+        <option value='age-desc'>Oldest unused</option>
+        <option value='name-asc'>App name (A–Z)</option>
+        <option value='kind-asc'>Kind (A–Z)</option>
+      </select>
+      <input type='search' class='search-box' style='width: 220px;' placeholder='Filter by app or path…' x-model='filter' />
+      <button class='btn btn-sm' x-show='visibleItems().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
       <button class='btn btn-icon btn-sm' data-rescan onclick='scanOrphans(true)'>
         <span class='i-f7-arrow-clockwise' aria-hidden='true'></span>
         Rescan
@@ -189,7 +236,7 @@
               </td>
               <td><span class='badge' x-text='typeLabel(i.type)'></span></td>
               <td x-text='fmtBytes(i.sizeBytes)'></td>
-              <td><span x-text='i.daysSinceModified'></span> days</td>
+              <td x-text='unusedLabel(i.daysSinceModified)'></td>
               <td class='action-cell'>
                 <button class='btn btn-sm' @click='reveal(i.path)'>Reveal</button>
                 <button class='btn btn-sm' data-native-protect-trigger @click='toggleProtect(i)'
@@ -203,7 +250,7 @@
         <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
         <strong class='empty-title'>No leftovers match your filter</strong>
         <p class='empty-body'>Clear the search filter to see all <span x-text='itemCount'>0</span> items.</p>
-        <button class='btn btn-sm' style='margin-top: var(--space-2);' @click="filter = ''">Clear Filter</button>
+        <button class='btn btn-sm' style='margin-top: var(--space-2);' @click="filter = ''; safetyFilter = 'all'">Clear Filter</button>
       </div>
     </div>
   </div>
@@ -332,7 +379,7 @@ async function doCleanSelected() {
   }, () => _api('/api/clean-orphans', { paths: paths, mode: 'trash' })).then(function(r) {
     window.__orphansBatchPaths = paths;
     _exec('clearCleaningMany(window.__orphansBatchPaths)');
-    var removed = (r && Array.isArray(r.succeeded)) ? r.succeeded : paths;
+    var removed = (r && Array.isArray(r.succeeded)) ? r.succeeded : [];
     _exec('selected = selected.filter(p => !' + JSON.stringify(removed) + '.includes(p))');
     scanOrphans(true);
   }).catch(function() {
