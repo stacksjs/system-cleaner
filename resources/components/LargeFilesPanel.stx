@@ -62,10 +62,13 @@
        which is not a thing a Mac app does. -->
   <label class='lf-field'>
     <span class='lf-field-label'>&nbsp;</span>
-    <button class='btn btn-icon' @click='chooseFolder()' :disabled='scanning'>
-      <span class='i-f7-folder' aria-hidden='true'></span>
-      Choose&hellip;
-    </button>
+    <div style='display: flex; gap: var(--space-tight);'>
+      <button class='btn btn-icon' @click='chooseFolder()' :disabled='scanning'>
+        <span class='i-f7-folder' aria-hidden='true'></span>
+        Choose&hellip;
+      </button>
+      <button class='btn' x-show='scanRoot' x-cloak @click='resetFolder()' :disabled='scanning'>Home</button>
+    </div>
   </label>
 
   <label class='lf-field'>

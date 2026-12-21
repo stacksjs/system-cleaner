@@ -35,11 +35,13 @@
   scanId: '',
   scanStatus: '',
   truncated: false,
+  unreadableFolders: 0,
   scanTime: '',
   scanRoot: '',
   customRoot: '',
   minSizeMB: 1,
   filter: '',
+  sortBy: 'wasted-desc',
   keeperRule: 'oldest',
   includeDependencies: false,
   selected: [],
@@ -72,6 +74,7 @@
     this.wastedBytes = r.wastedBytes || 0;
     this.wastedFormatted = r.wastedFormatted || '0 B';
     this.truncated = !!r.truncated;
+    this.unreadableFolders = Number(r.unreadableFolders || 0);
     this.scanTime = r.scanTime || '';
     this.scanned = true;
     var present = {};
@@ -117,13 +120,31 @@
 
   visibleGroups() {
     var needle = this.filter.trim().toLowerCase();
-    if (!needle) return this.groups;
-    return this.groups.filter(function(g) {
-      return g.files.some(function(f) {
-        return String(f.name || '').toLowerCase().indexOf(needle) !== -1
-          || String(f.path || '').toLowerCase().indexOf(needle) !== -1;
-      });
+    var list = needle
+      ? this.groups.filter(function(g) {
+          return g.files.some(function(f) {
+            return String(f.name || '').toLowerCase().indexOf(needle) !== -1
+              || String(f.path || '').toLowerCase().indexOf(needle) !== -1;
+          });
+        })
+      : this.groups.slice();
+    var mode = this.sortBy || 'wasted-desc';
+    return list.sort(function(a, b) {
+      if (mode === 'copies-desc') return (b.count || 0) - (a.count || 0) || (b.wastedBytes || 0) - (a.wastedBytes || 0);
+      if (mode === 'size-desc') return (b.sizeBytes || 0) - (a.sizeBytes || 0);
+      if (mode === 'name-asc') {
+        var an = a.files && a.files[0] ? String(a.files[0].name || '') : '';
+        var bn = b.files && b.files[0] ? String(b.files[0].name || '') : '';
+        return an.localeCompare(bn);
+      }
+      return (b.wastedBytes || 0) - (a.wastedBytes || 0);
     });
+  },
+
+  resetFolder() {
+    this.customRoot = '';
+    this.scanRoot = '';
+    this.rescanIfScanned();
   },
 
   async chooseFolder() {
@@ -260,28 +281,25 @@
       var removed = r.succeeded || [];
       removed.forEach(function(p) { gone[p] = true; });
 
-      self.groups = self.groups
-        .map(function(g) {
-          var surviving = g.files.filter(function(f) { return !gone[f.path]; });
-          if (surviving.length > 1 && !surviving.some(function(f) { return f.keep; })) {
-            surviving = surviving.map(function(f, idx) {
-              return idx === 0 ? Object.assign({}, f, { keep: true }) : f;
+      self.groups = self.rankKeepers(
+        self.groups
+          .map(function(g) {
+            var surviving = g.files.filter(function(f) { return !gone[f.path]; });
+            var size = g.sizeBytes || (surviving[0] ? surviving[0].sizeBytes : 0) || 0;
+            var groupWaste = size * Math.max(0, surviving.length - 1);
+            return Object.assign({}, g, {
+              files: surviving,
+              count: surviving.length,
+              wastedBytes: groupWaste,
+              wastedFormatted: self.fmtBytes(groupWaste),
             });
-          }
-          var size = g.sizeBytes || (surviving[0] ? surviving[0].sizeBytes : 0) || 0;
-          var groupWaste = size * Math.max(0, surviving.length - 1);
-          return Object.assign({}, g, {
-            files: surviving,
-            count: surviving.length,
-            wastedBytes: groupWaste,
-            wastedFormatted: self.fmtBytes(groupWaste),
-          });
-        })
-        .filter(function(g) { return g.files.length > 1; });
+          })
+          .filter(function(g) { return g.files.length > 1; })
+      );
 
       self.selected = self.selected.filter(function(p) { return !gone[p]; });
       self.groupCount = self.groups.length;
-      self.duplicateCount = self.redundantPaths().length;
+      self.duplicateCount = self.groups.reduce(function(sum, g) { return sum + Math.max(0, g.files.length - 1); }, 0);
       self.wastedBytes = self.groups.reduce(function(sum, g) { return sum + (g.wastedBytes || 0); }, 0);
       self.wastedFormatted = self.fmtBytes(self.wastedBytes);
       if (removed.length > 0 && window.scanSessions && typeof window.scanSessions.pruneDeleted === 'function')

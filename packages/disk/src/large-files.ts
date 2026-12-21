@@ -126,19 +126,17 @@ function isBundle(name: string): boolean {
  * and shelling out per bundle turned a home directory with a few hundred
  * `.app`s into a scan measured in minutes.
  */
-function bundleSize(root: string, budget: { entries: number }, deadline: number): number {
+function bundleSize(root: string, budget: { entries: number }, deadline: number): { size: number, incomplete: boolean } {
   let total = 0
+  let incomplete = false
   const stack: string[] = [root]
 
   while (stack.length > 0) {
     const dir = stack.pop()!
-    if (budget.entries <= 0)
+    if (budget.entries <= 0 || Date.now() > deadline) {
+      incomplete = true
       break
-    // The wallclock has to be checked in here too, not only in the outer walk.
-    // A single 200 GB Photos library kept this loop busy well past the scan's
-    // timeout, so the caller's deadline passed with no result to return.
-    if (Date.now() > deadline)
-      break
+    }
 
     let entries: fs.Dirent[]
     try {
@@ -150,10 +148,10 @@ function bundleSize(root: string, budget: { entries: number }, deadline: number)
 
     for (const entry of entries) {
       budget.entries--
-      if (budget.entries <= 0)
-        break
-      if (Date.now() > deadline)
-        return total
+      if (budget.entries <= 0 || Date.now() > deadline) {
+        incomplete = true
+        return { size: total, incomplete }
+      }
       const full = path.join(dir, entry.name)
       try {
         const stat = fs.lstatSync(full)
@@ -170,7 +168,7 @@ function bundleSize(root: string, budget: { entries: number }, deadline: number)
     }
   }
 
-  return total
+  return { size: total, incomplete }
 }
 
 /**
@@ -320,8 +318,10 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
   }
 
   // Guard against a root list like ['/Users/me', '/Users/me/Movies'] walking
-  // the nested one twice and double-counting its bytes.
+  // the nested one twice and double-counting its bytes. Also track hard-linked
+  // inodes so identical blocks are not counted twice in `totalBytes`.
   const visited = new Set<string>()
+  const seenInodes = new Set<string>()
 
   while (stack.length > 0) {
     const dir = stack.pop()!
@@ -372,17 +372,28 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
         if (!includeDependencies && DEPENDENCY_DIRS.has(entry.name))
           continue
         if (isBundle(entry.name)) {
-          const size = bundleSize(fullPath, budget, deadline)
+          const measured = bundleSize(fullPath, budget, deadline)
           scanned++
-          consider(fullPath, entry.name, size, stat.mtime, true)
+          if (measured.incomplete) {
+            truncated = true
+            continue
+          }
+          consider(fullPath, entry.name, measured.size, stat.mtime, true)
           continue
         }
         stack.push(fullPath)
         continue
       }
 
-      if (stat.isFile())
+      if (stat.isFile()) {
+        if (stat.nlink > 1) {
+          const inodeKey = `${stat.dev}:${stat.ino}`
+          if (seenInodes.has(inodeKey))
+            continue
+          seenInodes.add(inodeKey)
+        }
         consider(fullPath, entry.name, stat.size, stat.mtime, false)
+      }
     }
   }
 

@@ -76,6 +76,7 @@ export interface DuplicateScanResult {
   wastedBytes: number
   wastedFormatted: string
   truncated: boolean
+  unreadableFolders: number
   scanTimeMs: number
 }
 
@@ -221,6 +222,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
   let scanned = 0
   let entriesLeft = maxEntries
   let truncated = false
+  let unreadableFolders = 0
 
   // ── Pass 1: group by size ──────────────────────────────────
   const bySize = new Map<number, Array<{ path: string, mtimeMs: number }>>()
@@ -243,7 +245,9 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true })
     }
-    catch {
+    catch (err: any) {
+      if (err?.code === 'EACCES' || err?.code === 'EPERM')
+        unreadableFolders++
       continue
     }
 
@@ -458,7 +462,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
         if (Date.now() >= nextSnapshotAt) {
           options.onSnapshot?.({ groups: groups.slice().sort((a, b) => b.wastedBytes - a.wastedBytes).slice(0, limit), scanned,
           groupCount: groups.length, duplicateCount, wastedBytes, wastedFormatted: formatBytes(wastedBytes),
-          truncated: truncated || groups.length > limit, scanTimeMs: Date.now() - started })
+          truncated: truncated || groups.length > limit, unreadableFolders, scanTimeMs: Date.now() - started })
           nextSnapshotAt = Date.now() + PROGRESS_INTERVAL_MS
         }
       }
@@ -476,6 +480,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
     wastedBytes,
     wastedFormatted: formatBytes(wastedBytes),
     truncated: truncated || groupCount > limit,
+    unreadableFolders,
     scanTimeMs: Date.now() - started,
   }
 }

@@ -88,6 +88,12 @@
     this.rescanIfScanned();
   },
 
+  resetFolder() {
+    this.customRoot = '';
+    this.scanRoot = '';
+    this.rescanIfScanned();
+  },
+
   rescanIfScanned() { if (this.scanned && !this.scanning) this.scan(); },
 
   visible() {
@@ -233,16 +239,31 @@
     var self = this;
     var paths = this.selected.slice();
     Promise.all(paths.map(function(p) {
-      return self.post('/api/protect-path', { path: p, reason: 'Marked from Large Files' });
-    })).then(function() {
+      return self.post('/api/protect-path', { path: p, reason: 'Marked from Large Files' })
+        .then(function(r) { return { path: p, ok: !!(r && r.success) }; })
+        .catch(function() { return { path: p, ok: false }; });
+    })).then(function(results) {
       var marked = {};
-      paths.forEach(function(p) { marked[p] = true; });
-      self.files = self.files.map(function(f) {
-        return marked[f.path] ? Object.assign({}, f, { protected: true }) : f;
+      var okCount = 0;
+      var failCount = 0;
+      results.forEach(function(item) {
+        if (item.ok) { marked[item.path] = true; okCount++; }
+        else failCount++;
       });
-      self.selected = [];
-      self.toast('Protected ' + paths.length + (paths.length === 1 ? ' item' : ' items'), 'success');
-    }).catch(function() { self.toast('Could not protect every item', 'error'); });
+      if (okCount > 0) {
+        self.files = self.files.map(function(f) {
+          return marked[f.path] ? Object.assign({}, f, { protected: true }) : f;
+        });
+        self.selected = self.selected.filter(function(p) { return !marked[p]; });
+      }
+      if (failCount === 0) {
+        self.toast('Protected ' + okCount + (okCount === 1 ? ' item' : ' items'), 'success');
+      } else if (okCount > 0) {
+        self.toast('Protected ' + okCount + ', failed on ' + failCount + (failCount === 1 ? ' item' : ' items'), 'error');
+      } else {
+        self.toast('Could not protect selected items', 'error');
+      }
+    });
   },
 
   reveal(p) {

@@ -52,10 +52,13 @@
 
   <label class='dp-field'>
     <span class='dp-field-label'>&nbsp;</span>
-    <button class='btn btn-icon' @click='chooseFolder()' :disabled='scanning'>
-      <span class='i-f7-folder' aria-hidden='true'></span>
-      Choose&hellip;
-    </button>
+    <div style='display: flex; gap: var(--space-tight);'>
+      <button class='btn btn-icon' @click='chooseFolder()' :disabled='scanning'>
+        <span class='i-f7-folder' aria-hidden='true'></span>
+        Choose&hellip;
+      </button>
+      <button class='btn' x-show='scanRoot' x-cloak @click='resetFolder()' :disabled='scanning'>Home</button>
+    </div>
   </label>
 
   <label class='dp-field'>
@@ -75,6 +78,16 @@
       <option value='oldest'>Oldest copy</option>
       <option value='newest'>Newest copy</option>
       <option value='shallowest'>Shallowest path</option>
+    </select>
+  </label>
+
+  <label class='dp-field'>
+    <span class='dp-field-label'>Sort by</span>
+    <select class='dp-input' x-model='sortBy'>
+      <option value='wasted-desc'>Most reclaimable</option>
+      <option value='copies-desc'>Most copies</option>
+      <option value='size-desc'>Largest file</option>
+      <option value='name-asc'>Name (A–Z)</option>
     </select>
   </label>
 
@@ -119,6 +132,11 @@
   of time or a group was too large to hash within its budget. Every group shown
   was checked in full; there may simply be more. Narrow <strong>Search in</strong>
   or raise the minimum size to cover the rest.
+</div>
+
+<div class='dp-partial' x-show='unreadableFolders > 0 && !scanning' x-cloak>
+  <strong x-text="unreadableFolders + (unreadableFolders === 1 ? ' folder was' : ' folders were') + ' skipped due to macOS permissions.'"></strong>
+  Grant Full Disk Access in <a href='/app/permissions'>Permissions</a> to check every protected location.
 </div>
 
 <div class='tbl-wrap' x-show='scanning' x-cloak>
