@@ -2,23 +2,12 @@
 // The Settings window's sidebar.
 //
 // System Settings' sidebar, with SystemCleaner's own rows in it: a search
-// field under the window buttons, whose Mac this is, an alert row that only
-// appears when there is news, and grouped rows with coloured icon tiles.
+// field under the traffic lights, whose Mac this is, an alert row that only
+// appears when updates are waiting, and grouped rows with top-lit coloured
+// squircle icon tiles.
 //
-// The groups are the same three questions the app itself is organised around,
-// in the order a person meets them:
-//
-//   1. How the app behaves — General, Appearance, Notifications.
-//   2. What it is allowed to do to the Mac — Cleaning, Schedule, Privacy.
-//   3. What it can tell you about itself — Software Update, Storage, About.
-//
-// Every row's `id` is also the id of a `.set-pane` in the view, which is what
-// `settings-window.ts` matches them up by. Adding a row without adding a pane
-// selects nothing, so the two lists are meant to be read together.
-//
-// Tones are macOS's own tile colours for the nearest equivalent row: grey for
-// the machine's own settings, red for notifications, blue for the thing the
-// app does, orange for anything on a timer.
+// Every row's `id` is also the id of a `.set-pane` in `views/app/settings.stx`,
+// enforced by `tests/settings-window.test.ts`.
 export const groups = [
   [
     { id: 'general', label: 'General', icon: 'i-f7-gear-alt-fill', tone: 'grey', terms: 'General login startup open at login menu bar readout cpu memory disk global shortcut hotkey updates automatic check reset defaults' },
@@ -42,7 +31,7 @@ export const groups = [
 
 <aside class='set-sidebar'>
   <!-- Also the window's second drag handle: the strip above the search field
-       is where the traffic lights sit, and there is nothing else up there. -->
+       is where the traffic lights sit. -->
   <div class='set-sidebar-top' data-window-drag>
     <div class='set-search' data-search-field>
       <span class='i-f7-search set-search-glyph' aria-hidden='true'></span>
@@ -62,11 +51,11 @@ export const groups = [
 
   <nav class='set-nav' aria-label='Settings sections'>
     <!--
-      Whose Mac this is. Hidden until `/api/user-profile` answers, because the
-      fallback for a name that never arrives is a row with an empty circle and
-      no text in it — worse than the row not being there.
+      Whose Mac this is. Hidden until `/api/user-profile` answers, and opens
+      About when clicked — matching the Apple Account card at the top of macOS
+      System Settings.
     -->
-    <button class='set-account' type='button' data-account hidden>
+    <button class='set-account' type='button' data-account data-pane-link='about' hidden>
       <span class='set-avatar' data-account-avatar aria-hidden='true'>
         <span class='i-f7-person-crop-circle-fill' style='width: 22px; height: 22px;'></span>
       </span>
@@ -76,20 +65,11 @@ export const groups = [
       </span>
     </button>
 
-    <!-- News, not navigation, so no icon tile — the sentence is the icon. It
-         appears only when the count is above zero. -->
+    <!-- News, not navigation, so no icon tile — appears only when updates are waiting. -->
     <button class='set-alert' type='button' data-update-alert data-pane-link='software-update'>
       <span class='set-alert-label'>Software Update Available</span>
       <span class='set-alert-count' data-update-count>0</span>
     </button>
-
-    <div class='set-notice'>
-      <p class='set-notice-title'>Everything stays on this Mac</p>
-      <p class='set-notice-body'>
-        Scans, history and settings are stored locally. SystemCleaner never
-        uploads what it finds.
-      </p>
-    </div>
 
     @foreach (groups as group)
       <div class='set-group' data-nav-group>
@@ -110,6 +90,8 @@ export const groups = [
       </div>
     @endforeach
 
-    <p class='set-empty'>No settings match that search.</p>
+    <div class='set-search-results' role='group' aria-label='Matching settings' data-search-results hidden></div>
+
+    <p class='set-empty'>No Results</p>
   </nav>
 </aside>

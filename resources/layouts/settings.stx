@@ -4,18 +4,18 @@
 // This is a *second* window, not a panel inside the first one, because that is
 // what Settings is on a Mac: its own window, its own size, its own place in
 // the Window menu, opened by Cmd+, and closed without touching what you were
-// doing. The panel that used to answer Cmd+, was a sheet over the dashboard,
-// which meant the app could not be looked at while it was being configured.
+// doing.
 //
 // Craft opens it — `craft.window.open({ name: 'settings', … })` from
 // `resources/lib/app-windows.ts` — and the name is what makes a second
 // Cmd+, bring this window forward instead of stacking another one behind it.
 //
-// The shape is System Settings': a vibrant sidebar with a search field, the
-// account this Mac belongs to, and grouped rows with coloured icon tiles; an
-// opaque detail pane beside it with a history row above it. Every measurement
-// below is that window's, so the two sit side by side without one of them
-// looking like a drawing of the other.
+// Every proportion, surface, hairline, control bevel, and interaction below
+// follows macOS System Settings: a 226pt vibrant sidebar with search, the
+// Mac's account card, and grouped rows with top-lit coloured squircle tiles;
+// a 52pt detail toolbar with Back/Forward history and scroll-reactive hairline;
+// and 500pt-measure inset grouped cards with inset row hairlines, miniature
+// desktop appearance previews, macOS pop-up buttons, and accent switches.
 const { isLocalAgent } = require('~/app/Support/Runtime/local-agent')
 const localAgent = isLocalAgent()
 </script>
@@ -42,334 +42,864 @@ const localAgent = isLocalAgent()
   <script src="/self-update-xdata.js"></script>
   <style>
     :root {
+      --set-sidebar-bg: #efeff1;
+      --set-sidebar-opacity: 72%;
       --set-detail: #ffffff;
-      --set-card: #f2f2f4;
-      --set-card-line: rgba(60, 60, 67, .08);
-      --set-sidebar-wash: color-mix(in srgb, var(--app-bg) var(--material-opacity), transparent);
-      --set-search: rgba(0, 0, 0, .045);
+      --set-card: #f5f5f7;
+      --set-card-border: rgba(60, 60, 67, .075);
+      --set-card-line: rgba(60, 60, 67, .11);
+      --set-sep: rgba(60, 60, 67, .14);
+      --set-search: rgba(0, 0, 0, .055);
+      --set-search-line: rgba(0, 0, 0, .10);
+      --set-well: rgba(0, 0, 0, .055);
+      --set-control: #ffffff;
+      --set-control-hover: #f7f7f9;
+      --set-control-active: #ebebef;
+      --set-control-shadow: 0 .5px 1.5px rgba(0, 0, 0, .14), 0 0 0 .5px rgba(0, 0, 0, .10);
+      --set-switch-off: rgba(60, 60, 67, .22);
+      --set-switch-off-shadow: inset 0 .5px 1.5px rgba(0, 0, 0, .12);
+      --set-inactive-sel: rgba(0, 0, 0, .08);
+      --set-row-wash: color-mix(in srgb, var(--accent-fill) 18%, transparent);
+      --set-hairline: .5px;
     }
     :root.dark {
+      --set-sidebar-bg: #242426;
+      --set-sidebar-opacity: 78%;
       --set-detail: #1e1e1f;
-      --set-card: #2a2a2c;
-      --set-card-line: rgba(255, 255, 255, .06);
-      --set-sidebar-wash: color-mix(in srgb, var(--app-bg) var(--material-opacity), transparent);
-      --set-search: rgba(255, 255, 255, .07);
+      --set-card: #28282b;
+      --set-card-border: rgba(255, 255, 255, .07);
+      --set-card-line: rgba(255, 255, 255, .09);
+      --set-sep: rgba(255, 255, 255, .11);
+      --set-search: rgba(255, 255, 255, .085);
+      --set-search-line: rgba(255, 255, 255, .10);
+      --set-well: rgba(255, 255, 255, .08);
+      --set-control: #3a3a3e;
+      --set-control-hover: #45454a;
+      --set-control-active: #323236;
+      --set-control-shadow: 0 .5px 1.5px rgba(0, 0, 0, .38), inset 0 .5px 0 rgba(255, 255, 255, .12), 0 0 0 .5px rgba(255, 255, 255, .06);
+      --set-switch-off: rgba(255, 255, 255, .20);
+      --set-switch-off-shadow: inset 0 .5px 1.5px rgba(0, 0, 0, .35);
+      --set-inactive-sel: rgba(255, 255, 255, .11);
+      --set-row-wash: color-mix(in srgb, var(--accent) 22%, transparent);
     }
+    @media (max-resolution: 1.5dppx) {
+      :root { --set-hairline: 1px; }
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      :root, :root.dark { --set-sidebar-opacity: 100%; }
+    }
+    :root[data-reduce-transparency='true'] { --set-sidebar-opacity: 100%; }
+    :root[data-increase-contrast='true'] {
+      --set-card-border: var(--line);
+      --set-card-line: var(--line);
+      --set-sep: var(--line);
+      --set-search-line: var(--line);
+    }
+
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
-      height: 100%; overflow: hidden;
-      background: var(--set-detail); color: var(--ink);
+      height: 100%;
+      overflow: hidden;
+      background: var(--set-detail);
+      color: var(--ink);
       font-family: -apple-system, 'SF Pro Text', BlinkMacSystemFont, system-ui, sans-serif;
       font-size: 13px;
+      line-height: 1.3;
+      letter-spacing: -.006em;
       -webkit-font-smoothing: antialiased;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: default;
     }
     [x-cloak] { display: none !important; }
     /* Every row in this window sets its own `display`, which outranks the user
-       agent's `[hidden]` rule — so the account row, which is hidden until
-       `/api/user-profile` answers, showed its placeholder name to everyone. */
+       agent's `[hidden]` rule — so hidden rows must explicitly hide. */
     [hidden] { display: none !important; }
-    ::-webkit-scrollbar { width: 7px; }
+    ::-webkit-scrollbar { width: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { border-radius: 4px; background: transparent; }
+    ::-webkit-scrollbar-thumb { border-radius: 3px; background: transparent; }
     :hover::-webkit-scrollbar-thumb { background: var(--line); }
 
     /* ---------- The two columns ---------- */
-    /* System Settings is a vibrant sidebar against a flat content pane, and
-       both of those are painted here rather than by AppKit. Craft's material
-       spans the whole web view; the sidebar lets it through at
-       `--set-sidebar-wash` and the content pane covers it completely. Drawing
-       the seam in the page rather than at the edge of a native strip is what
-       lets it flip with the theme — Craft's sidebar-span material is pinned to
-       vibrant light and would stay pale in dark mode. */
-    .set-window { display: flex; width: 100vw; height: 100vh; overflow: hidden; }
+    .set-window {
+      display: flex;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
     .set-sidebar {
-      display: flex; flex-direction: column;
-      flex: none; width: 250px; min-width: 250px;
-      background: var(--app-bg);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      flex: none;
+      width: 226px;
+      min-width: 226px;
+      background: var(--set-sidebar-bg);
+      box-shadow: inset calc(-1 * var(--set-hairline)) 0 0 var(--set-sep);
     }
     .set-detail-pane {
-      display: flex; flex-direction: column;
-      flex: 1; min-width: 0;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-width: 0;
       background: var(--set-detail);
-      border-left: .5px solid var(--line-soft);
     }
 
     /* Craft stamps `data-craft-native-sidebar` on the root element when it has
-       drawn a material at all. Only then does the sidebar drop its own fill
-       for a wash — in a browser, where this page also renders and there is no
-       material, an opaque sidebar is the correct answer.
-
-       `body` goes transparent so the wash is applied exactly once: it is the
-       one element spanning the window under both columns, and a fill there
-       would sit between the material and the sidebar. */
-    :root[data-craft-native-sidebar] .set-sidebar { background: var(--set-sidebar-wash); }
+       drawn a material behind the view. Only then does the sidebar let the
+       vibrancy through; in a browser it stays opaque. */
+    :root[data-craft-native-sidebar] .set-sidebar {
+      background: color-mix(in srgb, var(--set-sidebar-bg) var(--set-sidebar-opacity), transparent);
+    }
     :root[data-craft-native-sidebar] body { background: transparent; }
 
-    /* ---------- Clearing the window buttons ---------- */
-    /* The window has no titlebar, so AppKit's three buttons sit over the
-       sidebar's top-left corner and the search field has to start below them.
-       `--craft-window-buttons-*` are the buttons' own numbers; the older
-       `--craft-window-controls-*` are the room to leave, which is the same
-       thing on this window and the only answer an older runtime gives.
-
-       The 44px floor is what the band is worth when nothing is published — a
-       browser, or a runtime that does not measure — and `min()` keeps the
-       correction from padding the field off the top there. */
+    /* ---------- Clearing the traffic lights + Search ---------- */
     .set-sidebar-top {
       --chrome-band: calc(
         var(--craft-window-buttons-y, var(--craft-window-controls-inset-y, 0px))
         + var(--craft-window-buttons-height, var(--craft-window-controls-height, 0px))
       );
       flex: none;
-      padding: max(16px, calc(var(--chrome-band) + 12px)) 12px 6px;
+      padding: max(46px, calc(var(--chrome-band) + 12px)) 10px 8px;
     }
-
-    /* ---------- Search ---------- */
     .set-search {
-      display: flex; align-items: center; gap: var(--space-1);
-      height: 28px; padding: 0 var(--space-2);
-      border-radius: 9px; background: var(--set-search);
-      color: var(--tertiary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 8px;
+      background: var(--set-search);
+      box-shadow: inset 0 0 0 var(--set-hairline) var(--set-search-line);
+      color: var(--secondary);
+      transition: box-shadow .14s ease, background-color .14s ease;
     }
     .set-search:focus-within {
       background: var(--surface);
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-fill) 34%, transparent), inset 0 0 0 var(--set-hairline) var(--accent-fill);
     }
     .set-search-glyph { width: 13px; height: 13px; flex: none; }
     .set-search input {
-      flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
-      color: var(--ink); font: inherit; font-size: 13px;
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+      cursor: text;
+      user-select: text;
+      -webkit-user-select: text;
+      appearance: none;
+      -webkit-appearance: none;
     }
-    .set-search input::placeholder { color: var(--tertiary); }
+    .set-search input::placeholder { color: var(--secondary); opacity: 1; }
+    .set-search input::-webkit-search-decoration,
+    .set-search input::-webkit-search-cancel-button,
+    .set-search input::-webkit-search-results-button { display: none; -webkit-appearance: none; }
     .set-search-clear {
-      display: none; flex: none; border: 0; padding: 0; background: none;
-      color: var(--tertiary); cursor: default;
+      display: none;
+      flex: none;
+      border: 0;
+      padding: 0;
+      background: none;
+      color: var(--secondary);
+      cursor: default;
     }
+    .set-search-clear:hover { color: var(--ink); }
     .set-search[data-filled] .set-search-clear { display: block; }
     .set-search-clear span { width: 13px; height: 13px; display: block; }
 
-    /* ---------- The scrolling list ---------- */
+    /* ---------- Sidebar navigation ---------- */
     .set-nav {
-      flex: 1; min-height: 0; overflow-y: auto;
-      padding: var(--space-1) var(--space-3) var(--space-4);
+      flex: 1;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      padding: 2px 10px 14px;
     }
 
-    /* ---------- Account ---------- */
-    /* System Settings opens its sidebar with whose Mac this is, and so does
-       this: the same picture and name the login window shows, read off the
-       directory by `/api/user-profile`. A window that lists your processes and
-       reads your disks and cannot say whose they are looks like a tool aimed
-       at a stranger's computer. */
+    /* Account header row — mirrors Apple Account at the top of System Settings. */
     .set-account {
-      display: flex; align-items: center; gap: var(--space-3); width: 100%;
-      padding: var(--space-2); margin-bottom: var(--space-half);
-      border: 0; border-radius: 8px; background: none;
-      color: inherit; font: inherit; text-align: left; cursor: default;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 6px 8px;
+      margin-bottom: 6px;
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: default;
     }
     .set-account:hover { background: var(--hover); }
+    .set-account[data-active] { background: var(--accent-fill); color: #fff; }
+    .set-account[data-active] .set-account-sub { color: rgba(255, 255, 255, .86); }
+    .set-account:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     .set-avatar {
-      display: grid; place-items: center; flex: none;
-      width: 38px; height: 38px; border-radius: 50%;
-      background: var(--surface-inset); color: var(--secondary);
-      font-size: 16px; font-weight: 600; overflow: hidden;
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: var(--surface-inset);
+      color: var(--secondary);
+      box-shadow: inset 0 0 0 var(--set-hairline) var(--set-sep);
+      font-size: 15px;
+      font-weight: 600;
+      overflow: hidden;
     }
     .set-avatar img { width: 100%; height: 100%; object-fit: cover; }
     .set-account-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
     .set-account-name {
-      font-size: 15px; font-weight: 600; letter-spacing: -.015em;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -.015em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .set-account-sub {
-      font-size: 12px; color: var(--secondary);
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-size: 11px;
+      color: var(--secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    /* ---------- Rows ---------- */
-    .set-group { padding: var(--space-2) 0; }
-    .set-group:first-of-type { padding-top: var(--space-half); }
+    /* Software Update Available alert row */
+    .set-alert {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      min-height: 28px;
+      padding: 4px 6px;
+      margin: 2px 0 6px;
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      color: var(--ink);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: -.018em;
+      text-align: left;
+      cursor: default;
+    }
+    .set-alert[data-visible] { display: flex; }
+    .set-alert:hover { background: var(--hover); }
+    .set-alert:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .set-alert-label {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .set-alert-count {
+      display: grid;
+      place-items: center;
+      flex: none;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--danger-fill);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Sidebar section groups & rows */
+    .set-group {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 6px 0;
+    }
+    .set-group:first-of-type { padding-top: 2px; }
+    .set-group + .set-group::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 8px;
+      right: 8px;
+      height: var(--set-hairline);
+      background: var(--set-sep);
+      pointer-events: none;
+    }
     .set-row {
-      display: flex; align-items: center; gap: var(--space-2); width: 100%;
-      height: 28px; padding: 0 var(--space-2);
-      border: 0; border-radius: 7px; background: none;
-      color: var(--ink); font: inherit; font-size: 13px; text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      height: 30px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+      text-align: left;
       cursor: default;
     }
     .set-row:hover { background: var(--hover); }
     .set-row[data-active] { background: var(--accent-fill); color: #fff; }
     .set-row[data-active]:hover { background: var(--accent-fill); }
     .set-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-    .set-row-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .set-row-label {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
 
-    /* The tile keeps its own colour on a selected row, exactly as it does in
-       System Settings — the fill behind the row changes, the icon does not. */
+    /* Authentic macOS System Settings top-lit squircle icon tiles */
     .set-tile {
-      display: grid; place-items: center; flex: none;
-      width: 20px; height: 20px; border-radius: 5px;
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 5.5px;
       color: #fff;
+      box-shadow: 0 .5px 1px rgba(0, 0, 0, .18), inset 0 .5px 0 rgba(255, 255, 255, .22);
     }
-    .set-tile span { width: 13px; height: 13px; }
-    .set-tile[data-tone='grey']   { background: linear-gradient(#8e8e93, #7c7c81); }
-    .set-tile[data-tone='blue']   { background: linear-gradient(#0a84ff, #0060df); }
-    .set-tile[data-tone='indigo'] { background: linear-gradient(#5e5ce6, #4a48c6); }
-    .set-tile[data-tone='red']    { background: linear-gradient(#ff453a, #e02f24); }
-    .set-tile[data-tone='orange'] { background: linear-gradient(#ad5200, #934300); }
-    .set-tile[data-tone='green']  { background: linear-gradient(#248a3d, #176f30); }
-    .set-tile[data-tone='purple'] { background: linear-gradient(#bf5af2, #a13ed6); }
-    .set-tile[data-tone='ink']    { background: linear-gradient(#3a3a3c, #1d1d1f); }
-    :root.dark .set-tile[data-tone='ink'] { background: linear-gradient(#f0f0f2, #cfcfd4); color: #1d1d1f; }
-
-    /* ---------- The alert row ---------- */
-    /* Apple's "Software Update Available" sits above the groups and carries the
-       count. It is the one thing in the sidebar that is news rather than
-       navigation, so it gets no icon tile — the sentence is the icon.
-       Unselected it is a plain row with a red badge, the way an unread count
-       is drawn everywhere else on the system; selected it is a row of blue and
-       the badge drops its disc, because a red circle on blue is two alarms for
-       one fact. */
-    .set-alert {
-      display: none; align-items: center; gap: var(--space-2); width: 100%;
-      padding: var(--space-2) var(--space-3); margin: var(--space-1) 0 var(--space-half);
-      border: 0; border-radius: 8px;
-      background: none; color: var(--ink);
-      font: inherit; font-size: 14px; font-weight: 600; letter-spacing: -.015em;
-      text-align: left; cursor: default;
-    }
-    .set-alert[data-visible] { display: flex; }
-    .set-alert:hover { background: var(--hover); }
-    /* One line. Wrapped, the badge floats beside a two-line sentence and the
-       row stops reading as a row. */
-    .set-alert-label {
-      flex: 1; min-width: 0;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    .set-alert-count {
-      display: grid; place-items: center; flex: none;
-      min-width: 19px; height: 19px; padding: 0 var(--space-tight);
-      border-radius: 10px; background: var(--danger-fill); color: #fff;
-      font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+    .set-tile span { width: 12.5px; height: 12.5px; display: block; }
+    .set-tile[data-tone='grey']   { background: linear-gradient(180deg, #9a9aa0, #7c7c82); }
+    .set-tile[data-tone='blue']   { background: linear-gradient(180deg, #2196ff, #0070e6); }
+    .set-tile[data-tone='indigo'] { background: linear-gradient(180deg, #6c6ae8, #504ec8); }
+    .set-tile[data-tone='red']    { background: linear-gradient(180deg, #ff584d, #e02f24); }
+    .set-tile[data-tone='orange'] { background: linear-gradient(180deg, #ffac26, #eb8200); }
+    .set-tile[data-tone='green']  { background: linear-gradient(180deg, #3cd364, #22a846); }
+    .set-tile[data-tone='purple'] { background: linear-gradient(180deg, #c76cf5, #9f42d4); }
+    .set-tile[data-tone='ink']    { background: linear-gradient(180deg, #3a3a3d, #1c1c1e); }
+    :root.dark .set-tile[data-tone='ink'] {
+      background: linear-gradient(180deg, #f2f2f4, #cfcFD6);
+      color: #1c1c1e;
+      box-shadow: 0 .5px 1px rgba(0, 0, 0, .3);
     }
 
-    /* ---------- The notice under it ---------- */
-    .set-notice { padding: var(--space-tight) var(--space-3) var(--space-1); }
-    .set-notice-title { font-size: 15px; font-weight: 600; letter-spacing: -.015em; }
-    .set-notice-body { margin-top: 1px; font-size: 13px; line-height: 1.35; color: var(--secondary); }
+    /* Setting-level search results in the sidebar */
+    .set-search-results {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding-top: 6px;
+      margin-top: 6px;
+      border-top: var(--set-hairline) solid var(--set-sep);
+    }
+    .set-search-results[data-alone] {
+      margin-top: 0;
+      border-top: 0;
+      padding-top: 2px;
+    }
+    .set-search-result {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 1px;
+      width: 100%;
+      min-height: 38px;
+      padding: 4px 8px;
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      color: var(--ink);
+      font: inherit;
+      text-align: left;
+      cursor: default;
+    }
+    .set-search-result:hover,
+    .set-search-result[data-focused] { background: var(--hover); }
+    .set-search-result[data-focused] { background: var(--accent-fill); color: #fff; }
+    .set-search-result[data-focused] .set-search-result-pane { color: rgba(255, 255, 255, .85); }
+    .set-search-result:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .set-search-result-label,
+    .set-search-result-pane {
+      display: block;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .set-search-result-label { font-size: 13px; }
+    .set-search-result-pane { font-size: 11px; color: var(--secondary); }
 
-    /* Nothing matched the search. */
     .set-empty {
-      display: none; padding: var(--space-4) var(--space-3); color: var(--tertiary); font-size: 12px;
+      display: none;
+      padding: 24px 8px;
+      color: var(--secondary);
+      font-size: 12px;
+      text-align: center;
     }
     .set-nav[data-empty] .set-empty { display: block; }
 
-    /* ---------- The detail pane's history row ---------- */
-    /* System Settings puts back/forward here and the pane's name beside them.
-       The row is as tall as the window buttons' band for the same reason the
-       main window's strip is: they are on the same line, and the lights are
-       over the sidebar, not over this. */
+    /* ---------- Detail pane toolbar (52pt, scroll-reactive hairline) ---------- */
     .set-toolbar {
       --chrome-band: calc(
         2 * var(--craft-window-buttons-y, var(--craft-window-controls-inset-y, 0px))
         + var(--craft-window-buttons-height, var(--craft-window-controls-height, 0px))
       );
-      display: flex; align-items: center; gap: var(--space-4);
-      flex: none; padding: 0 var(--space-5);
-      min-height: max(64px, calc(var(--chrome-band) + 16px));
-      box-sizing: border-box;
-      padding-block: 12px;
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: none;
+      height: max(52px, var(--chrome-band));
+      padding: 0 20px 0 14px;
+      box-shadow: 0 var(--set-hairline) 0 transparent;
+      transition: box-shadow .16s ease;
+    }
+    .set-detail-pane[data-scrolled] .set-toolbar {
+      box-shadow: 0 var(--set-hairline) 0 var(--set-sep);
     }
     .set-history {
-      display: flex; align-items: center; flex: none;
-      border-radius: 8px; background: var(--set-card);
+      display: inline-flex;
+      align-items: center;
+      flex: none;
+      height: 28px;
+      border-radius: 7px;
+      background: var(--set-well);
+      box-shadow: inset 0 0 0 var(--set-hairline) var(--set-search-line);
     }
     .set-history-btn {
-      display: grid; place-items: center;
-      width: 30px; height: 26px; border: 0; border-radius: 8px;
-      background: none; color: var(--ink); cursor: default;
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 100%;
+      border: 0;
+      background: none;
+      color: var(--ink);
+      cursor: default;
+      transition: background-color .12s ease, color .12s ease;
     }
-    .set-history-btn span { width: 12px; height: 12px; }
+    .set-history-btn:first-child { border-radius: 7px 0 0 7px; }
+    .set-history-btn:last-child { border-radius: 0 7px 7px 0; }
+    .set-history-btn span { width: 12px; height: 12px; display: block; }
     .set-history-btn:hover:not(:disabled) { background: var(--hover); }
-    .set-history-btn:disabled { color: var(--tertiary); opacity: .55; }
-    .set-history-rule { width: .5px; height: 14px; background: var(--line); }
-    .set-pane-title { font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+    .set-history-btn:active:not(:disabled) { background: var(--pressed); }
+    .set-history-btn:disabled { color: var(--tertiary); opacity: .45; }
+    .set-history-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .set-history-rule { width: var(--set-hairline); height: 14px; background: var(--set-sep); }
+    .set-pane-title {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -.015em;
+    }
 
-    .set-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-1) var(--space-5) var(--space-6); }
+    /* ---------- Detail pane body & 500pt System Settings column ---------- */
+    .set-body {
+      flex: 1;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      padding: 6px 20px 26px;
+    }
+    .set-body-inner {
+      width: 100%;
+      max-width: 500px;
+      margin: 0 auto;
+    }
 
-    /* ---------- Cards ---------- */
-    /* One rounded card per group of rows, rows divided by a hairline that
-       stops short of the card's edge — the shape every list in System
-       Settings has. */
-    .set-card { border-radius: 10px; background: var(--set-card); overflow: hidden; }
-    .set-card + .set-card { margin-top: var(--space-3); }
+    /* ---------- Pane headers ---------- */
+    /* Compact macOS pane header card (matching Sonoma/Sequoia System Settings). */
+    .set-pane-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      border-radius: 12px;
+      background: var(--set-card);
+      box-shadow: inset 0 0 0 var(--set-hairline) var(--set-card-border);
+    }
+    .set-pane-header-tile {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+    }
+    .set-pane-header-tile span { width: 19px; height: 19px; }
+    .set-pane-header-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .set-pane-header-title { font-size: 14px; font-weight: 650; letter-spacing: -.015em; color: var(--ink); }
+    .set-pane-header-desc { font-size: 11.5px; line-height: 1.38; color: var(--secondary); }
+
+    /* Centered hero for About (mirrors System Settings › General › About). */
+    .set-about-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 18px 16px 14px;
+    }
+    .set-about-appicon {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 64px;
+      height: 64px;
+      border-radius: 15px;
+      background: linear-gradient(155deg, #6222c4 0%, #3a117d 56%, #1a063b 100%);
+      color: #ffffff;
+      box-shadow:
+        0 10px 24px rgba(34, 9, 63, .30),
+        inset 0 1px 0 rgba(255, 255, 255, .28),
+        inset 0 0 0 .75px rgba(255, 255, 255, .16);
+      overflow: hidden;
+    }
+    .set-about-appicon::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 82% 8%, rgba(210, 123, 255, .42) 0%, transparent 62%),
+        linear-gradient(180deg, rgba(255, 255, 255, .18) 0%, transparent 48%);
+      pointer-events: none;
+    }
+    .set-about-appicon .brand-mark { position: relative; z-index: 1; width: 40px; height: 40px; }
+    .set-about-name {
+      margin-top: 12px;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -.02em;
+      color: var(--ink);
+    }
+    .set-about-version {
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ---------- Inset grouped cards ---------- */
+    .set-card {
+      border-radius: 12px;
+      background: var(--set-card);
+      box-shadow: inset 0 0 0 var(--set-hairline) var(--set-card-border);
+    }
+    .set-card + .set-card { margin-top: 12px; }
     .set-section-title {
-      margin: var(--space-6) 0 var(--space-2); font-size: 13px; font-weight: 600; color: var(--secondary);
+      margin: 20px 0 7px;
+      padding: 0 12px;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--ink);
     }
-    .set-section-title:first-child { margin-top: var(--space-2); }
+    .set-section-title:first-child { margin-top: 4px; }
     .set-card-row {
-      display: flex; align-items: center; gap: var(--space-3);
-      min-height: 42px; padding: var(--space-2) var(--space-4);
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 40px;
+      padding: 8px 14px;
     }
-    .set-card-row + .set-card-row { box-shadow: inset 0 .5px 0 var(--set-card-line); }
-    .set-card-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-half); }
-    .set-card-label { font-size: 13px; }
-    .set-card-hint { font-size: 11px; line-height: 1.35; color: var(--secondary); }
-    .set-card-value { flex: none; font-size: 13px; color: var(--secondary); font-variant-numeric: tabular-nums; }
-    .set-card-note { margin: var(--space-2) var(--space-half) 0; font-size: 11px; line-height: 1.4; color: var(--tertiary); }
+    /* Inset hairline dividing rows, stopping short of both card edges —
+       matching Apple System Settings' inset grouped table separator. */
+    .set-card-row + .set-card-row::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 14px;
+      right: 14px;
+      height: var(--set-hairline);
+      background: var(--set-card-line);
+      pointer-events: none;
+    }
+    /* Highlight wash when jumped to from sidebar search. */
+    .set-card-row::after {
+      content: '';
+      position: absolute;
+      inset: 3px;
+      border-radius: 9px;
+      background: transparent;
+      pointer-events: none;
+    }
+    .set-card-row[data-highlight]::after {
+      animation: set-row-highlight 1.5s ease-out both;
+    }
+    @keyframes set-row-highlight {
+      0%, 28% { background: var(--set-row-wash); }
+      100% { background: transparent; }
+    }
+    .set-card-row-stacked {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+      padding-top: 12px;
+      padding-bottom: 14px;
+    }
+    .set-card-row-text {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .set-card-label { font-size: 13px; line-height: 1.3; color: var(--ink); }
+    .set-card-hint { font-size: 11px; line-height: 1.38; color: var(--secondary); }
+    .set-card-value {
+      flex: none;
+      font-size: 13px;
+      color: var(--secondary);
+      font-variant-numeric: tabular-nums;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .set-card-note {
+      margin: 7px 12px 0;
+      font-size: 11px;
+      line-height: 1.42;
+      color: var(--secondary);
+    }
     .set-schedule-error { color: var(--red); }
-    .set-schedule-error:empty { margin: 0; }
+    .set-schedule-error:empty { margin: 0; display: none; }
     .set-card-foot {
-      margin: var(--space-4) auto 0; max-width: 460px;
-      color: var(--tertiary); font-size: 11px; line-height: 1.45; text-align: center;
+      margin: 16px auto 0;
+      max-width: 440px;
+      color: var(--secondary);
+      font-size: 11px;
+      line-height: 1.45;
+      text-align: center;
     }
 
-    /* ---------- Controls ---------- */
+    /* ---------- Authentic macOS Controls ---------- */
+
+    /* macOS System Settings switches (accent-coloured when on). */
     .set-switch {
-      position: relative; flex: none;
-      width: 38px; height: 22px; padding: 0;
-      border: 0; border-radius: 11px; background: var(--switch-track);
-      cursor: default; transition: background .16s ease;
+      position: relative;
+      flex: none;
+      width: 36px;
+      height: 20px;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: var(--set-switch-off);
+      box-shadow: var(--set-switch-off-shadow);
+      cursor: default;
+      transition: background-color .16s ease, box-shadow .16s ease;
     }
-    .set-switch[data-on] { background: var(--green); }
-    .set-switch:disabled { opacity: .5; }
+    .set-switch[data-on] {
+      background: var(--accent-fill);
+      box-shadow: none;
+    }
+    .set-switch:disabled { opacity: .45; }
     .set-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .set-knob {
-      position: absolute; top: 2px; left: 2px;
-      width: 18px; height: 18px; border-radius: 50%;
-      background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
-      transition: transform .16s ease;
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 2.5px rgba(0, 0, 0, .28), 0 0 0 .5px rgba(0, 0, 0, .06);
+      transition: transform .16s cubic-bezier(.25, .8, .25, 1);
     }
     .set-switch[data-on] .set-knob { transform: translateX(16px); }
 
-    .set-segmented {
-      display: inline-flex; flex: none; gap: var(--space-half); padding: var(--space-half);
-      border-radius: 8px; background: var(--surface-inset);
+    /* macOS Appearance desktop miniature picker (Light / Dark / Auto). */
+    .set-appearance-picker {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 18px;
     }
-    .set-segment {
-      border: 0; border-radius: 6px; padding: var(--space-1) var(--space-3);
-      background: none; color: var(--secondary);
-      font: inherit; font-size: 12px; cursor: default;
+    .set-appearance-option {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: 72px;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: default;
     }
-    .set-segment:hover { color: var(--ink); }
-    .set-segment[data-active] {
-      background: var(--surface); color: var(--ink);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    .set-appearance-option:focus-visible { outline: none; }
+    .set-appearance-frame {
+      position: relative;
+      display: block;
+      width: 72px;
+      height: 48px;
+      border-radius: 8px;
     }
-    .set-segment:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .set-appearance-frame::after {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border: 2.5px solid transparent;
+      border-radius: 11.5px;
+      pointer-events: none;
+      transition: border-color .14s ease, box-shadow .14s ease;
+    }
+    .set-appearance-option[data-active] .set-appearance-frame::after {
+      border-color: var(--accent-fill);
+    }
+    .set-appearance-option:focus-visible .set-appearance-frame::after {
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-fill) 35%, transparent);
+    }
+    .set-appearance-option:active .set-appearance-thumb { filter: brightness(.94); }
+    .set-appearance-thumb {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      border-radius: 7.5px;
+      box-shadow: 0 0 0 var(--set-hairline) rgba(0, 0, 0, .22), 0 1px 3px rgba(0, 0, 0, .14);
+    }
+    .set-appearance-scene {
+      --scene-bar: rgba(255, 255, 255, .58);
+      --scene-pane: rgba(255, 255, 255, .64);
+      --scene-win: #f5f5f7;
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: none;
+      width: 72px;
+      height: 48px;
+      overflow: hidden;
+      background:
+        linear-gradient(var(--scene-bar), var(--scene-bar)) top left / 100% 4.5px no-repeat,
+        linear-gradient(128deg, rgba(255, 255, 255, .8) 0 24%, rgba(255, 255, 255, 0) 24.5%),
+        radial-gradient(120% 90% at 20% 100%, #2a63d8 0 40%, rgba(42, 99, 216, 0) 70%),
+        linear-gradient(160deg, #cfe3f8 0%, #86b9ee 40%, #3d74d9 75%, #2148b0 100%);
+    }
+    .set-appearance-scene[data-scheme='dark'] {
+      --scene-bar: rgba(0, 0, 0, .42);
+      --scene-pane: rgba(20, 20, 40, .58);
+      --scene-win: #1c1c1e;
+      background:
+        linear-gradient(var(--scene-bar), var(--scene-bar)) top left / 100% 4.5px no-repeat,
+        linear-gradient(128deg, rgba(120, 110, 230, .55) 0 24%, rgba(120, 110, 230, 0) 24.5%),
+        radial-gradient(120% 90% at 20% 100%, #0c0f52 0 40%, rgba(12, 15, 82, 0) 70%),
+        linear-gradient(160deg, #4b47c9 0%, #2c2aa0 40%, #17176b 75%, #0a0b3a 100%);
+    }
+    .set-appearance-scene::before {
+      content: '';
+      position: absolute;
+      top: 8px;
+      left: 4px;
+      width: 40px;
+      height: 13px;
+      border-radius: 2.5px;
+      background:
+        linear-gradient(#2f6bf0, #2f6bf0) 3px 4px / 32px 5px no-repeat,
+        var(--scene-pane);
+    }
+    .set-appearance-scene::after {
+      content: '';
+      position: absolute;
+      top: 27px;
+      left: 20px;
+      width: 62px;
+      height: 32px;
+      border-radius: 5px;
+      background:
+        radial-gradient(circle at 9px 9.5px, #ff5f57 0 2.4px, rgba(255, 95, 87, 0) 2.9px),
+        radial-gradient(circle at 17px 9.5px, #febc2e 0 2.4px, rgba(254, 188, 46, 0) 2.9px),
+        radial-gradient(circle at 25px 9.5px, #28c840 0 2.4px, rgba(40, 200, 64, 0) 2.9px),
+        var(--scene-win);
+      box-shadow: 0 0 4px rgba(0, 0, 0, .35);
+    }
+    .set-appearance-option[data-value='light'] .set-appearance-scene[data-scheme='light'],
+    .set-appearance-option[data-value='dark'] .set-appearance-scene[data-scheme='dark'],
+    .set-appearance-option[data-value='system'] .set-appearance-scene { display: block; }
+    .set-appearance-option[data-value='system'] .set-appearance-scene { width: 50%; }
+    .set-appearance-option[data-value='system'] .set-appearance-scene[data-scheme='dark'] { left: 50%; }
+    .set-appearance-caption {
+      font-size: 11.5px;
+      line-height: 1.25;
+      color: var(--secondary);
+    }
+    .set-appearance-option[data-active] .set-appearance-caption {
+      font-weight: 600;
+      color: var(--ink);
+    }
 
+    /* Native macOS pop-up button (`NSPopUpButton` with double chevron). */
+    .set-select-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex: none;
+    }
     .set-select {
-      flex: none; border: 1px solid var(--control-line); border-radius: 7px;
-      padding: var(--space-1) var(--space-2); background: var(--surface); color: var(--ink);
-      font: inherit; font-size: 12px;
+      appearance: none;
+      -webkit-appearance: none;
+      flex: none;
+      height: 26px;
+      padding: 0 26px 0 10px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--set-control);
+      box-shadow: var(--set-control-shadow);
+      color: var(--ink);
+      font: inherit;
+      font-size: 12.5px;
+      cursor: default;
+    }
+    .set-select:hover:not(:disabled) { background: var(--set-control-hover); }
+    .set-select:disabled { opacity: .45; }
+    .set-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .set-select-chevron {
+      position: absolute;
+      right: 7px;
+      width: 12px;
+      height: 12px;
+      color: var(--secondary);
+      pointer-events: none;
     }
 
+    /* Native macOS push button (`NSButton`). */
     .set-btn {
-      flex: none; border: 1px solid var(--control-line); border-radius: 7px;
-      padding: var(--space-1) var(--space-3); background: var(--surface); color: var(--ink);
-      font: inherit; font-size: 12px; font-weight: 500; cursor: default;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      height: 26px;
+      padding: 0 11px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--set-control);
+      box-shadow: var(--set-control-shadow);
+      color: var(--ink);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      line-height: 1;
+      cursor: default;
       white-space: nowrap;
+      transition: background-color .1s ease;
     }
-    .set-btn:hover:not(:disabled) { background: var(--surface-soft); }
+    .set-btn:hover:not(:disabled) { background: var(--set-control-hover); }
+    .set-btn:active:not(:disabled) { background: var(--set-control-active); }
     .set-btn:disabled { opacity: .45; }
-    .set-btn-primary { border-color: transparent; background: var(--accent-fill); color: #fff; }
-    .set-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-fill) 88%, #000); }
+    .set-btn-primary {
+      background: var(--accent-fill);
+      color: #ffffff;
+      box-shadow: 0 .5px 1.5px rgba(0, 0, 0, .18), inset 0 .5px 0 rgba(255, 255, 255, .18);
+    }
+    .set-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-fill) 90%, #000); }
     .set-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .set-btn-sm { padding: 2px 8px; font-size: 11px; }
     .set-protected-list:empty { display: none; }
@@ -378,8 +908,37 @@ const localAgent = isLocalAgent()
     .set-protected-item + .set-protected-item { box-shadow: inset 0 .5px 0 var(--set-card-line); }
     .set-protected-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'SF Mono', Menlo, monospace; font-size: 11px; color: var(--secondary); }
 
+    /* Align SelfUpdateCard visually with macOS System Settings inset cards. */
+    .set-pane .self-update-card {
+      padding: 14px 16px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--set-card);
+      box-shadow: inset 0 0 0 var(--set-hairline) var(--set-card-border);
+    }
+    .set-pane .self-update-summary h2 { font-size: 14.5px; font-weight: 650; }
+    .set-pane .self-update-actions { border-top: var(--set-hairline) solid var(--set-card-line); }
+    .set-pane .self-update-button {
+      height: 26px;
+      min-height: 26px;
+      padding: 0 11px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--set-control);
+      box-shadow: var(--set-control-shadow);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: default;
+    }
+    .set-pane .self-update-button.self-update-primary {
+      background: var(--accent-fill);
+      color: #ffffff;
+      box-shadow: 0 .5px 1.5px rgba(0, 0, 0, .18);
+    }
+
     @media (prefers-reduced-motion: reduce) {
-      .set-switch, .set-knob { transition: none; }
+      .set-switch, .set-knob, .set-toolbar, .set-search, .set-appearance-frame::after { transition: none; }
+      .set-card-row[data-highlight]::after { animation: none; background: var(--set-row-wash); }
     }
 
     /* ---------- Panes ---------- */
@@ -387,13 +946,19 @@ const localAgent = isLocalAgent()
     .set-pane[data-active] { display: block; }
 
     /* ---------- Inactive window ---------- */
-    /* A window that is not in front goes quiet: AppKit greys its own buttons,
-       and a saturated blue selection pill beside three stood-down buttons is
-       the thing that gives a web-drawn sidebar away. */
-    :root[data-craft-window-active='false'] .set-row[data-active] {
-      background: var(--surface-inset); color: var(--ink);
+    :root[data-craft-window-active='false'] .set-row[data-active],
+    :root[data-craft-window-active='false'] .set-account[data-active] {
+      background: var(--set-inactive-sel);
+      color: var(--ink);
     }
-    :root[data-craft-window-active='false'] .set-tile { filter: saturate(.15); }
+    :root[data-craft-window-active='false'] .set-account[data-active] .set-account-sub {
+      color: var(--secondary);
+    }
+    :root[data-craft-window-active='false'] .set-tile { filter: saturate(.55); }
+    :root[data-craft-window-active='false'] .set-switch[data-on] { background: var(--set-switch-off); }
+    :root[data-craft-window-active='false'] .set-appearance-option[data-active] .set-appearance-frame::after {
+      border-color: var(--set-inactive-sel);
+    }
 
     @yield('styles')
     /* Controls the App Store edition cannot offer; see platform-gate.ts. */
@@ -406,28 +971,30 @@ const localAgent = isLocalAgent()
   <div class='set-window'>
     <SettingsSidebar />
 
-    <section class='set-detail-pane'>
+    <section class='set-detail-pane' data-detail-pane>
       <!--
-        The whole row is a window drag handle. A titlebar-less window has no
-        other one, and `-webkit-app-region: drag` is Chromium's — WebKit
-        discards it — so the press is handed to AppKit by `startDrag()` in the
-        client block at the foot of this file.
+        The whole toolbar row is a window drag handle. A titlebar-less window
+        has no other one, and `-webkit-app-region: drag` is Chromium's — WebKit
+        discards it — so the press is handed to AppKit by `startDrag()` in
+        `resources/scripts/settings-window.ts`.
       -->
       <header class='set-toolbar' data-window-drag>
-        <div class='set-history'>
-          <button class='set-history-btn' type='button' data-history-back aria-label='Back' disabled>
+        <div class='set-history' role='group' aria-label='History'>
+          <button class='set-history-btn' type='button' data-history-back aria-label='Back' title='Back (⌘[)' disabled>
             <span class='i-f7-chevron-left' aria-hidden='true'></span>
           </button>
           <span class='set-history-rule' aria-hidden='true'></span>
-          <button class='set-history-btn' type='button' data-history-forward aria-label='Forward' disabled>
+          <button class='set-history-btn' type='button' data-history-forward aria-label='Forward' title='Forward (⌘])' disabled>
             <span class='i-f7-chevron-right' aria-hidden='true'></span>
           </button>
         </div>
         <h1 class='set-pane-title' data-pane-title>General</h1>
       </header>
 
-      <div class='set-body'>
-        @yield('body')
+      <div class='set-body' data-set-body>
+        <div class='set-body-inner'>
+          @yield('body')
+        </div>
       </div>
     </section>
   </div>

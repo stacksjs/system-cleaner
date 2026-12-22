@@ -195,6 +195,38 @@ describe('the Settings window', () => {
     expect(appLayout).not.toContain('<SettingsPanel')
     expect(appLayout).not.toContain('settings-scrim')
   })
+
+  it('matches macOS System Settings chrome, controls, full-text search, and button styling', async () => {
+    const layout = await read(LAYOUT)
+    const sidebar = await read(SIDEBAR)
+    const view = await read(VIEW)
+    const script = await read(SCRIPT)
+
+    // macOS System Settings proportions & scroll-reactive toolbar hairline.
+    expect(layout).toContain('width: 226px;')
+    expect(layout).toContain('height: max(52px, var(--chrome-band));')
+    expect(layout).toContain('.set-detail-pane[data-scrolled] .set-toolbar')
+    expect(layout).toContain('.set-card-row + .set-card-row::before')
+
+    // Clean sidebar without marketing blurb, with account shortcut and setting search results.
+    expect(sidebar).not.toContain('set-notice')
+    expect(sidebar).toContain("data-account data-pane-link='about'")
+    expect(sidebar).toContain('data-search-results')
+
+    // Miniature Light/Dark/Auto desktop previews, macOS pop-up buttons, About hero, and no broken button class.
+    expect(view).toContain("class='set-appearance-picker'")
+    expect(view).toContain("class='set-select-wrap'")
+    expect(view).toContain('i-f7-chevron-up-chevron-down')
+    expect(view).toContain("class='set-about-hero'")
+    expect(view).toContain('<BrandMark')
+    expect(view).not.toContain("class='set-button'")
+
+    // Full-text setting search with highlight and macOS Back/Forward shortcuts.
+    expect(script).toContain('buildSettingIndex')
+    expect(script).toContain('revealSetting')
+    expect(script).toContain("event.key === '['")
+    expect(script).toContain("event.key === ']'")
+  })
 })
 
 type Reply = Record<string, unknown> | undefined

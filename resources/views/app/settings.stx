@@ -5,20 +5,25 @@
   Every pane in the window, rendered once and shown one at a time.
 
   Panes rather than routes: this window is 715px wide and never navigates —
-  System Settings does not either. `settings-window.ts` matches a sidebar row's
-  `data-pane-link` to a pane's `data-pane`, keeps a history so the back and
-  forward arrows in the toolbar mean something, and remembers the last pane so
-  reopening Settings lands where it was left.
-
-  The markup describes; the wiring lives in `resources/scripts/settings-window.ts`.
-  That is the split the rest of this app uses for anything that talks to the
-  native side, and this window talks to it for the login item, the appearance
-  the window itself resolves against, and its own version.
+  macOS System Settings does not either. `settings-window.ts` matches a sidebar
+  row's `data-pane-link` to a pane's `data-pane`, indexes every row below for
+  full-text search with row highlighting, keeps a Back/Forward history stack,
+  and remembers the last pane so reopening Settings lands where it was left.
 -->
 
 <section class='set-pane' data-pane='general' data-pane-title='General' data-active>
+  <div class='set-pane-header'>
+    <span class='set-pane-header-tile set-tile' data-tone='grey' aria-hidden='true'>
+      <span class='i-f7-gear-alt-fill'></span>
+    </span>
+    <div class='set-pane-header-text'>
+      <span class='set-pane-header-title'>General</span>
+      <span class='set-pane-header-desc'>Manage startup behavior, menu bar readout, shortcuts, and update checks.</span>
+    </div>
+  </div>
+
   <div class='set-card'>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='startup launch login boot auto start'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Open at login</span>
         <span class='set-card-hint'>Adds SystemCleaner to your login items.</span>
@@ -28,19 +33,22 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='menubar status bar tray disk cpu memory icon'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Menu bar readout</span>
         <span class='set-card-hint'>Show a live stat beside the SystemCleaner menu bar icon.</span>
       </span>
-      <select class='set-select' data-select='menuBarStat' aria-label='Menu bar readout'>
-        <option value='disk'>Free disk space</option>
-        <option value='cpu'>CPU usage</option>
-        <option value='memory'>Memory usage</option>
-        <option value='none'>Icon only</option>
-      </select>
+      <span class='set-select-wrap'>
+        <select class='set-select' data-select='menuBarStat' aria-label='Menu bar readout'>
+          <option value='disk'>Free disk space</option>
+          <option value='cpu'>CPU usage</option>
+          <option value='memory'>Memory usage</option>
+          <option value='none'>Icon only</option>
+        </select>
+        <span class='i-f7-chevron-up-chevron-down set-select-chevron' aria-hidden='true'></span>
+      </span>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='hotkey keybind keyboard focus activate'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Global shortcut (⌥⇧⌘S)</span>
         <span class='set-card-hint'>Bring SystemCleaner to the front from any app on your Mac.</span>
@@ -50,7 +58,7 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row' data-sandbox-limit='selfUpdate'>
+    <div class='set-card-row' data-sandbox-limit='selfUpdate' data-keywords='updates automatic release github version'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Check for updates automatically</span>
         <span class='set-card-hint'>Once a day, SystemCleaner asks GitHub whether a newer version is out. Nothing downloads or installs on its own.</span>
@@ -66,34 +74,66 @@
 
   <div class='set-section-title'>Reset</div>
   <div class='set-card'>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='defaults factory restore preferences clear'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Restore default settings</span>
         <span class='set-card-hint'>Every setting in this window goes back to how it started. Open at login and scheduled cleaning turn off. None of your files are touched.</span>
       </span>
-      <button class='set-btn' type='button' data-action='resetPrefs'>Reset</button>
+      <button class='set-btn' type='button' data-action='resetPrefs'>Reset&hellip;</button>
     </div>
   </div>
   <p class='set-card-note set-schedule-error' data-value='resetError' role='alert'></p>
 </section>
 
 <section class='set-pane' data-pane='appearance' data-pane-title='Appearance'>
+  <div class='set-pane-header'>
+    <span class='set-pane-header-tile set-tile' data-tone='ink' aria-hidden='true'>
+      <span class='i-f7-circle-lefthalf-fill'></span>
+    </span>
+    <div class='set-pane-header-text'>
+      <span class='set-pane-header-title'>Appearance</span>
+      <span class='set-pane-header-desc'>Choose how SystemCleaner windows, vibrancy, and accent colors look on your Mac.</span>
+    </div>
+  </div>
+
   <div class='set-card'>
-    <div class='set-card-row'>
+    <div class='set-card-row set-card-row-stacked' data-keywords='theme light dark auto system mode color scheme'>
       <span class='set-card-row-text'>
-        <span class='set-card-label'>Theme</span>
-        <span class='set-card-hint'>Both windows, and the material behind them.</span>
+        <span class='set-card-label'>Appearance</span>
+        <span class='set-card-hint'>Applies to every SystemCleaner window and the translucent material behind them.</span>
       </span>
-      <div class='set-segmented' role='radiogroup' aria-label='Theme'>
-        <button class='set-segment' type='button' role='radio' aria-checked='false'
-                data-option='colorMode' data-value='light'>Light</button>
-        <button class='set-segment' type='button' role='radio' aria-checked='false'
-                data-option='colorMode' data-value='dark'>Dark</button>
-        <button class='set-segment' type='button' role='radio' aria-checked='false'
-                data-option='colorMode' data-value='system'>Auto</button>
+      <div class='set-appearance-picker' role='radiogroup' aria-label='Appearance'>
+        <button class='set-appearance-option' type='button' role='radio' aria-checked='false'
+                data-option='colorMode' data-value='light'>
+          <span class='set-appearance-frame' aria-hidden='true'>
+            <span class='set-appearance-thumb'>
+              <span class='set-appearance-scene' data-scheme='light'></span>
+            </span>
+          </span>
+          <span class='set-appearance-caption'>Light</span>
+        </button>
+        <button class='set-appearance-option' type='button' role='radio' aria-checked='false'
+                data-option='colorMode' data-value='dark'>
+          <span class='set-appearance-frame' aria-hidden='true'>
+            <span class='set-appearance-thumb'>
+              <span class='set-appearance-scene' data-scheme='dark'></span>
+            </span>
+          </span>
+          <span class='set-appearance-caption'>Dark</span>
+        </button>
+        <button class='set-appearance-option' type='button' role='radio' aria-checked='false'
+                data-option='colorMode' data-value='system'>
+          <span class='set-appearance-frame' aria-hidden='true'>
+            <span class='set-appearance-thumb'>
+              <span class='set-appearance-scene' data-scheme='light'></span>
+              <span class='set-appearance-scene' data-scheme='dark'></span>
+            </span>
+          </span>
+          <span class='set-appearance-caption'>Auto</span>
+        </button>
       </div>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='accent colour color tint highlight blue macos'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Match macOS accent color</span>
         <span class='set-card-hint'>Follow the accent color chosen in System Settings › Appearance.</span>
@@ -105,15 +145,26 @@
     </div>
   </div>
   <p class='set-card-note'>
-    Auto follows the Mac, including a sunset switch. Light and Dark pin the app
-    and tell the window to resolve its material the same way, so the page and
-    the window buttons never disagree.
+    Auto adjusts the appearance between Light and Dark throughout the day to
+    match macOS. Light and Dark pin every window and its native chrome to the
+    selected mode.
   </p>
 </section>
 
 <section class='set-pane' data-pane='notifications' data-pane-title='Notifications'>
+  <div class='set-pane-header'>
+    <span class='set-pane-header-tile set-tile' data-tone='red' aria-hidden='true'>
+      <span class='i-f7-bell-fill'></span>
+    </span>
+    <div class='set-pane-header-text'>
+      <span class='set-pane-header-title'>Notifications</span>
+      <span class='set-pane-header-desc'>Control Notification Center banners, Dock icon badges, sounds, and trackpad haptics.</span>
+    </div>
+  </div>
+
+  <div class='set-section-title'>Alerts</div>
   <div class='set-card'>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='scan alert banner background'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>When a long scan finishes</span>
         <span class='set-card-hint'>Only when SystemCleaner is not the window in front.</span>
@@ -123,7 +174,7 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='cleanup alert banner manual'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>When a cleanup finishes</span>
         <span class='set-card-hint'>Show a system notification after a manual cleanup.</span>
@@ -133,7 +184,7 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='schedule overnight timer automatic'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>When scheduled cleaning runs</span>
         <span class='set-card-hint'>What it reclaimed, after the fact. If SystemCleaner was closed, it tells you when it next opens.</span>
@@ -143,7 +194,7 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='software update version alert'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>When an update is available</span>
         <span class='set-card-hint'>For SystemCleaner itself, not for the rest of the Mac.</span>
@@ -153,7 +204,7 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='storage space disk full warning'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>When startup disk runs low</span>
         <span class='set-card-hint'>Alert once a day when free storage drops below 15 GB or 92% used.</span>
@@ -163,7 +214,11 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+  </div>
+
+  <div class='set-section-title'>Badges &amp; Feedback</div>
+  <div class='set-card'>
+    <div class='set-card-row' data-keywords='dock count red pill icon'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Badge Dock icon</span>
         <span class='set-card-hint'>Show the count of waiting updates on the SystemCleaner Dock icon.</span>
@@ -173,7 +228,7 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='audio chime chime sound volume'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Sound effects</span>
         <span class='set-card-hint'>Play macOS notification sounds on completed cleanups and alerts.</span>
@@ -183,7 +238,7 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='force touch trackpad vibration tap'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Haptic feedback</span>
         <span class='set-card-hint'>Subtle Force Touch trackpad taps on confirmations, toggles and completions.</span>
@@ -193,14 +248,18 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+  </div>
+
+  <div class='set-section-title'>System Delivery</div>
+  <div class='set-card'>
+    <div class='set-card-row' data-keywords='notification center permissions macos authorization'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>macOS Notification Center</span>
         <span class='set-card-hint' data-value='notificationPermission'>Checking authorization…</span>
       </span>
       <button class='set-btn' type='button' data-action='openNotificationSettings'>System Settings&hellip;</button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='sample banner verify delivery'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Test macOS notification</span>
         <span class='set-card-hint' data-test-notification-status>Send a sample banner to verify Notification Center delivery.</span>
@@ -215,8 +274,18 @@
 </section>
 
 <section class='set-pane' data-pane='cleaning' data-pane-title='Cleaning'>
+  <div class='set-pane-header'>
+    <span class='set-pane-header-tile set-tile' data-tone='blue' aria-hidden='true'>
+      <span class='i-f7-sparkles'></span>
+    </span>
+    <div class='set-pane-header-text'>
+      <span class='set-pane-header-title'>Cleaning</span>
+      <span class='set-pane-header-desc'>Configure safety confirmations, Touch ID protection, activity logging, and exclusions.</span>
+    </div>
+  </div>
+
   <div class='set-card'>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='trash confirm prompt delete safety'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Confirm before deleting</span>
         <span class='set-card-hint'>Off, moves to the Trash happen at once. Anything that cannot be put back always asks.</span>
@@ -226,7 +295,7 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row' data-biometric-row>
+    <div class='set-card-row' data-biometric-row data-keywords='touch id face id biometric authentication password erase'>
       <span class='set-card-row-text'>
         <span class='set-card-label' data-biometric-label>Require Touch ID for permanent deletes</span>
         <span class='set-card-hint'>Ask for biometric or password authentication before permanently erasing files or emptying the Trash.</span>
@@ -236,7 +305,7 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='activity log history sessions record'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Keep activity history</span>
         <span class='set-card-hint'>Save app sessions, screen visits, actions, and cleanup totals on this device.</span>
@@ -264,7 +333,7 @@
 
   <div class='set-section-title'>Never Touched</div>
   <div class='set-card'>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='exclude ignore whitelist folders'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Protected paths</span>
         <span class='set-card-hint'>Folders no clean is allowed to enter.</span>
@@ -273,7 +342,7 @@
       <button class='set-btn' type='button' data-action='addProtectedPath'>Protect Folder&hellip;</button>
     </div>
     <div data-protected-list class='set-protected-list'></div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='cookies browser keep signed in domains'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Kept cookies</span>
         <span class='set-card-hint'>Sites that stay signed in when browser data is cleaned.</span>
@@ -288,8 +357,18 @@
 </section>
 
 <section class='set-pane' data-pane='schedule' data-pane-title='Schedule'>
+  <div class='set-pane-header'>
+    <span class='set-pane-header-tile set-tile' data-tone='orange' aria-hidden='true'>
+      <span class='i-f7-clock-fill'></span>
+    </span>
+    <div class='set-pane-header-text'>
+      <span class='set-pane-header-title'>Schedule</span>
+      <span class='set-pane-header-desc'>Automate recurring Quick Clean runs in the background using macOS launch agents.</span>
+    </div>
+  </div>
+
   <div class='set-card'>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='automatic recurring background launchd timer'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Scheduled cleaning</span>
         <span class='set-card-hint'>Permanently deletes what is inside the folders picked on the Schedule screen. Nothing goes to the Trash first.</span>
@@ -299,15 +378,18 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='daily weekly monthly frequency interval'>
       <span class='set-card-row-text'><span class='set-card-label'>How often</span></span>
-      <select class='set-select' data-select='scheduleFrequency' disabled aria-label='How often'>
-        <option value='daily'>Daily</option>
-        <option value='weekly'>Weekly</option>
-        <option value='monthly'>Monthly</option>
-      </select>
+      <span class='set-select-wrap'>
+        <select class='set-select' data-select='scheduleFrequency' disabled aria-label='How often'>
+          <option value='daily'>Daily</option>
+          <option value='weekly'>Weekly</option>
+          <option value='monthly'>Monthly</option>
+        </select>
+        <span class='i-f7-chevron-up-chevron-down set-select-chevron' aria-hidden='true'></span>
+      </span>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='browser caches cookies history privacy'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Include browser data</span>
         <span class='set-card-hint'>Caches, history and download lists, plus .DS_Store files in your home folder. Cookies and sign-ins are left alone.</span>
@@ -317,7 +399,7 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='trash empty bin delete'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Empty the Trash afterwards</span>
         <span class='set-card-hint'>Permanently deletes everything in the Trash at the end of each run, including files you put there yourself.</span>
@@ -329,6 +411,7 @@
     </div>
   </div>
 
+  <div class='set-section-title'>Status</div>
   <div class='set-card'>
     <div class='set-card-row'>
       <span class='set-card-row-text'>
@@ -351,8 +434,18 @@
 </section>
 
 <section class='set-pane' data-pane='privacy' data-pane-title='Privacy'>
+  <div class='set-pane-header'>
+    <span class='set-pane-header-tile set-tile' data-tone='indigo' aria-hidden='true'>
+      <span class='i-f7-hand-raised-fill'></span>
+    </span>
+    <div class='set-pane-header-text'>
+      <span class='set-pane-header-title'>Privacy</span>
+      <span class='set-pane-header-desc'>Everything stays on this Mac. Manage optional crash diagnostics and macOS disk permissions.</span>
+    </div>
+  </div>
+
   <div class='set-card'>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='local offline upload privacy security'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Everything stays on this Mac</span>
         <span class='set-card-hint'>Scans, results and cleanup history stay on this machine. A bug report is sent only if you turn them on below or choose to share one after a cleanup fails.</span>
@@ -361,7 +454,7 @@
         <span class='i-f7-lock-shield-fill' style='width: 16px; height: 16px; color: var(--green);' aria-hidden='true'></span>
       </span>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='bughq crash error diagnostics telemetry'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Share bug &amp; crash reports</span>
         <span class='set-card-hint'>Optional. Sends anonymized errors and failed cleanup diagnostics to BugHQ (home paths are shortened to ~/ before leaving this Mac).</span>
@@ -371,7 +464,7 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='analytics tracking telemetry usage'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Share anonymous usage data</span>
         <span class='set-card-hint'>There is nothing to share. SystemCleaner collects no analytics.</span>
@@ -385,12 +478,12 @@
 
   <div class='set-section-title'>Access</div>
   <div class='set-card'>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='full disk access permissions tcc library caches'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Full Disk Access</span>
         <span class='set-card-hint'>Without it, caches in protected folders are invisible to every scan.</span>
       </span>
-      <button class='set-btn' type='button' data-action='openFullDiskAccess'>Open</button>
+      <button class='set-btn' type='button' data-action='openFullDiskAccess'>Open&hellip;</button>
     </div>
   </div>
   <p class='set-card-note'>
@@ -406,28 +499,28 @@
   <div x-data='updatesXData(true)'>
     <div class='set-section-title'>Also Available</div>
     <div class='set-card'>
-      <div class='set-card-row'>
+      <div class='set-card-row' data-keywords='macos system os update'>
         <span class='set-card-row-text'>
           <span class='set-card-label'>macOS</span>
           <span class='set-card-hint' x-text="sourceLine('system', systemOutdatedCount())"></span>
         </span>
-        <button class='set-btn' type='button' data-action='openSoftwareUpdate'>Open</button>
+        <button class='set-btn' type='button' data-action='openSoftwareUpdate'>Open&hellip;</button>
       </div>
-      <div class='set-card-row'>
+      <div class='set-card-row' data-keywords='homebrew brew formulae casks packages'>
         <span class='set-card-row-text'>
           <span class='set-card-label'>Homebrew</span>
           <span class='set-card-hint' x-text="sourceLine('brew', brewTotal())"></span>
         </span>
         <span class='set-card-value' x-show="!loading && sources.brew === 'ok'" x-text="remainingBrewFormulae().length + ' formulae · ' + remainingBrewCasks().length + ' casks'"></span>
       </div>
-      <div class='set-card-row'>
+      <div class='set-card-row' data-keywords='pantry packages tools'>
         <span class='set-card-row-text'>
           <span class='set-card-label'>Pantry</span>
           <span class='set-card-hint' x-text="sourceLine('pantry', remainingPantryOutdated().length)"></span>
         </span>
         <span class='set-card-value' x-show="!loading && sources.pantry === 'ok'" x-text="pantryTrackedCount + ' tracked'"></span>
       </div>
-      <div class='set-card-row'>
+      <div class='set-card-row' data-keywords='apps applications outdated'>
         <span class='set-card-row-text'>
           <span class='set-card-label'>Applications</span>
           <span class='set-card-hint' x-text="sourceLine('apps', remainingDesktopOutdated().length)"></span>
@@ -442,7 +535,7 @@
         <span class='set-card-row-text'><span class='set-card-label'>Installed</span></span>
         <span class='set-card-value' x-text="macosVersion ? 'macOS ' + installedLabel() : '-'"></span>
       </div>
-      <div class='set-card-row'>
+      <div class='set-card-row' data-keywords='xcode clt developer tools'>
         <span class='set-card-row-text'><span class='set-card-label'>Command Line Tools</span></span>
         <span class='set-card-value' x-text="clToolsInfo.version || 'Not installed'"></span>
       </div>
@@ -463,20 +556,30 @@
 </section>
 
 <section class='set-pane' data-pane='storage' data-pane-title='Storage'>
+  <div class='set-pane-header'>
+    <span class='set-pane-header-tile set-tile' data-tone='grey' aria-hidden='true'>
+      <span class='i-f7-tray-2-fill'></span>
+    </span>
+    <div class='set-pane-header-text'>
+      <span class='set-pane-header-title'>Storage</span>
+      <span class='set-pane-header-desc'>Startup disk capacity and where SystemCleaner stores its local database.</span>
+    </div>
+  </div>
+
   <div class='set-card'>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='disk drive ssd space capacity free'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Startup disk</span>
         <span class='set-card-hint' data-value='diskUsage'>-</span>
       </span>
       <span class='set-card-value' data-value='diskAvail'>-</span>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='database sqlite application support folder finder'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>SystemCleaner's own data</span>
         <span class='set-card-hint'>~/Library/Application Support/SystemCleaner</span>
       </span>
-      <button class='set-btn' type='button' data-action='revealDataDir'>Show</button>
+      <button class='set-btn' type='button' data-action='revealDataDir'>Show in Finder</button>
     </div>
   </div>
   <p class='set-card-note'>
@@ -486,30 +589,28 @@
 </section>
 
 <section class='set-pane' data-pane='about' data-pane-title='About'>
-  <div class='set-card'>
-    <div class='set-card-row' style='padding-top: var(--space-4); padding-bottom: var(--space-4);'>
-      <span class='set-tile' data-tone='blue' aria-hidden='true'
-            style='width: 44px; height: 44px; border-radius: 10px;'>
-        <span class='i-f7-sparkles' style='width: 24px; height: 24px;'></span>
-      </span>
-      <span class='set-card-row-text' style='gap: var(--space-1);'>
-        <span class='set-card-label' style='font-size: 16px; font-weight: 600; letter-spacing: -.015em;'>SystemCleaner</span>
-        <span class='set-card-hint' data-value='appVersion'>-</span>
-      </span>
+  <div class='set-about-hero'>
+    <div class='set-about-appicon' aria-hidden='true'>
+      <BrandMark :size="40" />
     </div>
-    <div class='set-card-row'>
-      <span class='set-card-row-text'><span class='set-card-label'>Computer</span></span>
+    <h2 class='set-about-name'>SystemCleaner</h2>
+    <p class='set-about-version' data-value='appVersion'>-</p>
+  </div>
+
+  <div class='set-card'>
+    <div class='set-card-row' data-keywords='hostname computer name mac'>
+      <span class='set-card-row-text'><span class='set-card-label'>Name</span></span>
       <span class='set-card-value' data-value='hostName'>-</span>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='macos operating system version'>
       <span class='set-card-row-text'><span class='set-card-label'>macOS</span></span>
       <span class='set-card-value' data-value='osVersion'>-</span>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='processor cpu apple silicon cores'>
       <span class='set-card-row-text'><span class='set-card-label'>Chip</span></span>
       <span class='set-card-value' data-value='cpuModel'>-</span>
     </div>
-    <div class='set-card-row'>
+    <div class='set-card-row' data-keywords='ram memory gb'>
       <span class='set-card-row-text'><span class='set-card-label'>Memory</span></span>
       <span class='set-card-value' data-value='memory'>-</span>
     </div>

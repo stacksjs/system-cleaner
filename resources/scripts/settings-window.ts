@@ -4,8 +4,8 @@
  * Markup lives in `resources/layouts/settings.stx` (the shell),
  * `resources/components/SettingsSidebar.stx` (the rows) and
  * `resources/views/app/settings.stx` (the panes). This file is the wiring:
- * which pane a row selects, what each control reads, what it writes, and where
- * that lands.
+ * which pane a row selects, full-text setting search with row highlighting,
+ * what each control reads, what it writes, and where that lands.
  *
  * It is a bundled script rather than a `<script client>` block because it
  * imports `@stacksjs/desktop/browser` — an stx client block is shipped into
@@ -39,8 +39,6 @@ function readJson(key: string): Record<string, unknown> {
     return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {}
   }
   catch {
-    // A private window, a cleared store, or something else's JSON under our
-    // key. Defaults are a correct answer to all three.
     return {}
   }
 }
@@ -49,10 +47,7 @@ function writeJson(key: string, value: Record<string, unknown>): void {
   try {
     localStorage.setItem(key, JSON.stringify(value))
   }
-  catch {
-    // Nothing to do and nothing worth saying: the control still moved, and the
-    // setting simply will not survive the window.
-  }
+  catch {}
 }
 
 function writePref(key: string, value: boolean | string): void {
@@ -70,6 +65,7 @@ function syncSegmented(id: string, value: string): void {
     const selected = option.getAttribute('data-value') === value
     option.toggleAttribute('data-active', selected)
     option.setAttribute('aria-checked', String(selected))
+    option.setAttribute('tabindex', selected ? '0' : '-1')
   }
 }
 
@@ -87,17 +83,9 @@ function setValue(id: string, text: string): void {
 }
 
 // ---------------------------------------------------------------------------
-// Panes
+// Panes & History
 // ---------------------------------------------------------------------------
 
-/**
- * The pane history, so the toolbar's arrows mean something.
- *
- * A plain array with a cursor rather than the browser's own history: this
- * window never navigates — every pane is in the document from the start — and
- * pushing states onto `history` would make the back arrow eventually leave the
- * page entirely.
- */
 const trail: string[] = []
 let trailIndex = -1
 
@@ -105,10 +93,14 @@ function panes(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-pane]'))
 }
 
+function syncScrollEdge(): void {
+  const body = document.querySelector<HTMLElement>('[data-set-body]')
+  const pane = document.querySelector<HTMLElement>('[data-detail-pane]')
+  if (!body || !pane) return
+  pane.toggleAttribute('data-scrolled', body.scrollTop > 2)
+}
+
 function showPane(id: string): void {
-  // Found before anything is hidden. Switching to a pane that does not exist
-  // would otherwise leave the window blank under a title that did not change,
-  // which looks like the app broke rather than like a row pointing at nothing.
   const shown = panes().find(pane => pane.getAttribute('data-pane') === id)
   if (!shown)
     return
@@ -116,9 +108,8 @@ function showPane(id: string): void {
   for (const pane of panes())
     pane.toggleAttribute('data-active', pane === shown)
 
-  // The list rows only. The alert row above them points at the same pane, and
-  // lighting both up shows one selection twice — the row in the list is where
-  // that pane lives, and the alert is a shortcut to it.
+  // Highlight only the canonical sidebar list row so one selection is never
+  // painted in two places (account card / update alert act as shortcuts).
   for (const row of document.querySelectorAll<HTMLElement>('.set-row[data-pane-link]')) {
     const selected = row.getAttribute('data-pane-link') === id
     row.toggleAttribute('data-active', selected)
@@ -133,18 +124,15 @@ function showPane(id: string): void {
   document.title = `Settings — ${paneTitle}`
   void nativeWindow.setTitle(`Settings — ${paneTitle}`)
 
-  // Scrolled to the top, because it is a different screen — not a continuation
-  // of the one that was there.
-  document.querySelector('.set-body')?.scrollTo({ top: 0 })
+  const body = document.querySelector<HTMLElement>('[data-set-body]')
+  body?.scrollTo({ top: 0 })
+  syncScrollEdge()
 
   try {
     localStorage.setItem(LAST_PANE_KEY, id)
   }
-  catch {
-    // Fall back to General on the next cold open.
-  }
+  catch {}
 
-  // Show the pane before kicking off its data work.
   requestAnimationFrame(() => {
     if (shown.hasAttribute('data-active')) loadPane(id)
   })
@@ -153,8 +141,6 @@ function showPane(id: string): void {
 function goTo(id: string): void {
   if (!id || trail[trailIndex] === id)
     return
-  // Anything ahead of the cursor is a future that was replaced by this choice,
-  // exactly as a browser drops its forward stack on a new navigation.
   trail.splice(trailIndex + 1)
   trail.push(id)
   trailIndex = trail.length - 1
@@ -188,60 +174,142 @@ function firstPane(): string {
     if (stored && panes().some(pane => pane.dataset.pane === stored))
       return stored
   }
-  catch {
-    // Fall through to the first pane in the document.
-  }
+  catch {}
   return panes()[0]?.getAttribute('data-pane') || 'general'
 }
 
 // ---------------------------------------------------------------------------
-// Search
+// Full-text Search (sections + individual settings with row highlight)
 // ---------------------------------------------------------------------------
 
-/**
- * Filter the sidebar by what a row is called.
- *
- * Rows only, not the settings inside them: matching a pane's contents would
- * mean showing a row whose visible label has nothing to do with what was
- * typed, and the row is what gets clicked either way.
- */
+interface IndexedSetting {
+  paneId: string
+  paneTitle: string
+  label: string
+  haystack: string
+  row: HTMLElement
+}
+
+let settingIndex: IndexedSetting[] = []
+let activeSearchResults: IndexedSetting[] = []
+let focusedResultIndex = -1
+let highlightTimer: number | undefined
+
+function buildSettingIndex(): IndexedSetting[] {
+  const entries: IndexedSetting[] = []
+  for (const pane of panes()) {
+    const paneId = pane.getAttribute('data-pane') || ''
+    const paneTitle = pane.getAttribute('data-pane-title') || paneId
+    for (const row of Array.from(pane.querySelectorAll<HTMLElement>('.set-card-row'))) {
+      const label = (row.querySelector<HTMLElement>('.set-card-label')?.textContent || '').trim()
+      if (!label) continue
+      const hint = (row.querySelector<HTMLElement>('.set-card-hint')?.textContent || '').trim()
+      const keywords = (row.getAttribute('data-keywords') || '').trim()
+      const haystack = `${label} ${hint} ${keywords} ${paneTitle}`.toLowerCase()
+      entries.push({ paneId, paneTitle, label, haystack, row })
+    }
+  }
+  return entries
+}
+
+function revealSetting(entry: IndexedSetting): void {
+  if (trail[trailIndex] !== entry.paneId)
+    goTo(entry.paneId)
+
+  for (const marked of Array.from(document.querySelectorAll<HTMLElement>('.set-card-row[data-highlight]')))
+    marked.removeAttribute('data-highlight')
+
+  window.clearTimeout(highlightTimer)
+  requestAnimationFrame(() => {
+    entry.row.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    entry.row.setAttribute('data-highlight', 'true')
+    syncScrollEdge()
+    highlightTimer = window.setTimeout(() => {
+      entry.row.removeAttribute('data-highlight')
+    }, 1600)
+  })
+}
+
+function syncFocusedResult(): void {
+  const container = document.querySelector<HTMLElement>('[data-search-results]')
+  if (!container) return
+  const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.set-search-result'))
+  buttons.forEach((button, index) => {
+    button.toggleAttribute('data-focused', index === focusedResultIndex)
+  })
+}
+
 function applySearch(query: string): void {
   const needle = query.trim().toLowerCase()
+  const terms = needle.split(/\s+/).filter(Boolean)
   const nav = document.querySelector<HTMLElement>('.set-nav')
   const field = document.querySelector<HTMLElement>('[data-search-field]')
+  const resultsEl = document.querySelector<HTMLElement>('[data-search-results]')
   field?.toggleAttribute('data-filled', needle.length > 0)
   if (!nav)
     return
 
-  let matches = 0
+  let sectionMatches = 0
   for (const row of Array.from(nav.querySelectorAll<HTMLElement>('[data-search-terms]'))) {
-    const hit = !needle || (row.getAttribute('data-search-terms') || '').toLowerCase().includes(needle)
+    const labelText = (row.getAttribute('data-search-terms') || '').toLowerCase()
+    const hit = terms.length === 0 || terms.every(term => labelText.includes(term))
     row.hidden = !hit
     if (hit)
-      matches += 1
+      sectionMatches += 1
   }
 
-  // A group whose every row is hidden would otherwise leave its padding behind
-  // as a gap with nothing in it.
   for (const group of Array.from(nav.querySelectorAll<HTMLElement>('[data-nav-group]'))) {
     const visible = Array.from(group.querySelectorAll<HTMLElement>('[data-search-terms]')).some(r => !r.hidden)
     group.hidden = !visible
   }
 
-  // Everything above the groups is the account, the update alert and the
-  // privacy note — none of it is a search result, so a search hides it.
-  const searching = needle.length > 0
+  const searching = terms.length > 0
   const account = document.querySelector<HTMLElement>('[data-account]')
   if (account && account.dataset.loaded === 'true')
     account.hidden = searching
-  const notice = document.querySelector<HTMLElement>('.set-notice')
-  if (notice)
-    notice.hidden = searching
   const alert = document.querySelector<HTMLElement>('[data-update-alert]')
   if (alert)
     alert.style.display = searching ? 'none' : ''
 
-  nav.toggleAttribute('data-empty', matches === 0)
+  activeSearchResults = []
+  focusedResultIndex = -1
+
+  if (resultsEl) {
+    if (searching) {
+      if (settingIndex.length === 0) settingIndex = buildSettingIndex()
+      activeSearchResults = settingIndex
+        .filter(entry => !entry.row.hidden && !entry.row.hasAttribute('data-sandbox-hidden'))
+        .filter(entry => terms.every(term => entry.haystack.includes(term)))
+        .sort((a, b) => Number(b.label.toLowerCase().includes(needle)) - Number(a.label.toLowerCase().includes(needle)))
+        .slice(0, 12)
+
+      const nodes = activeSearchResults.map((entry, index) => {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'set-search-result'
+        button.dataset.searchResultIndex = String(index)
+        const labelSpan = document.createElement('span')
+        labelSpan.className = 'set-search-result-label'
+        labelSpan.textContent = entry.label
+        const paneSpan = document.createElement('span')
+        paneSpan.className = 'set-search-result-pane'
+        paneSpan.textContent = entry.paneTitle
+        button.append(labelSpan, paneSpan)
+        return button
+      })
+      resultsEl.replaceChildren(...nodes)
+      resultsEl.hidden = nodes.length === 0
+      resultsEl.toggleAttribute('data-alone', sectionMatches === 0)
+    }
+    else {
+      resultsEl.replaceChildren()
+      resultsEl.hidden = true
+      resultsEl.removeAttribute('data-alone')
+    }
+  }
+
+  const totalMatches = sectionMatches + activeSearchResults.length
+  nav.toggleAttribute('data-empty', searching && totalMatches === 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -258,13 +326,6 @@ function post<T>(endpoint: string, body: unknown = {}): Promise<T | null> {
     .catch(() => null)
 }
 
-/**
- * Whose Mac this is.
- *
- * The row stays hidden until this answers. A row with an empty circle and no
- * name in it reads as broken; no row at all reads as a window that simply does
- * not have that section.
- */
 function loadAccount(): void {
   const row = document.querySelector<HTMLElement>('[data-account]')
   if (!row)
@@ -293,24 +354,17 @@ function loadAccount(): void {
           avatar.replaceChildren(img)
         }
         else if (name) {
-          // The initial, not a generic silhouette: a letter that is *yours*
-          // still personalises the corner, and a grey bust does not.
           avatar.textContent = name.trim().charAt(0).toUpperCase()
         }
       }
 
       row.dataset.loaded = 'true'
-      row.hidden = false
+      const search = document.querySelector<HTMLInputElement>('[data-search-input]')
+      if (!search?.value.trim())
+        row.hidden = false
     })
 }
 
-/**
- * The count on the alert row.
- *
- * Everything the Mac has waiting, plus SystemCleaner's own update if there is
- * one — which is the sum System Settings shows, and the only number a person
- * reads that row for.
- */
 function loadUpdateCount(): void {
   const alert = document.querySelector<HTMLElement>('[data-update-alert]')
   const count = document.querySelector<HTMLElement>('[data-update-count]')
@@ -393,15 +447,6 @@ function loadCleaningCounts(): void {
     .then(d => setValue('keptCookieCount', d?.success && Array.isArray(d.domains) ? String(d.domains.length) : 'Could not load'))
 }
 
-/**
- * The schedule, which is the one group of controls here whose state lives on
- * the machine rather than in this window.
- *
- * Held whole rather than field by field: `/api/schedule-save` replaces the
- * record, so flipping one switch has to send back everything else the Schedule
- * screen chose — the times, the target list — or saving from here would quietly
- * wipe them.
- */
 interface SchedulePayload {
   success?: boolean
   error?: string
@@ -460,14 +505,6 @@ function loadSchedule(): void {
   })
 }
 
-/**
- * Save the schedule, then paint what came back rather than what was asked for.
- *
- * The agent normalises the spec and recomputes the description, and a launch
- * agent that failed to install leaves `enabled` false however the switch was
- * moved. Showing the request would be a switch that says on next to a schedule
- * that is not running.
- */
 function saveSchedule(patch: Partial<SchedulePayload>): void {
   if (scheduleBusy || !schedule.success) return
   scheduleBusy = true
@@ -485,7 +522,6 @@ function saveSchedule(patch: Partial<SchedulePayload>): void {
     includePrivacy: next.includePrivacy === true,
     emptyTrash: next.emptyTrash === true,
   }).then((d) => {
-    // An installation failure can still return the schedule that was saved.
     if (d?.spec) schedule = { ...d, success: true }
     paintSchedule()
     if (!d?.success)
@@ -615,13 +651,6 @@ function loadMachine(): void {
   })
 }
 
-/**
- * What the app calls itself.
- *
- * `app.getInfo()` is the bridge's answer and there is none in a browser, where
- * this page also renders. `0.0.0` is what the package answers with when there
- * is no bridge to ask, so it is not a version worth printing.
- */
 function loadVersion(): void {
   void import('@stacksjs/desktop/browser')
     .then(({ app }) => app.getInfo())
@@ -635,15 +664,9 @@ function loadVersion(): void {
 }
 
 // ---------------------------------------------------------------------------
-// The login item, which is the one switch with a real system side
+// Login item
 // ---------------------------------------------------------------------------
 
-/**
- * `nativeAutoLaunch` resolves false rather than throwing when there is no
- * bridge, and the *reported* state is what the switch shows — never the state
- * the user just asked for. A switch that slides to on when the write failed is
- * a lie the user only discovers at their next restart.
- */
 async function syncOpenAtLogin(): Promise<void> {
   try {
     syncSwitch('openAtLogin', await nativeAutoLaunch.isEnabled())
@@ -664,10 +687,7 @@ async function toggleOpenAtLogin(): Promise<void> {
     else
       await nativeAutoLaunch.disable()
   }
-  catch {
-    // Fall through to the read below, which is the only thing that decides
-    // what the switch shows.
-  }
+  catch {}
 
   await syncOpenAtLogin()
   if ((control?.hasAttribute('data-on') ?? false) !== wanted)
@@ -835,25 +855,10 @@ function handleAction(action: string): void {
   }
 }
 
-/**
- * Moving a window that has no titlebar.
- *
- * WebKit never implemented `-webkit-app-region: drag` — a WKWebView discards
- * the declaration outright, which is worse than not supporting it, because the
- * stylesheet then reads as though the window can be dragged while it cannot be
- * moved at all. `startDrag` hands the press to AppKit, which runs a real window
- * drag loop from it.
- *
- * The bands that drag are the toolbar row and the strip above the search
- * field: the two places this window has no content of its own, and the two
- * places the window buttons sit.
- */
 function isDragSurface(target: EventTarget | null): boolean {
   if (!(target instanceof Element))
     return false
-  // Anything you can press is not a handle, or the window would move whenever
-  // a control was clicked and released a pixel off.
-  if (target.closest('button, a, input, select, textarea, [role="button"]'))
+  if (target.closest('button, a, input, select, textarea, [role="button"], .set-search'))
     return false
   return !!target.closest('[data-window-drag]')
 }
@@ -864,23 +869,32 @@ function wire(): void {
       void nativeWindow.startDrag()
   })
 
-  // Double-clicking a titlebar zooms the window, and this row is standing in
-  // for one.
   document.addEventListener('dblclick', (event) => {
     if (isDragSurface(event.target))
       void nativeWindow.maximize()
   })
 
-  // Delegated: the panes are in the document from the start, but the account
-  // row and the alert row appear later, and a delegated listener cannot go
-  // stale on either.
+  document.querySelector<HTMLElement>('[data-set-body]')?.addEventListener('scroll', syncScrollEdge, { passive: true })
+
   document.addEventListener('click', (event) => {
     const target = event.target
     if (!(target instanceof Element))
       return
 
+    const resultBtn = target.closest<HTMLElement>('[data-search-result-index]')
+    if (resultBtn) {
+      const idx = Number(resultBtn.getAttribute('data-search-result-index'))
+      const entry = activeSearchResults[idx]
+      if (entry) {
+        hapticSelection()
+        revealSetting(entry)
+      }
+      return
+    }
+
     const link = target.closest<HTMLElement>('[data-pane-link]')
     if (link) {
+      hapticSelection()
       goTo(link.getAttribute('data-pane-link') || '')
       return
     }
@@ -970,6 +984,34 @@ function wire(): void {
 
   const search = document.querySelector<HTMLInputElement>('[data-search-input]')
   search?.addEventListener('input', () => applySearch(search.value))
+  search?.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' && activeSearchResults.length > 0) {
+      event.preventDefault()
+      focusedResultIndex = (focusedResultIndex + 1) % activeSearchResults.length
+      syncFocusedResult()
+      return
+    }
+    if (event.key === 'ArrowUp' && activeSearchResults.length > 0) {
+      event.preventDefault()
+      focusedResultIndex = (focusedResultIndex - 1 + activeSearchResults.length) % activeSearchResults.length
+      syncFocusedResult()
+      return
+    }
+    if (event.key === 'Enter' && search.value.trim()) {
+      const target = activeSearchResults[focusedResultIndex >= 0 ? focusedResultIndex : 0]
+      if (target) {
+        event.preventDefault()
+        hapticSelection()
+        revealSetting(target)
+        return
+      }
+      const visibleRow = document.querySelector<HTMLElement>('.set-row[data-pane-link]:not([hidden])')
+      if (visibleRow) {
+        event.preventDefault()
+        goTo(visibleRow.getAttribute('data-pane-link') || '')
+      }
+    }
+  })
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
@@ -997,15 +1039,62 @@ function wire(): void {
       return
     }
 
-    // Cmd+F is where a Mac user reaches for a search field they can already
-    // see, and this one is not in a toolbar they can tab to.
-    if ((event.key === 'f' || event.key === 'F') && event.metaKey) {
-      event.preventDefault()
-      search?.focus()
-      search?.select()
+    if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey) {
+      if (event.key === '[') {
+        event.preventDefault()
+        step(-1)
+        return
+      }
+      if (event.key === ']') {
+        event.preventDefault()
+        step(1)
+        return
+      }
+      if (event.key === 'f' || event.key === 'F') {
+        event.preventDefault()
+        search?.focus()
+        search?.select()
+        return
+      }
+    }
+
+    // Arrow key navigation through sidebar rows when focus is in the sidebar list.
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active.matches('.set-row[data-pane-link]')) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const visibleRows = Array.from(document.querySelectorAll<HTMLElement>('.set-row[data-pane-link]'))
+          .filter(row => !row.hidden)
+        const idx = visibleRows.indexOf(active)
+        if (idx !== -1 && visibleRows.length > 0) {
+          event.preventDefault()
+          const nextRow = visibleRows[(idx + (event.key === 'ArrowDown' ? 1 : -1) + visibleRows.length) % visibleRows.length]
+          nextRow.focus()
+          goTo(nextRow.getAttribute('data-pane-link') || '')
+        }
+        return
+      }
+    }
+
+    // Arrow key navigation inside the macOS Appearance radio group.
+    if (active instanceof HTMLElement && active.matches('[data-option="colorMode"]')) {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        const options = Array.from(document.querySelectorAll<HTMLElement>('[data-option="colorMode"]'))
+        const idx = options.indexOf(active)
+        if (idx !== -1 && options.length > 0) {
+          event.preventDefault()
+          const nextOption = options[(idx + (event.key === 'ArrowRight' ? 1 : -1) + options.length) % options.length]
+          const value = nextOption.getAttribute('data-value')
+          if (value && COLOR_MODES.includes(value as ColorMode)) {
+            hapticSelection()
+            setColorMode(value as ColorMode)
+            nextOption.focus()
+          }
+        }
+      }
     }
   })
 
+  settingIndex = buildSettingIndex()
   watchAppearance(mode => syncSegmented('colorMode', mode))
   paintAll()
   goTo(firstPane())
@@ -1020,6 +1109,7 @@ function wire(): void {
   const loadSidebar = () => {
     loadAccount()
     loadUpdateCount()
+    void syncBiometricRow()
   }
   if (typeof window.requestIdleCallback === 'function')
     window.requestIdleCallback(loadSidebar, { timeout: 1200 })
