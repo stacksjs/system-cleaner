@@ -35,6 +35,7 @@
   systemStoreUnreadable: false,
   missing: 0,
   filter: 'all',
+  sortBy: 'default',
   searchQuery: '',
   expanded: {},
   busy: '',
@@ -74,13 +75,43 @@
   visibleApps() {
     var f = this.filter;
     var q = (this.searchQuery || '').trim().toLowerCase();
-    return this.apps.filter(function(app) {
+    var list = this.apps.filter(function(app) {
       if (f === 'missing' && app.installed !== 'no') return false;
       if (f === 'third-party' && app.apple) return false;
       if (!q) return true;
       return String(app.name || '').toLowerCase().indexOf(q) !== -1
         || String(app.client || '').toLowerCase().indexOf(q) !== -1
         || (app.grants || []).some(function(g) { return String(g.label || '').toLowerCase().indexOf(q) !== -1; });
+    });
+    var mode = this.sortBy || 'default';
+    if (mode === 'grants-desc') {
+      return list.slice().sort(function(a, b) {
+        return (b.grants || []).length - (a.grants || []).length || String(a.name || '').localeCompare(String(b.name || ''));
+      });
+    }
+    if (mode === 'name-asc') {
+      return list.slice().sort(function(a, b) {
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      });
+    }
+    return list;
+  },
+
+  async exportCsv() {
+    var list = this.visibleApps();
+    if (!list.length || typeof window.saveNativeCSV !== 'function') return;
+    var rows = [];
+    list.forEach(function(app) {
+      (app.grants || []).forEach(function(g) {
+        rows.push([app.name || '', app.client || '', app.installed === 'no' ? 'Gone' : 'Installed', app.apple ? 'Apple' : 'Third-party', g.label || '', g.decision || '', g.scope || 'user', g.service || '']);
+      });
+    });
+    await window.saveNativeCSV({
+      title: 'Export App Permissions',
+      defaultPath: 'systemcleaner-permissions.csv',
+      subtitle: 'App Permissions',
+      headers: ['App', 'Bundle ID', 'Status', 'Vendor', 'Permission', 'Decision', 'Scope', 'Service'],
+      rows: rows,
     });
   },
 

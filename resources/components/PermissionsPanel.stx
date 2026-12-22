@@ -57,6 +57,11 @@
       <span class='tbl-count' x-text="loading ? 'reading…' : visibleApps().length + ' shown'">…</span>
     </div>
     <div class='pm-bar'>
+      <select class='search-box' style='width: auto;' x-model='sortBy' aria-label='Sort app permissions'>
+        <option value='default'>Sort: Gone first</option>
+        <option value='grants-desc'>Sort: Most grants</option>
+        <option value='name-asc'>Sort: Name (A–Z)</option>
+      </select>
       <input type='search' class='search-box' style='width: 190px;' placeholder='Filter apps or grants…' x-model='searchQuery' aria-label='Filter app permissions' />
       <button class='btn btn-sm' :class="filter === 'all' ? 'btn-active' : ''" @click="setFilter('all')">All</button>
       <button class='btn btn-sm' :class="filter === 'missing' ? 'btn-active' : ''" @click="setFilter('missing')"
@@ -64,11 +69,15 @@
       <button class='btn btn-sm' :class="filter === 'third-party' ? 'btn-active' : ''" @click="setFilter('third-party')">Not Apple</button>
       <button class='btn btn-sm' x-show='visibleApps().length > 0' @click='toggleExpandAll()'
         x-text="allExpanded() ? 'Collapse All' : 'Expand All'">Expand All</button>
-      <button class='btn btn-icon btn-sm' data-rescan @click='refresh()' :disabled='loading'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Rescan</button>
+      <button class='btn btn-sm' x-show='visibleApps().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
+      <button class='btn btn-icon btn-sm' data-rescan @click='refresh()' :aria-busy='loading' :disabled='loading'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Rescan</button>
     </div>
   </div>
 
-  <div class='pm-note' x-show='loading'>Reading what this Mac has granted&hellip;</div>
+  <div class='tbl-live-strip' role='status' x-show='loading' x-cloak>
+    <span class='tbl-live-dot' aria-hidden='true'></span>
+    <span>Reading what this Mac has granted&hellip;</span>
+  </div>
   <div class='pm-note' x-show='!loading && visibleApps().length === 0' x-cloak>
     Nothing matches this filter.
     <button class='btn btn-sm' style='margin-left: var(--space-2);' @click="searchQuery = ''; setFilter('all')">Clear Filter</button>
@@ -81,8 +90,29 @@
     made for every account on this Mac are not shown here.
   </div>
 
-  <table x-show='!loading' x-cloak>
+  <table style='table-layout: fixed;' x-show='loading || visibleApps().length > 0' x-cloak>
     <tbody>
+      <template x-if='loading && apps.length === 0'>
+        <tr aria-hidden='true'>
+          <td><span class='tbl-skel-bar' style='width: 42%;'></span><span class='tbl-skel-sub' style='width: 58%;'></span></td>
+          <td style='width: 130px;'><span class='tbl-skel-bar' style='width: 78px;'></span></td>
+          <td style='width: 112px;'><span class='tbl-skel-bar' style='width: 58px;'></span></td>
+        </tr>
+      </template>
+      <template x-if='loading && apps.length === 0'>
+        <tr aria-hidden='true'>
+          <td><span class='tbl-skel-bar' style='width: 34%;'></span><span class='tbl-skel-sub' style='width: 48%;'></span></td>
+          <td style='width: 130px;'><span class='tbl-skel-bar' style='width: 78px;'></span></td>
+          <td style='width: 112px;'><span class='tbl-skel-bar' style='width: 58px;'></span></td>
+        </tr>
+      </template>
+      <template x-if='loading && apps.length === 0'>
+        <tr aria-hidden='true'>
+          <td><span class='tbl-skel-bar' style='width: 52%;'></span><span class='tbl-skel-sub' style='width: 40%;'></span></td>
+          <td style='width: 130px;'><span class='tbl-skel-bar' style='width: 78px;'></span></td>
+          <td style='width: 112px;'><span class='tbl-skel-bar' style='width: 58px;'></span></td>
+        </tr>
+      </template>
       <template x-for='app in visibleApps()' :key='app.client'>
         <tr>
           <td>
@@ -120,7 +150,7 @@
               </p>
             </div>
           </td>
-          <td style='width: 130px; font-variant-numeric: tabular-nums;'
+          <td class='num-cell' style='width: 130px;'
               x-text="app.grants.length + (app.grants.length === 1 ? ' permission' : ' permissions')"></td>
           <td class='action-cell' style='width: 112px;'>
             <button class='btn btn-sm' @click='toggle(app.client)'

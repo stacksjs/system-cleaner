@@ -167,7 +167,7 @@
     </div>
   </div>
 
-  <table>
+  <table style='table-layout: fixed;'>
     <thead>
       <tr>
         <th>Application</th>
@@ -190,10 +190,10 @@
             </div>
             <div class='item-sub mono' x-text='app.bundleId'></div>
           </td>
-          <td class='dim mono' style='font-size: 11px;' x-text='app.version'></td>
-          <td style='font-variant-numeric: tabular-nums;'
+          <td class='dim mono' style='font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;' x-text='app.version'></td>
+          <td class='num-cell'
               x-text="appSize(app) === null ? '-' : fmtBytes(appSize(app))">-</td>
-          <td class='dim' x-text='fmtDate(app.installedAt)'></td>
+          <td class='dim num-cell' x-text='fmtDate(app.installedAt)'></td>
           <td class='action-cell'>
             <template x-if='isUpdating(app.name)'>
               <span class='un-update-state'>Updating&hellip;</span>
@@ -229,6 +229,7 @@
       <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
       <strong class='empty-title'>No app matches that name</strong>
       <p class='empty-body'>Check the spelling, or clear the filter to see every app.</p>
+      <button class='btn btn-sm' style='margin-top: var(--space-2);' @click="filter = ''">Clear Filter</button>
   </div>
 </div>
 

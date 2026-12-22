@@ -217,8 +217,8 @@
       <h1 class='main-title'>Anti-Virus &amp; Firewall</h1>
       <p class='main-subtitle'>Scan folders for malware, audit Mac security hardening, and validate firewall rules.</p>
     </div>
-    <button type='button' class='vpn-button vpn-button--quiet' data-rescan @click='refresh(true)' :disabled='refreshing'>
-      <span class='i-f7-arrow-clockwise' aria-hidden='true'></span>
+    <button type='button' class='vpn-button vpn-button--quiet' data-rescan @click='refresh(true)' :aria-busy='refreshing' :disabled='refreshing'>
+      <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
       <span x-text="refreshing ? 'Checking…' : 'Refresh status'">Refresh status</span>
     </button>
   </header>
@@ -243,7 +243,7 @@
         <span x-text='statusError'></span>
       </div>
 
-      <div class='card-row' style='margin-top: 16px;' x-show='status' x-cloak>
+      <div class='card-row' style='margin-top: 16px;'>
         <div class='card'>
           <div class='card-label'>Anti-Virus</div>
           <div class='card-value' x-text="status?.antivirus?.available ? 'Ready' : 'Unavailable'">-</div>
