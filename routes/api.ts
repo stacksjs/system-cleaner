@@ -127,6 +127,7 @@ import {
   unprotectPath,
   MAX_BULK_PATHS,
 } from '../app/Support/Cleanup/bulk-delete';
+import { keepOneCopy } from '../app/Support/Cleanup/duplicate-guard';
 import { acknowledgeRecovery, readRecoveryNotice } from '../app/Support/Database/recovery';
 import {
   appSizes,
@@ -1070,7 +1071,7 @@ export default async function (router: Router) {
   }));
 
   await router.post('/bulk-delete', async (req: Request) => {
-    const body = await readJsonBody<{ paths: unknown, mode?: unknown, source?: unknown }>(req);
+    const body = await readJsonBody<{ paths: unknown, mode?: unknown, source?: unknown, groups?: unknown }>(req);
     if (body === null) return badJson();
 
     const paths = sanitizeStringArray(body.paths, MAX_BULK_PATHS);
@@ -1084,7 +1085,19 @@ export default async function (router: Router) {
       ? body.source
       : 'large-files';
 
-    const result = await bulkDelete(paths, mode, source);
+    let targets = paths;
+    let lastCopies: { path: string, reason: string }[] = [];
+    if (source === 'duplicates') {
+      const groups = Array.isArray(body.groups) ? body.groups.map(group => sanitizeStringArray(group, MAX_BULK_PATHS)) : [];
+      if (groups.length === 0 || groups.length > MAX_BULK_PATHS || groups.includes(null))
+        return badRequest('groups must list every copy of each file');
+      const guarded = keepOneCopy(paths, groups as string[][]);
+      targets = guarded.allowed;
+      lastCopies = guarded.refused;
+    }
+
+    const result = await bulkDelete(targets, mode, source);
+    result.skipped.push(...lastCopies);
     if (result.succeeded.length > 0) scanJobs.pruneDeletedPaths(result.succeeded);
     invalidateSizeCaches();
     return Response.json({
