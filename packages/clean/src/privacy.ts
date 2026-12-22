@@ -2,8 +2,8 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { Database } from 'bun:sqlite'
 import process from 'node:process'
-import { HOME, formatBytes, isWindows, pathExists, safeStat, sizeOfTreeAsync } from '@system-cleaner/core'
-import { blockedByRunningBrowser, detectBrowserProfiles, runningBrowsers } from './browser'
+import { HOME, formatBytes, isWindows, pathExists, safeReadDir, safeStat, sizeOfTreeAsync } from '@system-cleaner/core'
+import { blockedByRunningBrowser, detectBrowserProfiles, isGeckoBrowser, runningBrowsers } from './browser'
 
 /**
  * Per-browser privacy data — the feature CCleaner is actually known for.
@@ -133,12 +133,39 @@ async function sizeOfPathsAsync(paths: string[]): Promise<number> {
 /** Chromium keeps history, downloads and search terms in one `History` db. */
 const CHROMIUM_HISTORY_TABLES = ['urls', 'visits', 'visit_source', 'keyword_search_terms', 'segments', 'segment_usage']
 const CHROMIUM_DOWNLOAD_TABLES = ['downloads', 'downloads_url_chains', 'downloads_slices']
-const FIREFOX_HISTORY_TABLES = ['moz_historyvisits', 'moz_places', 'moz_inputhistory']
-const SAFARI_HISTORY_TABLES = ['history_visits', 'history_items', 'history_tombstones']
+const FIREFOX_HISTORY_TABLES = ['moz_historyvisits', 'moz_inputhistory']
 
-function isFirefox(browser: string): boolean {
-  return browser === 'Firefox'
+/**
+ * `moz_places` holds the URL of every visited page *and* of every bookmark;
+ * `moz_bookmarks` only points into it. Emptying the table left each bookmark
+ * with a title and no address, so a history clear removes the pages nothing
+ * else refers to and forgets the visits of the ones that stay.
+ */
+export function clearFirefoxPlaces(db: Database): void {
+  const columns = new Set((db.query('PRAGMA table_info(moz_places)').all() as Array<{ name: string }>).map(row => row.name))
+  if (columns.size === 0)
+    return
+
+  const has = (table: string): boolean =>
+    db.query(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table) !== null
+  if (!has('moz_bookmarks'))
+    throw new Error('This profile keeps its bookmarks somewhere unexpected, so its history was left alone.')
+
+  const kept = ['SELECT fk FROM moz_bookmarks WHERE fk IS NOT NULL']
+  if (has('moz_keywords'))
+    kept.push('SELECT place_id FROM moz_keywords WHERE place_id IS NOT NULL')
+  db.run(`DELETE FROM moz_places WHERE id NOT IN (${kept.join(' UNION ')})`)
+
+  const reset = [
+    columns.has('visit_count') ? 'visit_count = 0' : null,
+    columns.has('last_visit_date') ? 'last_visit_date = NULL' : null,
+    columns.has('typed') ? 'typed = 0' : null,
+  ].filter(Boolean)
+  if (reset.length > 0)
+    db.run(`UPDATE moz_places SET ${reset.join(', ')}`)
 }
+
+const SAFARI_HISTORY_TABLES = ['history_visits', 'history_items', 'history_tombstones']
 
 function isSafari(browser: string): boolean {
   return browser === 'Safari'
@@ -183,6 +210,11 @@ export function buildKeepClause(hostColumn: string, domains: string[]): { clause
 /** `%APPDATA%`, read from the environment because folder redirection moves it. */
 function roamingAppData(): string {
   return process.env.APPDATA || path.win32.join(HOME, 'AppData', 'Roaming')
+}
+
+/** The recents lists inside the folder macOS keeps every shared file list in. */
+export function recentItemLists(dir: string): string[] {
+  return safeReadDir(dir).filter(name => name.includes('Recent')).map(name => path.join(dir, name))
 }
 
 /** One system privacy item, before anything checks whether it is on disk. */
@@ -240,7 +272,9 @@ export function systemPrivacyDefinitions(): SystemPrivacyDefinition[] {
             id: 'recent-items',
             label: 'Recent items',
             description: 'The recent documents, applications and servers lists across the system',
-            paths: [path.join(HOME, 'Library/Application Support/com.apple.sharedfilelist')],
+            // Finder's sidebar favourites live in the same folder, so only the
+            // lists named as recents are taken.
+            paths: recentItemLists(path.join(HOME, 'Library/Application Support/com.apple.sharedfilelist')),
             sensitive: false,
           },
           {
@@ -271,10 +305,31 @@ export function systemPrivacyDefinitions(): SystemPrivacyDefinition[] {
 function collectPrivacyCandidates(): Array<Omit<PrivacyItem, 'sizeBytes' | 'sizeFormatted'>> {
   const items: Array<Omit<PrivacyItem, 'sizeBytes' | 'sizeFormatted'>> = []
 
-  for (const profile of detectBrowserProfiles()) {
+  const profiles = detectBrowserProfiles()
+  const sharedSeen = new Set<string>()
+  for (const profile of profiles) {
+    const shared = profile.sharedCachePaths.filter(p => pathExists(p))
+    if (shared.length > 0 && !sharedSeen.has(profile.browser)) {
+      sharedSeen.add(profile.browser)
+      items.push({
+        id: `${profile.browser.toLowerCase()}::shared-cache`,
+        browser: profile.browser,
+        browserIcon: profile.browserIcon,
+        profile: '',
+        profilePath: shared[0],
+        kind: 'cache',
+        label: 'Shared cache',
+        description: 'Files this browser stored to load sites faster, across all its profiles',
+        strategy: 'delete-paths',
+        paths: shared,
+        sensitive: false,
+        keepable: false,
+      })
+    }
+
     const profileName = profile.browser === 'Safari' ? '' : path.basename(profile.profilePath)
     const key = `${profile.browser.toLowerCase()}:${profileName || 'default'}`
-    const firefox = isFirefox(profile.browser)
+    const firefox = isGeckoBrowser(profile.browser)
 
     const historyDb = profile.historyPaths[0]
     const cookieDb = profile.cookiePaths[0]
@@ -308,8 +363,11 @@ function collectPrivacyCandidates(): Array<Omit<PrivacyItem, 'sizeBytes' | 'size
         kind: 'downloads',
         label: 'Download history',
         description: 'The list of downloaded files. The files themselves are untouched',
-        strategy: 'sqlite-rows',
-        paths: historyDb ? [historyDb] : [],
+        // Safari keeps this list in a file of its own, not in History.db.
+        strategy: isSafari(profile.browser) ? 'delete-paths' : 'sqlite-rows',
+        paths: isSafari(profile.browser)
+          ? [path.join(profile.profilePath, 'Downloads.plist')]
+          : historyDb ? [historyDb] : [],
         sensitive: false,
         keepable: false,
       },
@@ -519,58 +577,82 @@ function clearSqliteRows(item: PrivacyItem, keepDomains: string[]): number {
   if (!file || !pathExists(file))
     return 0
 
-  const firefox = isFirefox(item.browser)
   const db = new Database(file, { readwrite: true })
-  let kept = 0
-
   try {
-    if (item.kind === 'cookies') {
-      const table = firefox ? 'moz_cookies' : 'cookies'
-      const hostColumn = firefox ? 'host' : 'host_key'
-
-      if (keepDomains.length === 0) {
-        db.run(`DELETE FROM ${table}`)
-      }
-      else {
-        const { clause, params } = buildKeepClause(hostColumn, keepDomains)
-        kept = Number((db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE ${clause}`).get(...params) as { n: number } | null)?.n ?? 0)
-        db.run(`DELETE FROM ${table} WHERE NOT (${clause})`, params)
-      }
-    }
-    else if (item.kind === 'downloads' && firefox) {
-      // Scope to download annotations only so Firefox bookmark annotations survive.
-      try {
-        db.run(`DELETE FROM moz_annos WHERE anno_attribute_id IN (SELECT id FROM moz_anno_attributes WHERE name LIKE 'downloads/%')`)
-      }
-      catch {
-        // Older or clean Firefox profiles may not have moz_annos / moz_anno_attributes yet.
-      }
-    }
-    else {
-      const safari = isSafari(item.browser)
-      const tables = item.kind === 'history'
-        ? (safari ? SAFARI_HISTORY_TABLES : firefox ? FIREFOX_HISTORY_TABLES : CHROMIUM_HISTORY_TABLES)
-        : item.kind === 'downloads'
-          ? (safari ? [] : CHROMIUM_DOWNLOAD_TABLES)
-          : (firefox ? ['moz_formhistory'] : safari ? [] : ['autofill', 'autofill_profiles', 'autofill_profile_emails', 'autofill_profile_phones', 'autofill_profile_names'])
-
-      for (const table of tables) {
-        try {
-          db.run(`DELETE FROM ${table}`)
-        }
-        catch {
-          // Schemas differ across browser versions, and a table that is not
-          // there is not an error — Chrome dropped `segment_usage` at one
-          // point and Firefox's `moz_annos` only exists once something has
-          // been downloaded.
-        }
-      }
-    }
-
+    // One transaction, so a failure part-way leaves the profile as it was.
+    const kept = db.transaction(() => clearDatabaseRows(db, item.kind, item.browser, keepDomains))()
     db.run('VACUUM')
+    return kept
   }
   finally {
     db.close()
+  }
+}
+
+/** A table this browser version does not have is not a failure; a locked or damaged one is. */
+function isMissingTable(err: unknown): boolean {
+  return err instanceof Error && /no such table/i.test(err.message)
+}
+
+/**
+ * The deletes for one kind, against an already open database.
+ *
+ * Throws when none of the tables it knows are there: nothing was cleared, and
+ * saying otherwise is how Zen's history was reported cleared for months.
+ */
+export function clearDatabaseRows(db: Database, kind: PrivacyKind, browser: string, keepDomains: string[] = []): number {
+  const firefox = isGeckoBrowser(browser)
+  let kept = 0
+
+  if (kind === 'cookies') {
+    const table = firefox ? 'moz_cookies' : 'cookies'
+    const hostColumn = firefox ? 'host' : 'host_key'
+
+    if (keepDomains.length === 0) {
+      db.run(`DELETE FROM ${table}`)
+    }
+    else {
+      const { clause, params } = buildKeepClause(hostColumn, keepDomains)
+      kept = Number((db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE ${clause}`).get(...params) as { n: number } | null)?.n ?? 0)
+      db.run(`DELETE FROM ${table} WHERE NOT (${clause})`, params)
+    }
+  }
+  else if (kind === 'downloads' && firefox) {
+    // Scope to download annotations only so Firefox bookmark annotations survive.
+    try {
+      db.run(`DELETE FROM moz_annos WHERE anno_attribute_id IN (SELECT id FROM moz_anno_attributes WHERE name LIKE 'downloads/%')`)
+    }
+    catch (err) {
+      // Older or clean Firefox profiles may not have moz_annos / moz_anno_attributes yet.
+      if (!isMissingTable(err)) throw err
+    }
+  }
+  else {
+    const safari = isSafari(browser)
+    const tables = kind === 'history'
+      ? (safari ? SAFARI_HISTORY_TABLES : firefox ? FIREFOX_HISTORY_TABLES : CHROMIUM_HISTORY_TABLES)
+      : kind === 'downloads'
+        ? (safari ? [] : CHROMIUM_DOWNLOAD_TABLES)
+        : (firefox ? ['moz_formhistory'] : safari ? [] : ['autofill', 'autofill_profiles', 'autofill_profile_emails', 'autofill_profile_phones', 'autofill_profile_names'])
+
+    let cleared = 0
+    for (const table of tables) {
+      try {
+        db.run(`DELETE FROM ${table}`)
+        cleared++
+      }
+      catch (err) {
+        if (!isMissingTable(err)) throw err
+        // Schemas differ across browser versions, and a table that is not
+        // there is not an error — Chrome dropped `segment_usage` at one
+        // point and Firefox's `moz_annos` only exists once something has
+        // been downloaded.
+      }
+    }
+    if (cleared === 0)
+      throw new Error('Nothing here was in a format this app knows how to clear')
+    if (kind === 'history' && firefox)
+      clearFirefoxPlaces(db)
   }
 
   return kept
@@ -597,7 +679,7 @@ export function previewKeptCookies(keepDomains: string[]): number {
     if (!file || !pathExists(file))
       continue
 
-    const firefox = isFirefox(profile.browser)
+    const firefox = isGeckoBrowser(profile.browser)
     const table = firefox ? 'moz_cookies' : 'cookies'
     const hostColumn = firefox ? 'host' : 'host_key'
 
@@ -617,11 +699,4 @@ export function previewKeptCookies(keepDomains: string[]): number {
   }
 
   return kept
-}
-
-/** Total bytes a privacy scan could reclaim, for the dashboard card. */
-export async function privacyTotals(): Promise<{ items: number, sizeBytes: number, sizeFormatted: string }> {
-  const items = scanPrivacyItems()
-  const sizeBytes = items.reduce((sum, item) => sum + item.sizeBytes, 0)
-  return { items: items.length, sizeBytes, sizeFormatted: formatBytes(sizeBytes) }
 }
