@@ -19,9 +19,9 @@ hero:
 
 features:
   - title: Review before removal
-    details: Every target is listed with its size and its path before anything is deleted, and Move to Trash is the default wherever it is possible.
+    details: Every target is listed with its size and its path before anything is deleted. Your own files and apps go to the Trash by default. Caches are deleted for good.
   - title: Nothing leaves your Mac
-    details: No account, no telemetry, no network service. The interface talks to an agent bound to loopback, started with the app and stopped with it.
+    details: No account and no telemetry. On its own the app goes online only to check GitHub once a day for a new version of itself, which you can turn off.
   - title: Honest about what it finds
     details: Removed, skipped and failed are reported separately, sizes are measured rather than estimated, and a partial scan says so.
 ---

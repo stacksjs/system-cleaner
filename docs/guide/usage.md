@@ -10,14 +10,15 @@ rail order, and ⌘R re-runs whatever the current screen calls a scan.
 
 ## Start here
 
-**Dashboard** is the overview: a health score built from live CPU, memory,
-thermal, disk and I/O signals, the processes using the most right now, and how
-full the disk is.
+**Dashboard** is the overview: a health score built from CPU, memory, how full
+the disk is and how many items open at login, plus the processes using the most
+right now.
 
 **Quick Clean** is the safe first pass. It sizes 260-odd known cache and log
-locations and lets you clear the ones you pick. Targets marked *caution* hold
-content nothing rebuilds — chat transcripts, downloaded models, virtual machine
-images — and Select All deliberately leaves them alone.
+locations and lets you clear the ones you pick. What you clean is deleted for
+good, not moved to the Trash. Targets marked *not rebuilt* hold content nothing
+brings back, such as iPhone backups, Docker data, chat transcripts and
+downloaded models, and **Select All Safe** leaves them alone.
 
 ## Reclaiming real space
 
@@ -57,9 +58,10 @@ different things:
   it sits somewhere the app will not delete from
 - **failed** — attempted, and the filesystem said no
 
-**Move to Trash** is the default wherever it is possible and stays recoverable
-from Finder. **Delete Permanently** is an `rm -rf` and is not. Secure erase, on
-the Maintenance screen, is neither — it overwrites first.
+For your own files and apps, **Move to Trash** is the default and stays
+recoverable from Finder. **Delete Permanently** is an `rm -rf` and is not. Quick
+Clean, Privacy and scheduled cleans always delete permanently. Secure erase, on
+the Maintenance screen, overwrites the file first.
 
 ## Protecting something
 

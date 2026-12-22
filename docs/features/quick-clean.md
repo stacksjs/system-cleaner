@@ -4,8 +4,8 @@ title: Quick Clean
 
 # Quick Clean
 
-The safe first pass: caches, logs and temporary files that macOS and your apps
-rebuild on their own.
+The first pass: mostly caches, logs and temporary files that macOS and your apps
+rebuild on their own. The few entries nothing rebuilds are marked.
 
 ## What it knows about
 
@@ -46,10 +46,12 @@ more than the disk could ever give back.
 Every target carries a risk level, and the difference is real:
 
 - **safe** — the app rebuilds or re-downloads it. Nothing is gone for good.
-- **caution** — actual content: chat transcripts, downloaded models, virtual
-  machine images. Nothing rebuilds these.
+- **caution** — actual content: iPhone and iPad backups, Mail attachments,
+  Docker images, containers and volumes, Xcode archives, simulators, Vagrant
+  boxes, chat transcripts and downloaded models. Nothing on your Mac rebuilds
+  these. The screen marks them **not rebuilt**.
 
-Nothing stops you cleaning a caution target, but **Select All leaves them
+Nothing stops you cleaning a caution target, but **Select All Safe leaves them
 alone**, and a batch confirmation names them individually rather than
 reassuring you that "apps rebuild these files".
 
@@ -59,8 +61,8 @@ Clean one row, or select several and clean them together. Quick Clean removes a
 directory's *contents* and leaves the directory itself, which is what the apps
 that own them expect to find.
 
-Emptying the Trash is offered separately, and is the one action on this screen
-that cannot be recovered from.
+Nothing cleaned here goes to the Trash. It is deleted for good, so the space
+comes back at once. Emptying the Trash is also offered as a button of its own.
 
 If a directory could not be sized before it was cleaned, the result says
 "Cleaned" without a figure rather than claiming it freed nothing — the clean

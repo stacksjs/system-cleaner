@@ -23,19 +23,23 @@ wakes rather than skipping the week.
 
 ## What can be scheduled
 
-Only clean targets marked **safe**. The ones Quick Clean flags as *caution* —
-chat transcripts, downloaded models, virtual machine images — hold content
-nothing rebuilds, so they stay a deliberate choice you make while looking at
-them.
+Only clean targets marked **safe**. The ones Quick Clean flags as *caution*,
+such as iPhone backups, Docker data, Mail attachments, chat transcripts and
+downloaded models, hold content nothing rebuilds. They cannot be scheduled, and
+a schedule saved before a target was flagged skips it.
+
+A scheduled run deletes for good. Nothing it removes goes to the Trash. It skips
+your protected paths, and folders that hold files tracked by git.
 
 Two extras sit above the target list:
 
-- **Clear browser caches and history.** Cookies, sessions, and logins are never
-  touched by a scheduled run — only the parts browsers rebuild on their own. A
-  clean that signed you out of everything while you slept would be uninstalled
-  the same morning.
-- **Empty the Trash.** Off by default. It is the one step in an unattended run
-  that cannot be undone.
+- **Clear browser caches and history.** This takes caches, history, download
+  lists and service workers, plus the `.DS_Store` files in your home folder.
+  Cookies, sessions, and logins are never touched by a scheduled run. A clean
+  that signed you out of everything while you slept would be uninstalled the
+  same morning.
+- **Empty the Trash.** Off by default. It takes everything in the Trash at the
+  end of the run, including files you put there yourself.
 
 Saving with nothing selected removes the launch agent rather than scheduling an
 empty run.

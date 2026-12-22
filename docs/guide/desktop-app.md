@@ -5,8 +5,8 @@ title: Desktop App
 # Building the macOS app
 
 The desktop app requires macOS 15 or newer, matching the pinned Craft runtime.
-SystemCleaner ships as a self-contained `.app`. Nothing it shows comes over the
-network: the bundle carries its own HTTP server, and the window points at
+SystemCleaner ships as a self-contained `.app`. Its interface does not come over
+the network: the bundle carries its own HTTP server, and the window points at
 `127.0.0.1`.
 
 ```bash
@@ -258,11 +258,11 @@ post step. These credentials are separate from Mac App Store distribution.
 
 ## Updating itself
 
-The app checks GitHub for a newer release from the **Updates** screen, next to
-the macOS, Homebrew and Pantry sections. It is deliberately three steps —
-check, download, install — because each one costs something different: a check
-is free, a download is 40 MB of the user's bandwidth, and an install quits the
-app.
+The app checks GitHub for a newer release once a day, unless **Check for updates
+automatically** is off, and when you ask in **Settings → Software Update**.
+Updating is deliberately three steps: check, download, install. Each one costs
+something different: a check is free, a download is 40 MB of the user's
+bandwidth, and an install quits the app.
 
 `./buddy build` writes `update.json` beside the DMG, and the release workflow attaches
 both. The manifest is generated **after** notarization: stapling the ticket

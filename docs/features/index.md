@@ -40,8 +40,9 @@ it changes anything, and reports removed, skipped and failed separately.
 **Nothing is deleted without being listed first.** Every screen shows the path
 and the measured size of each item before offering to remove it.
 
-**Move to Trash is the default** wherever the Trash is possible, and stays
-recoverable from Finder. Permanent deletion has to be asked for by name.
+**Your own files and apps go to the Trash by default**, and stay recoverable
+from Finder. Quick Clean, Privacy, browser extensions and scheduled cleans
+delete for good, because what they remove is meant to free the space at once.
 
 **The same safety gate applies to all of them.** Paths outside your home folder
 and `/Applications` are refused; sensitive directories such as `.ssh`, `.gnupg`,

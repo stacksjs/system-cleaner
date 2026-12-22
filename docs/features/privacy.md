@@ -41,6 +41,8 @@ Every row is marked either **rebuilt** or **you lose state**:
 
 **Select Safe** ticks only the first kind. **Select All** takes both.
 
+Whatever you clear is deleted for good. None of it goes to the Trash.
+
 ## Row-level, not file-level
 
 Chromium keeps history, downloads, and typed search terms in one `History`

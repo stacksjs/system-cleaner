@@ -12,8 +12,8 @@ and every destructive action is reviewable before it happens.
 
 | | |
 |---|---|
-| **Dashboard** | A health score from live CPU, memory, thermal, disk and I/O signals, with the top processes and what needs attention. |
-| **Quick Clean** | 260+ known cache, log and temporary-file locations, sized and listed before anything is removed. |
+| **Dashboard** | A health score from CPU, memory, disk space and startup items, with the top processes and what needs attention. |
+| **Quick Clean** | 260+ known cache, log and temporary-file locations, sized and listed before anything is removed. The few that nothing rebuilds, such as iPhone backups and Docker data, are marked and left out of Select All Safe. |
 | **Applications** | Everything installed, sized against the volume it sits on, and removable *with* the preferences, caches, containers, launch agents and receipts dragging it to the Trash leaves behind — plus the leftovers of apps you removed years ago. |
 | **Privacy** | Clears history, cookies, downloads, sessions and autofill across every browser, with a keep-list so a clear does not sign you out of the sites you use. |
 | **Duplicates** | Finds files that are identical byte for byte — verified by a full content hash, not a guess — and keeps one of each. |
@@ -36,15 +36,23 @@ Requires **macOS 15 Sequoia or later** on **Apple silicon**.
 
 ## Privacy
 
-There is no telemetry, no account, and no network service.
+There is no telemetry and no account.
 
 The interface is a local web view talking to an agent bound to `127.0.0.1`,
 started by the app and stopped with it. Cleanup history and your protected-path
 and cookie keep-lists live in a SQLite database under
-`~/Library/Application Support/SystemCleaner/`. Nothing leaves the machine.
+`~/Library/Application Support/SystemCleaner/`. Scan results are never uploaded.
 
-The only outbound requests the app ever makes are the update checks you ask for,
-which go to Apple, Homebrew and Pantry directly.
+The app goes online for these things, and only the first happens on its own:
+
+- Once a day it checks GitHub for a new version of itself. Turn that off in
+  Settings, under General.
+- Checking and installing other updates, which asks Apple, the App Store,
+  Homebrew and Pantry when you open Updates or Installed Apps.
+- Downloading a new version of SystemCleaner, when you ask for it.
+- The VPN, when you set it up and connect.
+- Bug reports, which are off unless you turn them on or choose to share one
+  after a cleanup fails.
 
 ## Safety
 
@@ -56,8 +64,9 @@ Every delete goes through the same gate, whichever screen asked for it:
   directly.
 - Symlinks are never followed.
 - Anything on your protected list is refused.
-- **Move to Trash** is the default everywhere it is possible, and stays
-  recoverable from Finder. Permanent deletion has to be asked for by name.
+- Your own files and apps go to the Trash by default, and stay recoverable from
+  Finder. Quick Clean, Privacy, browser extensions and scheduled cleans delete
+  for good.
 
 Results are reported as three separate outcomes — *removed*, *skipped* and
 *failed* — because "we refused this on purpose" and "the filesystem said no"
@@ -73,16 +82,22 @@ bun run cli --help
 
 | Command | |
 |---|---|
-| `clean` | Scan and clear cache, log and temporary-file targets |
-| `uninstall` | Remove an app and its remnants |
-| `disk` | Analyze disk usage |
-| `scan` | Find large files |
-| `monitor` | Live system metrics |
+| `scan` | Summarize system health and reclaimable space |
+| `check` | Check FileVault, the firewall, SIP, disk, memory and updates |
+| `monitor` | Show live CPU, GPU, memory, disk and network figures |
+| `disk [path]` | Show where the space in a folder went |
+| `large-files [path]` | List the biggest files; `--delete` lets you pick some for the Trash |
+| `duplicates [path]` | List identical files; `--delete` moves the extra copies to the Trash and keeps one |
+| `clean` | Clear cache, log and temporary-file targets |
+| `purge` | Delete build output such as `node_modules` from project folders |
+| `installer` | List `.dmg`, `.pkg`, `.iso` and `.xip` files and move the ones you pick to the Trash |
+| `leftovers` | List data from apps that are gone; `--delete` moves it to the Trash |
+| `uninstall [app]` | Move an app and its remnants to the Trash |
+| `privacy` | List browser and system traces; `--clear` removes them for good |
+| `startup` | List what starts at login; change it with `--disable`, `--enable` or `--remove` |
+| `snapshots` | List local snapshots; `--delete` removes Time Machine ones for good |
 | `optimize` | Run macOS maintenance tasks |
-| `purge` | Clear build artifacts out of project directories |
-| `check` | System health report |
-| `installer` | Install the CLI onto your `PATH` |
-| `touchid` | Enable Touch ID for `sudo` |
+| `touchid` | Turn Touch ID for `sudo` on or off |
 
 ## Development
 

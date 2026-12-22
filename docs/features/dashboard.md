@@ -14,18 +14,14 @@ signal that is genuinely under strain:
 
 | Signal | Weight | What it looks at |
 |---|---|---|
-| CPU | 30 | Usage, and load average relative to core count |
-| Memory | 25 | Usage, macOS memory pressure, and swap in use |
-| Disk | 20 | How full each volume is |
-| Thermal | 15 | CPU temperature |
-| Disk I/O | 10 | Sustained read and write throughput |
+| CPU | 30 | Usage |
+| Memory | 25 | Usage |
+| Disk | 20 | How full the startup disk is |
+| Startup items | 5 | More than 20 switched on |
 
-Battery health and an unusually long startup-item list contribute smaller
-penalties.
-
-Every deduction is listed with its cause and its size, so the score is
-explainable rather than decorative — "CPU at 84%" and "3.1 GB swap used" tell
-you what to do next; "your Mac scored 62" does not.
+The readings behind the score sit beside it, so you can see which one to look
+at. The `scan` and `monitor` commands also count memory pressure, swap, load,
+temperature, disk throughput and battery health, so their score can be lower.
 
 A score that does not move is the honest outcome on a healthy Mac. Nothing here
 manufactures problems to justify a button.
