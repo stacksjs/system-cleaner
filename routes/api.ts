@@ -53,7 +53,7 @@ import { activityReport, recordScreenVisit } from '../app/Support/Activity/histo
 import { measurementStream } from '../app/Support/measurement-stream';
 import { oneAtATime } from '../app/Support/one-at-a-time';
 import { lastScanResult, runDiskScan, runDuplicateScan, runLargeFileScan, runSimilarScan, scanJobs, scanProgress } from '../app/Workers/scan-pool';
-import { findAppBundle, findAppBundleForCask, getSystemInfoSync, ICON_SIZES, listApplicationEntries, readAppVersion, renderAppIcon } from '@system-cleaner/core';
+import { findAppBundle, findAppBundleForCask, getSystemInfoSync, ICON_SIZES, renderAppIcon } from '@system-cleaner/core';
 import * as nodeOs from 'node:os';
 import {
   cleanDirectory,
@@ -230,15 +230,6 @@ function isAllowedScanRoot(resolved: string, allowRootSlash = false): boolean {
   return false;
 }
 
-/**
- * Single-flight gate for /disk-scan. Without it, every request spawned a
- * new Worker; an attacker (or a panicky frontend) could exhaust I/O by
- * firing parallel scans. One in-flight scan at a time is enough.
- */
-let diskScanInFlight = false;
-
-const systemAppsListCache = new TtlCache<{ name: string, sizeBytes: number | null }[]>(15 * 60_000);
-const systemAppsSizesCache = new TtlCache<{ name: string, sizeBytes: number }[]>(15 * 60_000);
 const dashboardStatsCache = new TtlCache<Record<string, unknown>>(30_000);
 const dirSizesCache = new TtlCache<Record<string, number>>(5 * 60_000);
 
@@ -309,8 +300,7 @@ function invalidateSizeCaches(): void {
   dashboardStatsCache.clear();
   projectArtifactsCache.clear();
   orphanCache.clear();
-  systemAppsListCache.clear();
-  systemAppsSizesCache.clear();
+  privacyScanCache.clear();
   // Free space is a measurement of the same thing these caches describe, and
   // every caller here has just deleted something. Leaving it cached is how
   // Quick Clean reported "freed 20 GB" over a Disk Free card still showing
@@ -1740,8 +1730,8 @@ export default async function (router: Router) {
    *
    * It is a measurement, so it does not go through `refuseIfTracked`: that
    * gate belongs on the delete, and a path the sweep would skip still takes
-   * up the space this is reporting. `/clean-safe` applies it and reports what
-   * it actually removed, which is where the two numbers are allowed to differ.
+   * up the space this is reporting. The clean applies it and reports what it
+   * actually removed, which is where the two numbers are allowed to differ.
    */
   await router.post('/safe-to-clean', async () => {
     const waiting = awaitHomeGrant();
@@ -1777,83 +1767,6 @@ export default async function (router: Router) {
 
     if (generation === sizeCacheGeneration && !total.partial) safeToCleanCache.set('total', total);
     return Response.json({ success: true, ...total, cached: false });
-  });
-
-  /**
-   * Run the safe sweep.
-   *
-   * The same per-path guards as `/clean-dir` — under HOME, and refused if the
-   * path is tracked by git — applied to each target rather than trusting a
-   * list that came in over the wire. Nothing is read from the request at all:
-   * the set is derived here, so the endpoint cannot be pointed somewhere else.
-   */
-  await router.post('/clean-safe', async () => {
-    const allTargets = safeCleanTargets();
-    const { roots: targets, covered } = dedupeNestedPaths(allTargets, t => t.path);
-    const protectedPaths = await protectedPathSet();
-
-    let freedBytes = 0;
-    const cleaned: string[] = [];
-    const cleanedIds = new Set<string>();
-    const skipped: string[] = [];
-
-    for (const target of targets) {
-      const resolved = path.resolve(target.path);
-      if (!pathInAllowedRoots(resolved, [HOME])) {
-        skipped.push(target.name);
-        continue;
-      }
-      if (overlapsProtectedPath(resolved, protectedPaths)) {
-        skipped.push(target.name);
-        continue;
-      }
-      if (await refuseIfTracked(resolved)) {
-        skipped.push(target.name);
-        continue;
-      }
-
-      try {
-        const result = await cleanDirectory(resolved);
-        freedBytes += result.freedBytes;
-        // `reclaimedBytes` is deliberately not summed. It is a free-space
-        // delta measured around one clean, so adding a dozen of them accrues
-        // every unrelated write the machine made in between, and it is null
-        // whenever the volume could not be read. `freedBytes` is what was
-        // deleted, which is the honest thing to report for a batch.
-        if (result.errors.length === 0) {
-          cleaned.push(target.name);
-          cleanedIds.add(target.id);
-        }
-        else {
-          skipped.push(target.name);
-        }
-      }
-      catch {
-        skipped.push(target.name);
-      }
-    }
-
-    for (const entry of covered) {
-      if (cleanedIds.has(entry.coveredBy.id))
-        cleaned.push(entry.item.name);
-    }
-
-    invalidateSizeCaches();
-    const historyError = freedBytes > 0 ? await recordRemoval({
-      source: 'quick-clean',
-      mode: 'permanent',
-      itemCount: Math.max(1, cleaned.length),
-      failedCount: skipped.length,
-      freedBytes,
-    }) : undefined;
-
-    return Response.json({
-      success: true,
-      freedBytes,
-      historyError,
-      cleaned: cleaned.length,
-      skipped: skipped.length,
-    });
   });
 
   // Developer junk: the build output, vendored runtimes and dependency trees
@@ -1966,80 +1879,6 @@ export default async function (router: Router) {
     const payload = { artifacts, totalBytes, safeBytes };
     projectArtifactsCache.set('artifacts', payload);
     return Response.json({ success: true, ...payload, cached: false });
-  });
-
-  await router.post('/system-apps', async (req: Request) => {
-    const body = await readJsonBody<{ sizes?: unknown }>(req);
-    const wantSizes = body?.sizes === true;
-
-    if (!wantSizes) {
-      const cached = systemAppsListCache.get('apps');
-      if (cached) return Response.json({ success: true, apps: cached, sizesPending: true, cached: true });
-
-      // `appPath` and `version` ride along with the name. Both are already on
-      // hand — `listApplicationEntries` built the path to read the bundle, and
-      // the plist is one file read — and without them the UI can list an app
-      // but not say anything about it or act on it.
-      const apps = listApplicationEntries()
-        .map(({ name, appPath, plistPath }) => ({
-          name,
-          appPath,
-          version: readAppVersion(plistPath),
-          sizeBytes: null as number | null,
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name));
-      systemAppsListCache.set('apps', apps);
-      return Response.json({ success: true, apps, sizesPending: true, cached: false });
-    }
-
-    const cached = systemAppsSizesCache.get('apps');
-    if (cached) return Response.json({ success: true, apps: cached, sizesPending: false, cached: true });
-
-    const apps: { name: string, appPath: string, version: string, sizeBytes: number }[] = [];
-    const appDirs = ['/Applications', path.join(HOME, 'Applications')];
-    const seen = new Set<string>();
-    try {
-      for (const dir of appDirs) {
-        let entries: string[] = [];
-        try {
-          entries = fs.readdirSync(dir).filter((e: string) => e.endsWith('.app')).sort();
-        }
-        catch {
-          continue;
-        }
-        const BATCH = 10;
-        for (let i = 0; i < entries.length; i += BATCH) {
-          const batch = entries.slice(i, i + BATCH).filter((entry) => {
-            const name = entry.replace(/\.app$/, '');
-            if (seen.has(name)) return false;
-            seen.add(name);
-            return true;
-          });
-          const results = await Promise.all(
-            batch.map(async (entry: string) => {
-              const name = entry.replace(/\.app$/, '');
-              const appPath = path.resolve(dir, entry);
-              let sizeBytes = 0;
-              try {
-                sizeBytes = await getDirSize(appPath);
-              }
-              catch {}
-              return {
-                name,
-                appPath,
-                version: readAppVersion(path.join(appPath, 'Contents', 'Info.plist')),
-                sizeBytes,
-              };
-            }),
-          );
-          apps.push(...results);
-        }
-      }
-      apps.sort((a, b) => a.name.localeCompare(b.name));
-    }
-    catch {}
-    systemAppsSizesCache.set('apps', apps);
-    return Response.json({ success: true, apps, sizesPending: false, cached: false });
   });
 
   // ── Open System Settings → Software Update ───────────────────
@@ -2481,7 +2320,7 @@ export default async function (router: Router) {
   /**
    * Installed third-party apps.
    *
-   * Two-phase like `/system-apps`: the list renders immediately, and `sizes`
+   * Two phases: the list renders immediately, and `sizes`
    * asks for the `du` pass separately. Sizing 120 bundles up front is seconds
    * of work before anything appears on screen.
    */
