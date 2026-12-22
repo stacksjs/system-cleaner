@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import process from 'node:process'
 import { createPackageJobs, failureLine, lastLine } from '../app/Support/Packages/jobs'
 
 /**
@@ -22,7 +23,8 @@ async function until(check: () => boolean): Promise<void> {
   expect(check()).toBe(true)
 }
 
-describe('package jobs', () => {
+// Homebrew and Pantry, run through /bin/sh. Windows has none of the three.
+describe.skipIf(process.platform === 'win32')('package jobs', () => {
   it('answers before the upgrade is done and reports the result later', async () => {
     const jobs = createPackageJobs()
     const settled: string[] = []
