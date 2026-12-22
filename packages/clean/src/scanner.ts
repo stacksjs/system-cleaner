@@ -43,8 +43,8 @@ export async function scanTarget(target: CleanTarget): Promise<CleanScanResult> 
   // cleanable.
   if (stat.isDirectory()) {
     try {
-      const dh = fs.opendirSync(target.path)
-      dh.closeSync()
+      const dh = await fs.promises.opendir(target.path)
+      await dh.close()
     }
     catch (err) {
       const code = (err as NodeJS.ErrnoException)?.code
@@ -64,7 +64,7 @@ export async function scanTarget(target: CleanTarget): Promise<CleanScanResult> 
   let itemCount = 0
 
   try {
-    itemCount = fs.readdirSync(target.path).length
+    itemCount = (await fs.promises.readdir(target.path)).length
   }
   catch {
     // Can't read directory contents

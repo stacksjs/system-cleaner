@@ -39,13 +39,20 @@ export async function cleanDsStoreFiles(): Promise<{ removed: number, errors: nu
   let removed = 0
   let errors = 0
 
-  for (const p of paths) {
-    try {
-      fs.unlinkSync(p)
-      removed++
-    }
-    catch {
-      errors++
+  const BATCH_SIZE = 16
+  for (let i = 0; i < paths.length; i += BATCH_SIZE) {
+    const results = await Promise.all(paths.slice(i, i + BATCH_SIZE).map(async (p) => {
+      try {
+        await fs.promises.unlink(p)
+        return true
+      }
+      catch {
+        return false
+      }
+    }))
+    for (const ok of results) {
+      if (ok) removed++
+      else errors++
     }
   }
 
@@ -54,7 +61,8 @@ export async function cleanDsStoreFiles(): Promise<{ removed: number, errors: nu
 
 /**
  * Find and remove incomplete downloads (.download, .crdownload, .part).
- * Checks lsof to skip actively downloading files (matching Mole's safety).
+ * Checks lsof in a single batched invocation to skip actively downloading
+ * files without spawning one subprocess per file.
  */
 export async function findIncompleteDownloads(): Promise<{ path: string, name: string, sizeBytes: number }[]> {
   const downloadsDir = path.join(HOME, 'Downloads')
@@ -66,16 +74,29 @@ export async function findIncompleteDownloads(): Promise<{ path: string, name: s
   if (!result.ok || !result.stdout)
     return []
 
+  const candidates = result.stdout.split('\n').filter(Boolean)
+  if (candidates.length === 0)
+    return []
+
+  const openPaths = new Set<string>()
+  const LSOF_BATCH = 50
+  for (let i = 0; i < candidates.length; i += LSOF_BATCH) {
+    const escaped = candidates.slice(i, i + LSOF_BATCH).map(p => shellEscape(p)).join(' ')
+    const lsofResult = await exec(`lsof -F n -- ${escaped} 2>/dev/null`, { timeout: 5000 })
+    if (lsofResult.stdout) {
+      for (const line of lsofResult.stdout.split('\n')) {
+        if (line.startsWith('n') && line.length > 1)
+          openPaths.add(line.slice(1))
+      }
+    }
+  }
+
   const files: { path: string, name: string, sizeBytes: number }[] = []
-
-  for (const filePath of result.stdout.split('\n').filter(Boolean)) {
-    // Check if file is currently open (active download)
-    const lsofResult = await exec(`lsof -F n -- ${shellEscape(filePath)} 2>/dev/null`, { timeout: 2000 })
-    if (lsofResult.ok && lsofResult.stdout)
-      continue // Skip active downloads
-
+  await Promise.all(candidates.map(async (filePath) => {
+    if (openPaths.has(filePath))
+      return // Skip active downloads
     try {
-      const stat = fs.statSync(filePath)
+      const stat = await fs.promises.stat(filePath)
       files.push({
         path: filePath,
         name: path.basename(filePath),
@@ -83,7 +104,7 @@ export async function findIncompleteDownloads(): Promise<{ path: string, name: s
       })
     }
     catch { /* skip */ }
-  }
+  }))
 
   return files
 }
@@ -96,14 +117,14 @@ export async function cleanIncompleteDownloads(): Promise<{ removed: number, fre
   let removed = 0
   let freedBytes = 0
 
-  for (const file of files) {
+  await Promise.all(files.map(async (file) => {
     try {
-      fs.unlinkSync(file.path)
+      await fs.promises.unlink(file.path)
       removed++
       freedBytes += file.sizeBytes
     }
     catch { /* skip */ }
-  }
+  }))
 
   return { removed, freedBytes }
 }

@@ -100,6 +100,8 @@ export function extensionSize(target: string): number {
     }
 
     for (const entry of entries) {
+      if (entry.isSymbolicLink())
+        continue
       const full = path.join(dir, entry.name)
       try {
         if (entry.isDirectory())
