@@ -177,6 +177,12 @@ export const DEFAULT_PROJECT_ROOTS: string[] = [
   'Documents',
 ].map(dir => path.join(HOME, dir))
 
+export interface ArtifactScanCallbacks {
+  onProgress?: (info: { root: string, visited: number, found: number }) => void
+  onBatch?: (batch: ProjectArtifact[]) => void
+  signal?: AbortSignal
+}
+
 export async function findProjectArtifacts(
   searchPaths: string[] = DEFAULT_PROJECT_ROOTS,
   maxDepth = 4,
@@ -186,51 +192,60 @@ export async function findProjectArtifacts(
    * megabyte — a list nobody can read, hiding the dozen entries that matter.
    */
   minSizeBytes = 1_000_000,
+  callbacks?: ArtifactScanCallbacks,
 ): Promise<ProjectArtifact[]> {
-  const artifacts: ProjectArtifact[] = []
+  const allSized: ProjectArtifact[] = []
+  const seenPaths = new Set<string>()
   const patterns = getProjectArtifactPatterns()
   const patternNames = new Set(patterns.map(p => p.dirName))
 
   const walkState = { visited: 0 }
   for (const searchPath of searchPaths) {
+    if (callbacks?.signal?.aborted)
+      break
     if (!pathExists(searchPath))
       continue
-    await scanForArtifacts(searchPath, 0, maxDepth, patternNames, patterns, artifacts, walkState)
+    callbacks?.onProgress?.({ root: searchPath, visited: walkState.visited, found: allSized.length })
+    const rootArtifacts: ProjectArtifact[] = []
+    await scanForArtifacts(searchPath, 0, maxDepth, patternNames, patterns, rootArtifacts, walkState, callbacks?.signal)
+
+    const fresh = rootArtifacts.filter((a) => {
+      if (seenPaths.has(a.path))
+        return false
+      seenPaths.add(a.path)
+      return true
+    })
+    if (fresh.length === 0)
+      continue
+
+    // Size each root's candidates immediately and stream them to the UI so
+    // findings appear within the first second instead of waiting for every root.
+    const measured = await getDirSizes(fresh.map(a => a.path), 10_000)
+    for (const artifact of fresh) {
+      artifact.sizeBytes = measured[artifact.path] ?? 0
+      artifact.sizeFormatted = formatBytes(artifact.sizeBytes)
+    }
+
+    const sized = fresh.filter(a => a.sizeBytes >= minSizeBytes)
+    if (sized.length === 0)
+      continue
+
+    // Ask git in one batch per root so tracked/unverified directories are gated
+    // before they ever reach the UI.
+    const disposition = await classifyByGit(sized.map(a => a.path))
+    for (const artifact of sized) {
+      artifact.git = disposition.get(artifact.path) ?? 'unknown'
+      if (refusesDeletion(artifact.git))
+        artifact.risk = 'blocked'
+    }
+
+    sized.sort((a, b) => b.sizeBytes - a.sizeBytes)
+    allSized.push(...sized)
+    callbacks?.onBatch?.(sized)
+    callbacks?.onProgress?.({ root: searchPath, visited: walkState.visited, found: allSized.length })
   }
 
-  // Size every candidate through batched `du -sk -- ...` calls (or the
-  // portable async sizer on Windows/App Store), avoiding one `sh + du + cut`
-  // pipeline per candidate while keeping concurrency bounded.
-  const measured = await getDirSizes(artifacts.map(a => a.path), 10_000)
-  for (const artifact of artifacts) {
-    artifact.sizeBytes = measured[artifact.path] ?? 0
-    artifact.sizeFormatted = formatBytes(artifact.sizeBytes)
-  }
-
-  // Ask git last, in one batch, after the size filter has already thinned the
-  // list. Two subprocesses per repository instead of two per candidate: a
-  // machine with 2,606 matches would otherwise pay five thousand spawns to
-  // answer a question that batches into a few dozen.
-  //
-  // The name said `build output`; git gets to say otherwise. On the machine
-  // this was written against it overruled the pattern 48 times, including a
-  // source directory called `build`, a committed GitHub Action bundle, and
-  // the test fixtures every language runtime ships inside `node_modules`.
-  const sized = artifacts.filter(a => a.sizeBytes >= minSizeBytes)
-  const disposition = await classifyByGit(sized.map(a => a.path))
-  for (const artifact of sized) {
-    artifact.git = disposition.get(artifact.path) ?? 'unknown'
-    // `unknown` blocks as firmly as `tracked`. git not answering is not
-    // evidence that nothing is tracked, and treating it as such is how the
-    // gate silently stopped existing on a repository with a corrupt index.
-    if (refusesDeletion(artifact.git))
-      artifact.risk = 'blocked'
-    // `unversioned` stays on its pattern risk. Outside a repository there is
-    // nothing to appeal to, and refusing everything there would exclude the
-    // scratch checkouts and downloaded source trees that hold the most junk.
-  }
-
-  return sized.sort((a, b) => b.sizeBytes - a.sizeBytes)
+  return allSized.sort((a, b) => b.sizeBytes - a.sizeBytes)
 }
 
 /**
@@ -254,8 +269,9 @@ async function scanForArtifacts(
   patterns: { dirName: string, type: string, label: string, risk: 'safe' | 'caution' }[],
   artifacts: ProjectArtifact[],
   walkState: { visited: number },
+  signal?: AbortSignal,
 ): Promise<void> {
-  if (depth > maxDepth)
+  if (depth > maxDepth || signal?.aborted)
     return
 
   if (++walkState.visited % WALK_YIELD_EVERY === 0)
@@ -338,7 +354,7 @@ async function scanForArtifacts(
     for (let i = 0; i < subdirs.length; i += WALK_CONCURRENCY) {
       await Promise.all(
         subdirs.slice(i, i + WALK_CONCURRENCY).map(sub =>
-          scanForArtifacts(sub, depth + 1, maxDepth, patternNames, patterns, artifacts, walkState),
+          scanForArtifacts(sub, depth + 1, maxDepth, patternNames, patterns, artifacts, walkState, signal),
         ),
       )
     }

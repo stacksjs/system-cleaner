@@ -199,9 +199,71 @@ function cancelScanPage(page: ScanPage, kind: ScanKind): void {
   void scanSessions.cancel(kind).catch(error => page.toast(error.message || 'Could not cancel scan', 'error'))
 }
 
+/** Consume progressive NDJSON scan records (progress, batches, and completion). */
+async function streamScanRecords(
+  endpoint: string,
+  data: Record<string, unknown>,
+  onRecord: (record: Record<string, unknown>) => void,
+  externalSignal?: AbortSignal,
+): Promise<Record<string, unknown>> {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...data, stream: true }),
+    signal: externalSignal,
+  })
+  if (!response.ok)
+    throw new Error(`HTTP ${response.status}`)
+
+  const contentType = response.headers.get('content-type') || ''
+  if (!contentType.includes('ndjson') || !response.body) {
+    const json = await response.json() as Record<string, unknown>
+    onRecord({ ...json, complete: true })
+    return json
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let pending = ''
+  let finalRecord: Record<string, unknown> | undefined
+  const handleLine = (line: string) => {
+    const trimmed = line.trim()
+    if (!trimmed) return
+    let record: Record<string, unknown>
+    try { record = JSON.parse(trimmed) as Record<string, unknown> }
+    catch { return }
+    onRecord(record)
+    if (record.complete) finalRecord = record
+  }
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      pending += decoder.decode(value, { stream: !done })
+      let end: number
+      while ((end = pending.indexOf('\n')) >= 0) {
+        handleLine(pending.slice(0, end))
+        pending = pending.slice(end + 1)
+      }
+      if (done) {
+        if (pending.trim()) handleLine(pending)
+        break
+      }
+    }
+  }
+  finally {
+    try { reader.releaseLock() }
+    catch {}
+  }
+  if (!finalRecord)
+    throw new Error('Scan stream ended before completion')
+  return finalRecord
+}
+
 declare global {
   interface Window {
     streamMeasurements: typeof streamMeasurements
+    streamScanRecords: typeof streamScanRecords
     scanSessions: ScanSessions
     attachScanPage: typeof attachScanPage
     startScanPage: typeof startScanPage
@@ -209,6 +271,7 @@ declare global {
   }
 }
 window.streamMeasurements = streamMeasurements
+window.streamScanRecords = streamScanRecords
 window.scanSessions = scanSessions
 window.attachScanPage = attachScanPage
 window.startScanPage = startScanPage

@@ -1935,18 +1935,10 @@ export default async function (router: Router) {
   // machine this was written against the fixed table offered 6.3 GB while 50.8
   // GB sat in 162 of these directories.
   await router.post('/project-artifacts', async (req: Request) => {
-    const body = await readJsonBody<{ refresh?: unknown }>(req);
+    const body = await readJsonBody<{ refresh?: unknown, stream?: unknown }>(req);
     if (body === null) return badJson();
 
-    if (body.refresh !== true) {
-      const hit = projectArtifactsCache.get('artifacts');
-      if (hit) return Response.json({ success: true, ...hit, cached: true });
-    }
-
-    const found = await coalesce('project-artifacts', () => findProjectArtifacts());
-    // `lastModified` is a Date and would serialize to an ISO string the UI has
-    // no use for; the rest is already JSON-shaped.
-    const artifacts = found.map(a => ({
+    const formatArtifact = (a: Awaited<ReturnType<typeof findProjectArtifacts>>[number]) => ({
       path: a.path,
       name: path.basename(a.path),
       project: a.projectName,
@@ -1955,7 +1947,89 @@ export default async function (router: Router) {
       risk: a.risk,
       sizeBytes: a.sizeBytes,
       sizeFormatted: a.sizeFormatted,
-    }));
+    });
+
+    if (body.refresh !== true) {
+      const hit = projectArtifactsCache.get('artifacts');
+      if (hit) {
+        if (body.stream === true) {
+          return new Response(`${JSON.stringify({ success: true, ...hit, cached: true, complete: true })}\n`, {
+            headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'private, no-store' },
+          });
+        }
+        return Response.json({ success: true, ...hit, cached: true });
+      }
+    }
+
+    if (body.stream === true) {
+      const encoder = new TextEncoder();
+      const abortController = new AbortController();
+      let closed = false;
+      return new Response(new ReadableStream({
+        async start(controller) {
+          const send = (record: Record<string, unknown>) => {
+            if (closed || abortController.signal.aborted) return;
+            try {
+              controller.enqueue(encoder.encode(`${JSON.stringify(record)}\n`));
+            }
+            catch {
+              closed = true;
+              abortController.abort();
+            }
+          };
+          try {
+            let totalBytes = 0;
+            let safeBytes = 0;
+            const found = await findProjectArtifacts(undefined, undefined, undefined, {
+              signal: abortController.signal,
+              onProgress: info => send({
+                progress: {
+                  root: info.root.startsWith(`${HOME}/`) ? `~${info.root.slice(HOME.length)}` : info.root,
+                  visited: info.visited,
+                  found: info.found,
+                },
+              }),
+              onBatch: (batch) => {
+                const formatted = batch.map(formatArtifact);
+                for (const item of formatted) {
+                  totalBytes += item.sizeBytes;
+                  if (item.risk === 'safe') safeBytes += item.sizeBytes;
+                }
+                send({ batch: formatted, totalBytes, safeBytes });
+              },
+            });
+            const artifacts = found.map(formatArtifact);
+            const payload = {
+              artifacts,
+              totalBytes: found.reduce((n, a) => n + a.sizeBytes, 0),
+              safeBytes: found.filter(a => a.risk === 'safe').reduce((n, a) => n + a.sizeBytes, 0),
+            };
+            if (!abortController.signal.aborted)
+              projectArtifactsCache.set('artifacts', payload);
+            send({ success: true, ...payload, cached: false, complete: true });
+          }
+          catch (err) {
+            send({ success: false, complete: true, error: err instanceof Error ? err.message : 'Scan failed' });
+          }
+          finally {
+            if (!closed) {
+              closed = true;
+              try {
+                controller.close();
+              }
+              catch {}
+            }
+          }
+        },
+        cancel() {
+          closed = true;
+          abortController.abort();
+        },
+      }), { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'private, no-store' } });
+    }
+
+    const found = await coalesce('project-artifacts', () => findProjectArtifacts());
+    const artifacts = found.map(formatArtifact);
     const totalBytes = found.reduce((n, a) => n + a.sizeBytes, 0);
     const safeBytes = found.filter(a => a.risk === 'safe').reduce((n, a) => n + a.sizeBytes, 0);
 
@@ -2674,21 +2748,28 @@ export default async function (router: Router) {
    */
   await router.post('/orphaned-data', async (req: Request) => {
     let refresh = false;
+    let stream = false;
     try {
       const text = await req.text();
       if (text.trim()) {
-        const parsed = JSON.parse(text) as { refresh?: unknown };
+        const parsed = JSON.parse(text) as { refresh?: unknown, stream?: unknown };
         refresh = parsed?.refresh === true;
+        stream = parsed?.stream === true;
       }
     }
     catch { /* empty or non-JSON body defaults to cached lookup */ }
     if (refresh) orphanCache.clear();
     const cached = orphanCache.get('orphans');
-    if (cached) return Response.json({ success: true, ...cached, cached: true });
+    if (cached) {
+      if (stream) {
+        return new Response(`${JSON.stringify({ success: true, ...cached, cached: true, complete: true })}\n`, {
+          headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'private, no-store' },
+        });
+      }
+      return Response.json({ success: true, ...cached, cached: true });
+    }
 
-    const [items, protectedPaths] = await coalesce('orphaned-data', () => Promise.all([findOrphanedAppData(), protectedPathSet()]));
-
-    const rows = items.map(item => ({
+    const formatOrphan = (item: Awaited<ReturnType<typeof findOrphanedAppData>>[number], protectedPaths: Set<string>) => ({
       path: item.path,
       displayPath: item.path.startsWith(`${HOME}/`) ? `~${item.path.slice(HOME.length)}` : item.path,
       name: path.basename(item.path),
@@ -2696,12 +2777,66 @@ export default async function (router: Router) {
       type: item.type,
       sizeBytes: item.sizeBytes,
       daysSinceModified: item.daysSinceModified,
-      // Application Support and Containers can hold the only copy of
-      // something; the UI must not pre-select these the way it can a cache.
       holdsUserData: item.holdsUserData,
       protected: protectedPaths.has(path.resolve(item.path)),
-    }));
+    });
 
+    if (stream) {
+      const encoder = new TextEncoder();
+      const abortController = new AbortController();
+      let closed = false;
+      return new Response(new ReadableStream({
+        async start(controller) {
+          const send = (record: Record<string, unknown>) => {
+            if (closed || abortController.signal.aborted) return;
+            try {
+              controller.enqueue(encoder.encode(`${JSON.stringify(record)}\n`));
+            }
+            catch {
+              closed = true;
+              abortController.abort();
+            }
+          };
+          try {
+            const protectedPaths = await protectedPathSet();
+            let totalBytes = 0;
+            const items = await findOrphanedAppData({
+              signal: abortController.signal,
+              onProgress: info => send({ progress: info }),
+              onBatch: (batch) => {
+                const formatted = batch.map(item => formatOrphan(item, protectedPaths));
+                for (const row of formatted) totalBytes += row.sizeBytes;
+                send({ batch: formatted, totalBytes });
+              },
+            });
+            const rows = items.map(item => formatOrphan(item, protectedPaths));
+            const payload = { items: rows, totalBytes: rows.reduce((sum, row) => sum + row.sizeBytes, 0) };
+            if (!abortController.signal.aborted)
+              orphanCache.set('orphans', payload);
+            send({ success: true, ...payload, cached: false, complete: true });
+          }
+          catch (err) {
+            send({ success: false, complete: true, error: err instanceof Error ? err.message : 'Scan failed' });
+          }
+          finally {
+            if (!closed) {
+              closed = true;
+              try {
+                controller.close();
+              }
+              catch {}
+            }
+          }
+        },
+        cancel() {
+          closed = true;
+          abortController.abort();
+        },
+      }), { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'private, no-store' } });
+    }
+
+    const [items, protectedPaths] = await coalesce('orphaned-data', () => Promise.all([findOrphanedAppData(), protectedPathSet()]));
+    const rows = items.map(item => formatOrphan(item, protectedPaths));
     const payload = {
       items: rows,
       totalBytes: rows.reduce((sum, row) => sum + row.sizeBytes, 0),

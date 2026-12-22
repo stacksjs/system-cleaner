@@ -142,7 +142,13 @@ const ORPHAN_DIRS: OrphanDir[] = [
  * Find orphaned app data — caches, logs, saved states for apps no longer installed.
  * Uses shellEscape to prevent command injection from bundle IDs.
  */
-export async function findOrphanedAppData(): Promise<OrphanedItem[]> {
+export interface OrphanScanCallbacks {
+  onProgress?: (info: { checked: number, total: number, found: number }) => void
+  onBatch?: (batch: OrphanedItem[]) => void
+  signal?: AbortSignal
+}
+
+export async function findOrphanedAppData(callbacks?: OrphanScanCallbacks): Promise<OrphanedItem[]> {
   const installed = await getInstalledApps()
   const now = Date.now()
   const orphans: OrphanedItem[] = []
@@ -237,6 +243,8 @@ export async function findOrphanedAppData(): Promise<OrphanedItem[]> {
   // instead of waiting sequentially on each `mdfind` + `du`.
   const CANDIDATE_BATCH = 8
   for (let i = 0; i < candidates.length; i += CANDIDATE_BATCH) {
+    if (callbacks?.signal?.aborted)
+      break
     const batch = candidates.slice(i, i + CANDIDATE_BATCH)
     const resolved = await Promise.all(batch.map(async (candidate): Promise<OrphanedItem | null> => {
       const query = candidate.dir.nameKind === 'bundle-id'
@@ -262,10 +270,16 @@ export async function findOrphanedAppData(): Promise<OrphanedItem[]> {
         holdsUserData: candidate.dir.holdsUserData,
       }
     }))
+    const batchItems: OrphanedItem[] = []
     for (const item of resolved) {
-      if (item)
+      if (item) {
         orphans.push(item)
+        batchItems.push(item)
+      }
     }
+    if (batchItems.length > 0)
+      callbacks?.onBatch?.(batchItems)
+    callbacks?.onProgress?.({ checked: Math.min(candidates.length, i + batch.length), total: candidates.length, found: orphans.length })
   }
 
   return orphans.sort((a, b) => b.sizeBytes - a.sizeBytes)
