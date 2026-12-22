@@ -277,13 +277,14 @@ async function install(): Promise<void> {
   })
   // Keep the full app's ordinary launch experience. Closing it leaves this
   // native tray page alive; reopening reuses the named window and its state.
-  if (new URLSearchParams(location.search).has('updated')) {
+  const launchParams = new URLSearchParams(location.search)
+  if (launchParams.has('updated')) {
     await app.showDockIcon()
     await openSettings('software-update')
     hide()
   }
   else {
-    await openApp('/app')
+    await openApp(launchParams.get('splash') === '1' ? '/app?splash=1' : '/app')
   }
 }
 

@@ -23,11 +23,13 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
-import { bundleLayout, dataDir as dataDirFor, runtimeSupports as probeRuntime, windowArgs } from './bundle'
+import { bundleLayout, dataDir as dataDirFor, runtimeSupports as probeRuntime, splashArgs, windowArgs } from './bundle'
 import { createAgentSupervisor } from '../Support/Runtime/agent-supervisor'
 import { createProcessShutdown } from '../Support/Runtime/process-shutdown'
-// Runs at compile time; the key is inlined as a literal (see bughq-key.ts).
+// Runs at compile time; values are inlined as literals (see bughq-key.ts & app-version.ts).
+import { appBuildVersion } from './app-version' with { type: 'macro' }
 import { bughqBuildKey } from './bughq-key' with { type: 'macro' }
+import { renderSplashHtml } from './splash'
 import { readRememberedPort, rememberPort } from '../Support/Runtime/agent-port'
 import { newSessionValues } from '../Support/Runtime/agent-session'
 import { withToolFolders } from '../Support/Runtime/tool-path'
@@ -82,6 +84,10 @@ const APP_NAME = 'SystemCleaner'
 /** How long the server gets to bind and answer before the launcher gives up. */
 const STARTUP_TIMEOUT_MS = 20_000
 const POLL_INTERVAL_MS = 100
+/** Keep the native splash visible long enough to feel intentional, never stuck. */
+const SPLASH_MIN_VISIBLE_MS = 850
+const SPLASH_MAX_WAIT_MS = 4_500
+const SPLASH_POLL_MS = 60
 
 /**
  * The platform this bundle was assembled for.
@@ -136,6 +142,56 @@ for (const [label, target] of [
 }
 
 fs.mkdirSync(dataDir, { recursive: true })
+
+const afterUpdate = platform === 'darwin' && process.argv.includes('--updated')
+const splashEnabled = !craftBackend && !afterUpdate && process.env.SYSTEM_CLEANER_NO_SPLASH !== '1'
+const supportsFlag = (flag: string): boolean => probeRuntime(craftBinary, flag)
+
+let splash: Bun.Subprocess | null = null
+let splashStartedAt = 0
+
+function closeSplash(): void {
+  if (!splash) return
+  const active = splash
+  splash = null
+  try { active.kill('SIGTERM') }
+  catch {}
+}
+
+if (splashEnabled) {
+  try {
+    const splashFile = path.join(dataDir, 'splash.html')
+    const splashHtml = renderSplashHtml({
+      appName: APP_NAME,
+      version: appBuildVersion(),
+      platform,
+      vibrant: platform === 'darwin' && supportsFlag('--web-window-material'),
+    })
+    fs.writeFileSync(splashFile, splashHtml, 'utf8')
+    const args = splashArgs(platform, {
+      htmlFile: splashFile,
+      html: splashHtml,
+      title: APP_NAME,
+      width: 420,
+      height: 284,
+      cornerRadius: 20,
+    }, supportsFlag)
+    if (args) {
+      splashStartedAt = Date.now()
+      splash = Bun.spawn([craftBinary, ...args], {
+        stdin: 'ignore',
+        stdout: 'ignore',
+        stderr: 'ignore',
+        windowsHide: true,
+        env: { ...process.env },
+      })
+    }
+  }
+  catch {
+    // A splash screen must never prevent the app itself from launching.
+    closeSplash()
+  }
+}
 
 /**
  * In the App Store edition, where the agent looks for the person's files.
@@ -328,15 +384,18 @@ const shutdown = createProcessShutdown(() => {
   const list = []
   if (currentAgent) list.push(currentAgent)
   if (craft) list.push(craft)
+  if (splash) list.push(splash)
   return list
 })
 
 process.on('exit', () => {
+  closeSplash()
   supervisor.stop()
   shutdown.force()
 })
 process.on('uncaughtException', (err) => {
   console.error(`[${APP_NAME}] fatal launcher error:`, err)
+  closeSplash()
   supervisor.stop()
   shutdown.force()
   process.exit(1)
@@ -346,6 +405,7 @@ process.on('unhandledRejection', (reason) => {
 })
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   process.on(signal, () => {
+    closeSplash()
     supervisor.stop()
     void shutdown.stop().finally(() => process.exit(0))
   })
@@ -357,12 +417,12 @@ try {
   port = started.port
 }
 catch (error) {
+  closeSplash()
   supervisor.stop()
   shutdown.force()
   fail(error instanceof Error ? error.message : String(error))
 }
 
-const afterUpdate = platform === 'darwin' && process.argv.includes('--updated')
 rememberPort(portFile, port)
 
 if (craftBackend) {
@@ -381,11 +441,13 @@ if (craftBackend) {
   process.exit(0)
 }
 
+const fallbackInWindowSplash = splashEnabled && !splash
+const extraParams = `${afterUpdate ? '&updated=1' : ''}${fallbackInWindowSplash ? '&splash=1' : ''}`
 windowOpened = true
 craft = Bun.spawn([
   craftBinary,
   ...windowArgs(platform, {
-    url: `http://127.0.0.1:${port}/app${platform === 'darwin' ? '/tray' : ''}?session=${session.code}${afterUpdate ? '&updated=1' : ''}`,
+    url: `http://127.0.0.1:${port}/app${platform === 'darwin' ? '/tray' : ''}?session=${session.code}${extraParams}`,
     title: APP_NAME,
     width: platform === 'darwin' ? 352 : 1400,
     height: platform === 'darwin' ? 424 : 900,
@@ -396,7 +458,7 @@ craft = Bun.spawn([
     // sequence after it already wanted: the agent is stopped when the app is
     // really going away, not when its window happens to be shut.
     tray: true,
-  }, flag => probeRuntime(craftBinary, flag)),
+  }, supportsFlag),
 ], {
   stdin: 'inherit',
   stdout: 'inherit',
@@ -406,9 +468,33 @@ craft = Bun.spawn([
   // fresh console for such a child unless told not to - which would put a
   // command prompt on screen beside the app window. Ignored on POSIX.
   windowsHide: true,
+  env: { ...process.env },
 })
 
+if (splash) {
+  void (async () => {
+    const deadline = Date.now() + SPLASH_MAX_WAIT_MS
+    while (splash && Date.now() < deadline) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/__splash-ready`)
+        if (res.ok) {
+          const body = await res.json() as { ready?: boolean }
+          if (body.ready)
+            break
+        }
+      }
+      catch {}
+      await Bun.sleep(SPLASH_POLL_MS)
+    }
+    const remainingMin = SPLASH_MIN_VISIBLE_MS - (Date.now() - splashStartedAt)
+    if (splash && remainingMin > 0)
+      await Bun.sleep(remainingMin)
+    closeSplash()
+  })()
+}
+
 const code = await craft.exited
+closeSplash()
 supervisor.stop()
 await shutdown.stop()
 process.exit(code)

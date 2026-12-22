@@ -261,6 +261,7 @@ export async function startAgentServer(options: AgentServerOptions) {
   // instance answered the first miss with a 404 and every later one with a
   // 500 when Bun found its body already consumed.
   const notFound = (): Response => new Response('Not found', { status: 404 })
+  let splashReady = false
 
   // A port that is asked for and refused is not fatal — see `runAgent` for why
   // the launcher asks for one at all. Anything else is a real failure and is
@@ -301,11 +302,38 @@ export async function startAgentServer(options: AgentServerOptions) {
       if (url.pathname === '/__health')
         return new Response('ok')
 
+      if (url.pathname === '/__splash-ready') {
+        if (req.method === 'POST') {
+          const origin = req.headers.get('origin')
+          const fetchSite = req.headers.get('sec-fetch-site')?.toLowerCase()
+          if ((origin && origin !== url.origin) || fetchSite === 'cross-site')
+            return Response.json({ success: false, error: 'Cross-origin request rejected' }, { status: 403 })
+          if (session && !session.allows(req, url))
+            return Response.json({ success: false, error: 'Unauthorized' }, { status: 401 })
+          splashReady = true
+          return new Response(null, { status: 204, headers: securityHeaders })
+        }
+        return Response.json({ ready: splashReady }, {
+          headers: { ...securityHeaders, 'Cache-Control': 'no-store' },
+        })
+      }
+
       // An agent started by hand has no session to check, and no page at `/`.
-      if (!session && url.pathname === '/' && url.searchParams.has('session'))
-        return Response.redirect(new URL('/app', url).href, 302)
+      if (!session && url.pathname === '/' && url.searchParams.has('session')) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            'Location': new URL('/app', url).href,
+            'Set-Cookie': 'sc_splash=1; Path=/app; SameSite=Lax',
+          },
+        })
+      }
       const opened = session?.open(req, url)
-      if (opened) return opened
+      if (opened) {
+        if (url.pathname === '/' && opened.status === 302)
+          opened.headers.append('Set-Cookie', 'sc_splash=1; Path=/app; SameSite=Lax')
+        return opened
+      }
 
       if (url.pathname.startsWith('/api/')) {
         // Reject cross-origin requests from arbitrary web pages trying to reach

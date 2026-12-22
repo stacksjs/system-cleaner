@@ -19,6 +19,7 @@ const localAgent = isLocalAgent()
     appearance: { key: 'sidebarStyle', attribute: 'appearance', allowed: ['macos'], default: 'macos' },
     colorMode: { key: 'colorMode', attribute: 'color-mode', default: 'system' },
   })
+  <script src="/splash.js"></script>
   <link rel="stylesheet" href="/app-theme.css">
   <link rel="stylesheet" href="/removal-activity.css">
   <script src="/bughq.js" data-stx-persist></script>
@@ -1465,6 +1466,138 @@ const localAgent = isLocalAgent()
       outline-offset: -2px;
       background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
     }
+
+    /* ---------- In-window launch splash ---------- */
+    .app-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: var(--app-bg);
+      color: var(--ink);
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: default;
+      opacity: 1;
+      transition: opacity .32s cubic-bezier(.2, .8, .2, 1), transform .32s cubic-bezier(.2, .8, .2, 1);
+    }
+    :root[data-craft-native-sidebar] .app-splash {
+      background: color-mix(in srgb, var(--app-bg) 88%, transparent);
+    }
+    :root[data-app-splash='active'] .app-splash,
+    :root[data-app-splash='leaving'] .app-splash {
+      display: flex;
+    }
+    :root[data-app-splash='leaving'] .app-splash {
+      opacity: 0;
+      transform: scale(1.015);
+      pointer-events: none;
+    }
+    .app-splash-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 36px 40px 28px;
+      min-width: 340px;
+      border-radius: 22px;
+      background: color-mix(in srgb, var(--surface) 78%, transparent);
+      box-shadow: 0 22px 60px rgba(0, 0, 0, .14), inset 0 0 0 .5px var(--line);
+    }
+    :root.dark .app-splash-card {
+      box-shadow: 0 26px 64px rgba(0, 0, 0, .48), inset 0 0 0 .5px var(--line);
+    }
+    .app-splash-icon {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 78px;
+      height: 78px;
+      border-radius: 19px;
+      background: linear-gradient(155deg, #6222c4 0%, #3a117d 56%, #1a063b 100%);
+      color: #ffffff;
+      box-shadow:
+        0 12px 28px rgba(34, 9, 63, .34),
+        inset 0 1px 0 rgba(255, 255, 255, .28),
+        inset 0 0 0 .75px rgba(255, 255, 255, .16);
+      overflow: hidden;
+      animation: app-splash-enter .4s cubic-bezier(.2, .85, .25, 1) both;
+    }
+    .app-splash-icon::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 82% 8%, rgba(210, 123, 255, .42) 0%, transparent 62%),
+        linear-gradient(180deg, rgba(255, 255, 255, .18) 0%, transparent 48%);
+      pointer-events: none;
+    }
+    .app-splash-icon .brand-mark { position: relative; z-index: 1; width: 48px; height: 48px; }
+    .app-splash-title {
+      margin-top: 16px;
+      font-family: -apple-system, 'SF Pro Display', BlinkMacSystemFont, system-ui, sans-serif;
+      font-size: 20px;
+      font-weight: 650;
+      letter-spacing: -.025em;
+      line-height: 1.2;
+      color: var(--ink);
+    }
+    .app-splash-subtitle {
+      margin-top: 4px;
+      font-size: 12.5px;
+      color: var(--secondary);
+    }
+    .app-splash-progress {
+      margin-top: 22px;
+      width: 184px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .app-splash-track {
+      position: relative;
+      width: 100%;
+      height: 3.5px;
+      border-radius: 999px;
+      background: var(--track);
+      overflow: hidden;
+    }
+    .app-splash-bar {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 44%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #9b51ff, #6b24d6);
+      animation: app-splash-slide 1.25s cubic-bezier(.4, 0, .2, 1) infinite;
+    }
+    .app-splash-status { font-size: 11.5px; color: var(--secondary); }
+    .app-splash-foot {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 18px;
+      font-size: 11px;
+      color: var(--secondary);
+    }
+    .app-splash-foot span:first-child { width: 11px; height: 11px; }
+    @keyframes app-splash-enter {
+      from { opacity: 0; transform: scale(.92); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    @keyframes app-splash-slide {
+      0% { transform: translateX(-110%); }
+      55% { transform: translateX(135%); }
+      100% { transform: translateX(255%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .app-splash { transition: none; }
+      .app-splash-icon { animation: none; }
+      .app-splash-bar { animation: none; width: 62%; left: 19%; }
+    }
     @yield('styles')
   </style>
 </head>
@@ -1472,6 +1605,7 @@ const localAgent = isLocalAgent()
 <div class='app-chrome'>
   <div class='app-body'>
     @if (localAgent)
+      <AppSplash />
       <AppRail active="@yield('nav')" />
       <div class='app-column'>
         <AppTopNav active="@yield('nav')" />

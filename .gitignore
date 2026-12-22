@@ -105,6 +105,7 @@ storage/framework/discovered-packages.json
 /public/removal-activity.js
 /public/settings-panel.js
 /public/settings-window.js
+/public/splash.js
 /public/tray.js
 /public/vpn-panel.js
 /public/vpn-window.js

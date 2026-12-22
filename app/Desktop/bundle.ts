@@ -177,6 +177,70 @@ export interface WindowOptions {
   trayPopover?: boolean
 }
 
+export interface SplashOptions {
+  /** Path to the self-contained HTML splash file written in the app data dir. */
+  htmlFile?: string
+  /** Inline HTML fallback when the runtime supports `--html` but not `--html-file`. */
+  html?: string
+  title: string
+  width?: number
+  height?: number
+  cornerRadius?: number
+}
+
+/**
+ * The arguments that open the floating native splash window while the local
+ * agent boots and the main window paints.
+ *
+ * Returns `null` if the Craft runtime cannot render a frameless HTML splash
+ * cleanly — the caller then falls back to the in-window splash on `/app`.
+ */
+export function splashArgs(
+  platform: DesktopPlatform,
+  options: SplashOptions,
+  supports: (flag: string) => boolean,
+): string[] | null {
+  if (!supports('--frameless'))
+    return null
+
+  const args: string[] = []
+  if (options.htmlFile && supports('--html-file'))
+    args.push('--html-file', options.htmlFile)
+  else if (options.html && supports('--html'))
+    args.push('--html', options.html)
+  else
+    return null
+
+  args.push(
+    '--title',
+    options.title,
+    '--width',
+    String(options.width ?? 420),
+    '--height',
+    String(options.height ?? 284),
+    '--frameless',
+  )
+
+  if (supports('--no-resize'))
+    args.push('--no-resize')
+  if (supports('--always-on-top'))
+    args.push('--always-on-top')
+  if (supports('--no-devtools'))
+    args.push('--no-devtools')
+
+  if (platform === 'darwin') {
+    // Avoid a second Dock icon while the main Craft window is starting up.
+    if (supports('--hide-dock-icon'))
+      args.push('--hide-dock-icon')
+    if (supports('--corner-radius'))
+      args.push('--corner-radius', String(options.cornerRadius ?? 20))
+    if (supports('--web-window-material'))
+      args.push('--web-window-material')
+  }
+
+  return args
+}
+
 /**
  * The arguments that open the app's window.
  *
