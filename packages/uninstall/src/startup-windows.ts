@@ -105,16 +105,55 @@ export function parseStartupApproved(stdout: string): Map<string, boolean> {
  * The value is a command line: the program may be quoted, and arguments
  * follow it. Splitting on the first space would cut `C:\Program Files\...` in
  * half, which is most of what is in there.
+ *
+ * Without quotes the line alone cannot say where the program ends, so this
+ * does what Windows does: try the text before each space in turn, shortest
+ * first, and take the first that is a file. If none is (the program was
+ * removed), the text up to the first `.exe` is the best reading there is.
  */
-export function programFromCommand(command: string): string {
+export function programFromCommand(command: string, isFile: (candidate: string) => boolean = isExistingFile): string {
   const trimmed = command.trim()
   if (trimmed.startsWith('"')) {
     const closing = trimmed.indexOf('"', 1)
     if (closing > 0)
       return trimmed.slice(1, closing)
   }
+  const words = trimmed.split(' ')
+  for (let count = 1; count <= words.length; count++) {
+    const candidate = words.slice(0, count).join(' ')
+    if (isFile(candidate))
+      return candidate
+    // Windows supplies the extension when it was left off.
+    if (!path.win32.extname(candidate) && isFile(`${candidate}.exe`))
+      return `${candidate}.exe`
+  }
+
+  const named = EXECUTABLE.exec(trimmed)
+  if (named)
+    return named[0]
   const space = trimmed.indexOf(' ')
   return space > 0 ? trimmed.slice(0, space) : trimmed
+}
+
+/** Text up to and including the first executable name that ends a word. */
+const EXECUTABLE = /^.*?\.(?:exe|com|bat|cmd|scr)(?=\s|$)/i
+
+function isExistingFile(candidate: string): boolean {
+  try { return fs.statSync(candidate).isFile() }
+  catch { return false }
+}
+
+/**
+ * Whether a Run entry points at a program that is no longer there.
+ *
+ * Only when it is clear which file was meant. An unquoted `C:\Program Files\x`
+ * that names no executable reads as `C:\Program`, which is missing on every
+ * machine, and calling the entry dead would offer up one that works.
+ */
+export function isWindowsTargetMissing(command: string, isFile: (candidate: string) => boolean = isExistingFile): boolean {
+  const program = programFromCommand(command, isFile)
+  const certain = command.trim().startsWith('"') || EXECUTABLE.test(program)
+  return certain && path.win32.isAbsolute(program) && !isFile(program)
 }
 
 /** The registry locations Windows starts things from. */
@@ -175,7 +214,7 @@ async function regQuery(key: string): Promise<string | null> {
   try {
     // Spawned directly: `exec` wraps everything in `sh -c`, which Windows does
     // not have.
-    const proc = Bun.spawn(['reg.exe', 'query', key], { stdout: 'pipe', stderr: 'ignore' })
+    const proc = Bun.spawn(['reg.exe', 'query', key], { env: { ...process.env }, stdout: 'pipe', stderr: 'ignore' })
     const timer = setTimeout(() => proc.kill(), 5000)
     const stdout = await new Response(proc.stdout).text()
     const code = await proc.exited
@@ -225,7 +264,7 @@ export async function discoverWindowsStartup(): Promise<StartupItem[]> {
         program: entry.value,
         // `program` keeps the whole command line for display; the existence
         // check needs the executable on its own, without the arguments.
-        targetMissing: program !== '' && path.win32.isAbsolute(program) && !fs.existsSync(program),
+        targetMissing: isWindowsTargetMissing(entry.value),
       })
     }
   }
@@ -360,7 +399,7 @@ async function toggleRunEntry(
       '/d',
       data,
       '/f',
-    ], { stdout: 'ignore', stderr: 'pipe' })
+    ], { env: { ...process.env }, stdout: 'ignore', stderr: 'pipe' })
 
     const stderr = await new Response(proc.stderr).text()
     const code = await proc.exited

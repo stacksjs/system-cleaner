@@ -178,7 +178,7 @@ async function regTree(key: string): Promise<string | null> {
   try {
     // Spawned directly: `exec` wraps everything in `sh -c`, which Windows does
     // not have.
-    const proc = Bun.spawn(['reg.exe', 'query', key, '/s'], { stdout: 'pipe', stderr: 'ignore' })
+    const proc = Bun.spawn(['reg.exe', 'query', key, '/s'], { env: { ...process.env }, stdout: 'pipe', stderr: 'ignore' })
     const timer = setTimeout(() => proc.kill(), 20_000)
     const stdout = await new Response(proc.stdout).text()
     const code = await proc.exited
@@ -243,6 +243,7 @@ export async function launchWindowsUninstaller(program: InstalledProgram): Promi
 
   try {
     const proc = Bun.spawn([parsed.program, ...parsed.args], {
+      env: { ...process.env },
       stdout: 'ignore',
       stderr: 'ignore',
       stdin: 'ignore',

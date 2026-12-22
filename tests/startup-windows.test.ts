@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { parseRegQuery, parseStartupApproved, programFromCommand, WINDOWS_RUN_KEYS } from '../packages/uninstall/src/startup-windows'
+import { isWindowsTargetMissing, parseRegQuery, parseStartupApproved, programFromCommand, WINDOWS_RUN_KEYS } from '../packages/uninstall/src/startup-windows'
 
 /**
  * Reading what Windows starts at logon.
@@ -102,6 +102,32 @@ describe('finding the program in a command line', () => {
 
   it('returns the whole thing when there are no arguments', () => {
     expect(programFromCommand('C:\\Tools\\tool.exe')).toBe('C:\\Tools\\tool.exe')
+  })
+})
+
+describe('an unquoted path with spaces', () => {
+  const onDisk = (...files: string[]) => (candidate: string) => files.includes(candidate)
+  const command = String.raw`C:\Program Files\Some App\app.exe --silent C:\other.exe`
+
+  it('grows the path a word at a time until it names a file', () => {
+    const program = String.raw`C:\Program Files\Some App\app.exe`
+    expect(programFromCommand(command, onDisk(program))).toBe(program)
+    expect(isWindowsTargetMissing(command, onDisk(program))).toBe(false)
+  })
+
+  it('takes the shortest match, as Windows does, and fills in a missing extension', () => {
+    const [short, long] = [String.raw`C:\Program.exe`, String.raw`C:\Program Files\Some App\app.exe`]
+    expect(programFromCommand(command, onDisk(short, long))).toBe(short)
+    expect(programFromCommand(String.raw`C:\My Tools\run -x`, onDisk(String.raw`C:\My Tools\run.exe`))).toBe(String.raw`C:\My Tools\run.exe`)
+  })
+
+  it('still names the program when it is gone, and reports it missing', () => {
+    expect(programFromCommand(command, onDisk())).toBe(String.raw`C:\Program Files\Some App\app.exe`)
+    expect(isWindowsTargetMissing(command, onDisk())).toBe(true)
+  })
+
+  it('does not call an entry dead when the line names no executable', () => {
+    expect(isWindowsTargetMissing(String.raw`C:\Program Files\Some App\launcher /tray`, onDisk())).toBe(false)
   })
 })
 
