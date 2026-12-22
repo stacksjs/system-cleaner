@@ -1,5 +1,70 @@
 import type { CpuMetrics, HealthScore, MemoryMetrics, DiskIoMetrics, BatteryMetrics } from './types'
 
+/** Points on a penalty curve: at this load, this many points come off. */
+type Curve = ReadonlyArray<readonly [load: number, penalty: number]>
+
+const CPU_CURVE: Curve = [[30, 0], [70, 15], [100, 30]]
+const MEMORY_CURVE: Curve = [[50, 0], [80, 12], [100, 25]]
+const DISK_CURVE: Curve = [[70, 0], [90, 10], [100, 20]]
+const TEMPERATURE_CURVE: Curve = [[60, 0], [85, 7], [100, 15]]
+
+/**
+ * Read a penalty off a curve, flat before its first point and after its last.
+ *
+ * Each band used to be its own formula that started again from zero, so 70%
+ * CPU cost 15 points and 72% cost 2: the score improved as the machine got
+ * busier. Interpolating between shared points makes that unwritable, as long
+ * as the points themselves only go up.
+ */
+function penaltyAt(load: number, curve: Curve): number {
+  // A reading that failed is not evidence of load.
+  if (!Number.isFinite(load) || load <= curve[0][0])
+    return 0
+  for (let i = 1; i < curve.length; i++) {
+    const [from, low] = curve[i - 1]
+    const [to, high] = curve[i]
+    if (load <= to)
+      return Math.round(low + ((load - from) / (to - from)) * (high - low))
+  }
+  return curve[curve.length - 1][1]
+}
+
+export interface LoadReadings {
+  /** CPU in use, 0-100. */
+  cpuPercent: number
+  /** Memory in use, 0-100. */
+  memoryPercent: number
+  /** How full the disk is, 0-100. With several, the fullest. */
+  diskPercent: number
+  /** Enabled startup items, where they are known. */
+  startupItemCount?: number
+}
+
+export interface LoadScore {
+  /** 0-100, higher is healthier. Never rises as any reading rises. */
+  score: number
+  /** What each reading took off. */
+  penalties: { cpu: number, memory: number, disk: number, startup: number }
+}
+
+/**
+ * Score a machine from how loaded it is.
+ *
+ * The one place these thresholds live. The dashboard and
+ * {@link calculateHealthScore} each had a copy, with the same bug in both.
+ */
+export function scoreLoad(readings: LoadReadings): LoadScore {
+  const startupItems = readings.startupItemCount ?? 0
+  const penalties = {
+    cpu: penaltyAt(readings.cpuPercent, CPU_CURVE),
+    memory: penaltyAt(readings.memoryPercent, MEMORY_CURVE),
+    disk: penaltyAt(readings.diskPercent, DISK_CURVE),
+    startup: startupItems > 20 ? Math.min(5, Math.floor((startupItems - 20) / 10)) : 0,
+  }
+  const total = penalties.cpu + penalties.memory + penalties.disk + penalties.startup
+  return { score: Math.max(0, 100 - total), penalties }
+}
+
 /**
  * Calculate a composite health score (0-100) from system metrics.
  *
@@ -18,20 +83,22 @@ export function calculateHealthScore(
   startupItemCount = 0,
 ): HealthScore {
   const factors: HealthScore['factors'] = []
-  let score = 100
+
+  const fullest = disk.partitions.reduce<DiskIoMetrics['partitions'][number] | null>(
+    (worst, partition) => !worst || partition.usedPercent > worst.usedPercent ? partition : worst,
+    null,
+  )
+  const load = scoreLoad({
+    cpuPercent: cpu.usagePercent,
+    memoryPercent: memory.usagePercent,
+    diskPercent: fullest?.usedPercent ?? 0,
+    startupItemCount,
+  })
+  let score = load.score
 
   // ── CPU (weight: 30) ───────────────────────────────────────
-  const cpuUsage = cpu.usagePercent
-  if (cpuUsage > 70) {
-    const penalty = Math.min(30, Math.round(((cpuUsage - 70) / 30) * 30))
-    score -= penalty
-    factors.push({ name: 'CPU', impact: penalty, description: `CPU at ${cpuUsage}%` })
-  }
-  else if (cpuUsage > 30) {
-    const penalty = Math.min(15, Math.round(((cpuUsage - 30) / 40) * 15))
-    score -= penalty
-    factors.push({ name: 'CPU', impact: penalty, description: `CPU at ${cpuUsage}%` })
-  }
+  if (load.penalties.cpu > 0)
+    factors.push({ name: 'CPU', impact: load.penalties.cpu, description: `CPU at ${cpu.usagePercent}%` })
 
   // Load average relative to cores
   const loadRatio = cpu.loadAvg5 / Math.max(cpu.logicalCores, 1)
@@ -42,17 +109,8 @@ export function calculateHealthScore(
   }
 
   // ── Memory (weight: 25) ────────────────────────────────────
-  if (memory.usagePercent > 80) {
-    const penalty = Math.min(25, Math.round(((memory.usagePercent - 80) / 20) * 25))
-    score -= penalty
-    factors.push({ name: 'Memory', impact: penalty, description: `Memory at ${memory.usagePercent}%` })
-  }
-  else if (memory.usagePercent > 50) {
-    const penalty = Math.min(12, Math.round(((memory.usagePercent - 50) / 30) * 12))
-    score -= penalty
-    if (penalty >= 3)
-      factors.push({ name: 'Memory', impact: penalty, description: `Memory at ${memory.usagePercent}%` })
-  }
+  if (load.penalties.memory >= 3)
+    factors.push({ name: 'Memory', impact: load.penalties.memory, description: `Memory at ${memory.usagePercent}%` })
 
   // Memory pressure adds extra penalty
   if (memory.pressure === 'critical') {
@@ -73,42 +131,17 @@ export function calculateHealthScore(
   }
 
   // ── Disk (weight: 20) — worst partition determines penalty ──
-  let worstDiskPenalty = 0
-  let worstDiskDesc = ''
-  for (const partition of disk.partitions) {
-    let penalty = 0
-    let desc = ''
-    if (partition.usedPercent > 90) {
-      penalty = Math.min(20, Math.round(((partition.usedPercent - 90) / 10) * 20))
-      desc = `${partition.mountPoint} at ${partition.usedPercent}%, ${formatGB(partition.freeBytes)} free`
-    }
-    else if (partition.usedPercent > 70) {
-      penalty = Math.min(10, Math.round(((partition.usedPercent - 70) / 20) * 10))
-      desc = `${partition.mountPoint} at ${partition.usedPercent}%`
-    }
-    if (penalty > worstDiskPenalty) {
-      worstDiskPenalty = penalty
-      worstDiskDesc = desc
-    }
-  }
-  if (worstDiskPenalty > 0) {
-    score -= worstDiskPenalty
-    factors.push({ name: 'Disk', impact: worstDiskPenalty, description: worstDiskDesc })
+  if (fullest && load.penalties.disk > 0) {
+    const free = fullest.usedPercent > 90 ? `, ${formatGB(fullest.freeBytes)} free` : ''
+    factors.push({ name: 'Disk', impact: load.penalties.disk, description: `${fullest.mountPoint} at ${fullest.usedPercent}%${free}` })
   }
 
   // ── Thermal (weight: 15) — via CPU temperature ─────────────
   if (cpu.temperature !== undefined) {
-    if (cpu.temperature >= 85) {
-      const penalty = Math.min(15, Math.round(((cpu.temperature - 85) / 15) * 15))
-      score -= penalty
-      factors.push({ name: 'Temperature', impact: penalty, description: `CPU at ${cpu.temperature.toFixed(0)}°C, overheating` })
-    }
-    else if (cpu.temperature >= 60) {
-      const penalty = Math.min(7, Math.round(((cpu.temperature - 60) / 25) * 7))
-      score -= penalty
-      if (penalty >= 3)
-        factors.push({ name: 'Temperature', impact: penalty, description: `CPU at ${cpu.temperature.toFixed(0)}°C` })
-    }
+    const penalty = penaltyAt(cpu.temperature, TEMPERATURE_CURVE)
+    score -= penalty
+    if (penalty >= 3)
+      factors.push({ name: 'Temperature', impact: penalty, description: `CPU at ${cpu.temperature.toFixed(0)}°C${cpu.temperature >= 85 ? ', overheating' : ''}` })
   }
 
   // ── Disk IO (weight: 10) ───────────────────────────────────
@@ -121,12 +154,8 @@ export function calculateHealthScore(
   }
 
   // ── Startup items ──────────────────────────────────────────
-  if (startupItemCount > 20) {
-    const penalty = Math.min(5, Math.floor((startupItemCount - 20) / 10))
-    score -= penalty
-    if (penalty > 0)
-      factors.push({ name: 'Startup', impact: penalty, description: `${startupItemCount} startup items` })
-  }
+  if (load.penalties.startup > 0)
+    factors.push({ name: 'Startup', impact: load.penalties.startup, description: `${startupItemCount} startup items` })
 
   // ── Battery health ─────────────────────────────────────────
   if (battery?.isPresent && battery.healthPercent < 80) {

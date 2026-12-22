@@ -1517,15 +1517,13 @@ export default async function (router: Router) {
       }
       catch {}
 
-      let healthDeductions = 0;
-      if (cpuAvgPercent > 70) healthDeductions += Math.min(30, Math.round(((cpuAvgPercent - 70) / 30) * 30));
-      else if (cpuAvgPercent > 30) healthDeductions += Math.min(15, Math.round(((cpuAvgPercent - 30) / 40) * 15));
-      if (memPercent > 80) healthDeductions += Math.min(25, Math.round(((memPercent - 80) / 20) * 25));
-      else if (memPercent > 50) healthDeductions += Math.min(12, Math.round(((memPercent - 50) / 30) * 12));
-      if (dUsedPct > 90) healthDeductions += Math.min(20, Math.round(((dUsedPct - 90) / 10) * 20));
-      else if (dUsedPct > 70) healthDeductions += Math.min(10, Math.round(((dUsedPct - 70) / 20) * 10));
-      if (!SANDBOXED && base.enabledStartup > 20) healthDeductions += Math.min(5, Math.floor((base.enabledStartup - 20) / 10));
-      const healthScore = Math.max(0, Math.min(100, 100 - healthDeductions));
+      const { scoreLoad } = await import('@system-cleaner/monitor');
+      const healthScore = scoreLoad({
+        cpuPercent: cpuAvgPercent,
+        memoryPercent: memPercent,
+        diskPercent: dUsedPct,
+        startupItemCount: SANDBOXED ? 0 : base.enabledStartup,
+      }).score;
 
       const { formatBytes } = await import('@system-cleaner/core');
       const diskTotal = diskTotalBytes > 0 ? formatBytes(diskTotalBytes) : '-';
