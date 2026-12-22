@@ -23,7 +23,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
 import { exec, isMacOS, shellEscape, TtlCache } from '@system-cleaner/core'
-import { installedVpnCli, isOlderVersion, listInstalledVpnClis, VPN_CORE_RELEASE } from './install'
+import { installedVpnCli, isOlderVersion, listInstalledVpnClis, VPN_CORE_RELEASE, vpnArchiveIntact } from './install'
 
 /** The CLI, if one could be found and made to answer. */
 export interface VpnCore {
@@ -35,7 +35,8 @@ export interface VpnCore {
   /** Whether the CLI predates the VPN reconnect and routing fixes. */
   updateRequired?: boolean
   /**
-   * True when the CLI is supported and its native VPN self-test passes.
+   * True when the CLI is supported, its native VPN self-test passes, and the
+   * release archive that connecting verifies as root is intact.
    * Null when no CLI is available.
    */
   healthy: boolean | null
@@ -213,16 +214,18 @@ async function probeCore(): Promise<VpnCore> {
   // Both at once: they are independent questions for the same binary, and
   // serialising them doubled the wait for no reason now that waiting no longer
   // blocks anyone else.
-  const [version, selftest] = await Promise.all([
+  const [version, selftest, archiveIntact] = await Promise.all([
     exec(`${shellEscape(cliPath)} --version`, { ...at, timeout: 5000 }),
     // `vpn:selftest` needs no root: it runs entirely in-process.
     exec(`${shellEscape(cliPath)} vpn:selftest`, { ...at, timeout: 20_000 }),
+    vpnArchiveIntact(),
   ])
   const versionLabel = version.ok ? version.stdout.split('\n')[0].trim() || null : null
   const updateRequired = !process.env.LOCALTUNNELS_BIN && Boolean(
     versionLabel ? isOlderVersion(versionLabel, VPN_CORE_RELEASE) : cliPath !== installedVpnCli(),
   )
-  const healthy = !updateRequired && selftest.ok && /VPN core is healthy/i.test(selftest.stdout)
+  const selftestPassed = selftest.ok && /VPN core is healthy/i.test(selftest.stdout)
+  const healthy = !updateRequired && selftestPassed && archiveIntact
 
   return {
     available: true,
@@ -232,8 +235,10 @@ async function probeCore(): Promise<VpnCore> {
     healthy,
     detail: updateRequired
       ? `Update the VPN core to ${VPN_CORE_RELEASE} for faster reconnects and reliable exit-node routing.`
-      : healthy
-        ? null
+      : selftestPassed
+        ? archiveIntact
+          ? null
+          : 'Repair the VPN core. Connecting needs its original, verified download, which is missing or was changed.'
         : (selftest.stderr || selftest.stdout || '').split('\n').filter(Boolean).slice(-1)[0]
           || 'vpn:selftest did not report a healthy core.',
   }

@@ -1,10 +1,13 @@
+import type { VpnReleaseAsset } from './install'
+import type { PrivilegedContext } from './privileged'
 import type { TunnelInterface, VpnIdentity } from './status'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import process from 'node:process'
 import { exec, isMacOS, shellEscape } from '@system-cleaner/core'
-import { readCore, readIdentity, readTunnels, vpnDir } from './status'
+import { installedVpnArchive, vpnReleaseAsset } from './install'
+import { AUTH_KEY_UNREADABLE, CORE_ARCHIVE_MISSING, CORE_INTEGRITY_FAILED, CORE_UNPACK_FAILED, EXPORT_AUTH_KEY, PRIVILEGED, readAuthKeyScript, stageCoreScript, VERIFIED_CLI, withAuthKeyFile } from './privileged'
+import { invalidateVpnCache, readCore, readIdentity, readTunnels, vpnDir } from './status'
 
 export const DNS_PRESETS = {
   cloudflare: '1.1.1.1,1.0.0.1',
@@ -124,14 +127,12 @@ export interface ManagedConnection {
   allowLan: boolean
 }
 
-const CURRENT_UID = process.getuid?.() ?? os.userInfo().uid
-const ROOT = `/private/var/db/org.stacksjs.system-cleaner.vpn.${CURRENT_UID}`
+const ROOT = PRIVILEGED.state
 const SESSION = path.join(ROOT, 'session')
 const LOG = path.join(ROOT, 'tunnel.log')
 const READY = path.join(ROOT, 'ready')
 const PUBLIC = path.join(ROOT, 'publickey')
-const IDENTITY = path.join(ROOT, 'vpn')
-const RESTORE = path.join(IDENTITY, 'restore.json')
+const RESTORE = path.join(ROOT, 'vpn', 'restore.json')
 const PS = 'LC_ALL=C /bin/ps -o uid=,lstart= -p'
 const FULL_TUNNEL_READY = 'full tunnel: default route and DNS via '
 const INTERFACE_LINE = /^\s*Interface:\s+(utun\d+) \(([\d.]+)\/\d+,/m
@@ -140,10 +141,12 @@ const INTERFACE_LINE = /^\s*Interface:\s+(utun\d+) \(([\d.]+)\/\d+,/m
  * The elevated shell owns the process record and logs. The live process must
  * still have the recorded UID and start time when the shell sends a signal.
  */
-function sessionScript(): string[] {
+function sessionScript(context: PrivilegedContext): string[] {
   return [
-    `state=${shellEscape(ROOT)}`,
-    `session=${shellEscape(SESSION)}`,
+    `state=${shellEscape(context.state)}`,
+    'session="$state/session"',
+    'log="$state/tunnel.log"',
+    'core="$state/core"',
     `check_session() { { IFS= read -r pid; IFS= read -r started; } 2>/dev/null < "$session" || return 1; case "$pid" in ""|*[!0-9]*) return 1;; esac; [ "$pid" -gt 1 ] && [ "$(${PS} "$pid" 2>/dev/null)" = "$started" ]; }`,
     'same_session() { check_session && [ "$pid" = "$expected" ]; }',
     'wait_for_exit() { attempt=0; while same_session && [ "$attempt" -lt "$1" ]; do /bin/sleep 0.25; attempt=$((attempt + 1)); done; }',
@@ -151,38 +154,63 @@ function sessionScript(): string[] {
   ]
 }
 
-function vpnCommand(cli: string, args: string[], authKey?: string): string {
+/**
+ * Run the verified core. `LTVPN_LIB` is deliberately not passed on: it names a
+ * library to load into the root process, and the archive carries its own.
+ */
+function vpnCommand(args: string[], context: PrivilegedContext, hasAuthKey = false): string {
   const env = [
     'PATH=/usr/bin:/bin:/usr/sbin:/sbin',
-    `HOME=${ROOT}`,
-    `LOCALTUNNELS_HOME=${ROOT}`,
+    `HOME=${context.state}`,
+    `LOCALTUNNELS_HOME=${context.state}`,
   ]
-  if (authKey)
-    env.push(`LOCALTUNNELS_AUTH_KEY=${authKey}`)
-  if (process.env.LTVPN_LIB)
-    env.push(`LTVPN_LIB=${path.resolve(process.env.LTVPN_LIB)}`)
-  return `/usr/bin/env -i ${[...env, cli, ...args].map(shellEscape).join(' ')}`
+  return [
+    '/usr/bin/env -i',
+    ...env.map(shellEscape),
+    ...(hasAuthKey ? [EXPORT_AUTH_KEY] : []),
+    VERIFIED_CLI,
+    ...args.map(shellEscape),
+  ].join(' ')
 }
 
-function restoreNetwork(cli?: string | null): string {
-  const restore = cli
-    ? `cd "$state" && ${vpnCommand(cli, ['vpn:down'])} >> "${LOG}" 2>&1`
-    : 'false'
-  return `if [ -f ${shellEscape(RESTORE)} ]; then ${restore} || { echo "The previous VPN network settings could not be restored." >&2; exit 1; }; fi`
+function restoreNetwork(context: PrivilegedContext, prepare?: string): string {
+  const restore = `cd "$state" && ${vpnCommand(['vpn:down'], context)} >> "$log" 2>&1`
+  return `if [ -f "$state/vpn/restore.json" ]; then ${prepare ? `${prepare}; ` : ''}{ ${restore}; } || { echo "The previous VPN network settings could not be restored." >&2; exit 1; }; fi`
 }
 
-function lockScript(): string[] {
+function lockScript(context: PrivilegedContext): string[] {
   return [
     '/bin/mkdir -p -m 755 "$state"',
-    '[ "$( /usr/bin/stat -f %u "$state" )" = 0 ] && [ ! -L "$state" ] || exit 1',
+    `[ "$( /usr/bin/stat -f %u "$state" )" = ${context.owner} ] && [ ! -L "$state" ] || exit 1`,
     // Reclaim a lock directory left behind by a crash or reboot (older than 5 minutes).
     'if [ -d "$state/starting" ] && [ ! -L "$state/starting" ] && [ -n "$(/usr/bin/find "$state/starting" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then /bin/rmdir "$state/starting" 2>/dev/null || true; fi',
     '/bin/mkdir "$state/starting" || exit 1',
-    'trap \'/bin/rmdir "$state/starting" 2>/dev/null || true\' EXIT',
+    'trap \'/bin/rm -rf "$core.new"; /bin/rmdir "$state/starting" 2>/dev/null || true\' EXIT',
   ]
 }
 
-export function buildConnectCommand(cli: string, request: ConnectRequest): string {
+export interface CommandOptions {
+  /** File holding the auth key. Required when the request has one. */
+  authKeyFile?: string
+  /** Release archive the core must match. Defaults to the pinned release. */
+  asset?: VpnReleaseAsset
+  context?: PrivilegedContext
+}
+
+function requireAsset(options: CommandOptions): VpnReleaseAsset {
+  const asset = options.asset ?? vpnReleaseAsset()
+  if (!asset)
+    throw new Error('No VPN core is available for this Mac.')
+  return asset
+}
+
+/** `archive` is the downloaded release. Root verifies its own copy of it. */
+export function buildConnectCommand(archive: string, request: ConnectRequest, options: CommandOptions = {}): string {
+  const context = options.context ?? PRIVILEGED
+  // Never drop the key silently, and never fall back to the command line.
+  if (request.authKey && !options.authKeyFile)
+    throw new Error('The VPN auth key must be passed in a file.')
+
   const args = ['vpn:up', '--coordinator', request.coordinatorUrl, '--listen', '0']
   if (request.useExit) {
     args.push('--use-exit', request.useExit, '--full-tunnel')
@@ -199,48 +227,61 @@ export function buildConnectCommand(cli: string, request: ConnectRequest): strin
     ? `dns=${request.dns ?? 'cloudflare'} killSwitch=${request.killSwitch ? '1' : '0'} allowLan=${request.killSwitch && request.allowLan ? '1' : '0'}`
     : ''
 
-  const key = path.join(IDENTITY, 'privatekey')
+  const hasAuthKey = Boolean(options.authKeyFile)
+  const identity = path.join(context.state, 'vpn')
+  const key = path.join(identity, 'privatekey')
   const userKey = path.join(vpnDir(), 'privatekey')
-  const readAsUser = `/usr/bin/sudo -n -u ${shellEscape(`#${CURRENT_UID}`)} /bin/cat ${shellEscape(userKey)}`
+  const readAsUser = `${context.asUser}/bin/cat ${shellEscape(userKey)}`
   return [
     'umask 077',
-    ...sessionScript(),
-    ...lockScript(),
+    ...sessionScript(context),
+    stageCoreScript(archive, requireAsset(options), context),
+    ...(options.authKeyFile ? [readAuthKeyScript(options.authKeyFile, context)] : []),
+    ...lockScript(context),
     'if check_session; then echo "A VPN session is already running." >&2; exit 1; fi',
     'cd "$state" || exit 1',
-    restoreNetwork(cli),
-    `/bin/mkdir -p -m 711 ${shellEscape(IDENTITY)}`,
+    'stage_core || exit 1',
+    restoreNetwork(context),
+    `/bin/mkdir -p -m 711 ${shellEscape(identity)}`,
     // Import the existing key as the signed-in user, while keeping the root
     // client's network-restore files in its own directory.
     `if [ ! -f ${shellEscape(key)} ] && key=$(${readAsUser} 2>/dev/null); then if printf '%s' "$key" | /usr/bin/grep -Eq '^[A-Za-z0-9+/]{43}=$'; then printf '%s\n' "$key" > ${shellEscape(key)}; fi; fi`,
-    `log=${shellEscape(LOG)}`,
-    `ready=${shellEscape(READY)}`,
-    `public=${shellEscape(PUBLIC)}`,
+    'ready="$state/ready"',
+    'public="$state/publickey"',
     '/bin/rm -f "$ready"',
     ': > "$log" && /bin/chmod 644 "$log" || exit 1',
     // macOS nohup tries to detach from a console that the authorization
     // service does not have. Ignore SIGHUP and close its IO in the child.
-    `(trap '' HUP; exec ${vpnCommand(cli, args, request.authKey)}) < /dev/null > "$log" 2>&1 & pid=$!`,
+    // `$!` is the last process of a pipeline, so it is the core either way.
+    `${hasAuthKey ? 'printf \'%s\\n\' "$auth_key" | ' : ''}(trap '' HUP; exec ${vpnCommand(args, context, hasAuthKey)}) ${hasAuthKey ? '' : '< /dev/null '}> "$log" 2>&1 & pid=$!`,
+    'unset auth_key',
     'expected=$pid',
     `started=$(${PS} "$pid")`,
     `printf '%s\n' "$pid" "$started" ${shellEscape(request.coordinatorUrl)} ${request.useExit ? 'exit' : 'mesh'} ${shellEscape(sessionMeta)} > "$session.new" && /bin/chmod 644 "$session.new" && /bin/mv -f "$session.new" "$session" || { kill "$pid"; exit 1; }`,
     'attempt=0',
     `while check_session && [ "$attempt" -lt 48 ]; do if /usr/bin/grep -q '^ *Interface: *utun' "$log"${request.useExit ? ` && /usr/bin/grep -Fq ${shellEscape(FULL_TUNNEL_READY)} "$log"` : ''}; then /usr/bin/grep -m 1 '^ *Interface: *utun' "$log" > "$ready" && /bin/chmod 644 "$ready" || exit 1; /usr/bin/awk '/^ *Public key: +[A-Za-z0-9+\\/]+=$/ {print $NF; exit}' "$log" > "$public" && /bin/chmod 644 "$public"; exit 0; fi; /bin/sleep 0.5; attempt=$((attempt + 1)); done`,
     'stop_session || exit 1',
-    restoreNetwork(cli),
+    restoreNetwork(context),
     'exit 1',
   ].join('; ')
 }
 
-export function buildDisconnectCommand(expectedPid: number | null, cli?: string | null): string {
+/**
+ * Restoring the network also runs the core as root. The copy verified at
+ * connect is still in the root-owned directory, so it is preferred, and the
+ * archive is only needed when that copy is gone.
+ */
+export function buildDisconnectCommand(expectedPid: number | null, archive: string, options: CommandOptions = {}): string {
+  const context = options.context ?? PRIVILEGED
   return [
     'umask 077',
-    ...sessionScript(),
-    ...lockScript(),
+    ...sessionScript(context),
+    stageCoreScript(archive, requireAsset(options), context),
+    ...lockScript(context),
     `expected=${expectedPid ?? 0}`,
     'if check_session && [ "$pid" != "$expected" ]; then echo "The VPN session changed. Refresh its status and try again." >&2; exit 1; fi',
     'stop_session || exit 1',
-    restoreNetwork(cli),
+    restoreNetwork(context, `[ -x ${VERIFIED_CLI} ] || stage_core || exit 1`),
   ].join('; ')
 }
 
@@ -251,6 +292,7 @@ export function buildAuthorizationScript(command: string): string {
 
 async function authorize(command: string): Promise<ControlResult> {
   const child = Bun.spawn(['/usr/bin/osascript', '-'], {
+    env: { ...process.env },
     stdin: new Blob([buildAuthorizationScript(command)]),
     stdout: 'ignore',
     stderr: 'pipe',
@@ -432,8 +474,15 @@ export async function connect(input: unknown): Promise<ControlResult> {
     if (!core.healthy || !core.cliPath)
       return { success: false, error: core.detail || 'The VPN core is unavailable.' }
 
+    if (!vpnReleaseAsset())
+      return { success: false, error: 'No VPN core is available for this Mac.' }
+
     const previousLog = readRootFile(LOG, 64 * 1024)
-    const result = await authorize(buildConnectCommand(core.cliPath, checked.request))
+    const result = await withAuthKeyFile(checked.request.authKey, authKeyFile =>
+      authorize(buildConnectCommand(installedVpnArchive(), checked.request, { authKeyFile })))
+    // The panel offers a repair once the cached health check runs again.
+    if (result.error === CORE_ARCHIVE_MISSING || result.error === CORE_INTEGRITY_FAILED)
+      invalidateVpnCache()
     if (!result.success && result.error === 'Cancelled')
       return result
     if ((await readManagedConnection())?.tunnel)
@@ -461,11 +510,12 @@ export async function disconnect(): Promise<ControlResult> {
     if (!session && !hasPendingVpnRestore())
       return { success: true }
 
-    // Always supply the CLI when available so `restoreNetwork` can undo any
-    // lingering routes, DNS, or kill-switch rules regardless of how the session
-    // ended.
-    const cli = (await readCore()).cliPath
-    const result = await authorize(buildDisconnectCommand(session?.pid ?? null, cli))
+    if (!vpnReleaseAsset())
+      return { success: false, error: 'No VPN core is available for this Mac.' }
+
+    // Always supply the archive so `restoreNetwork` can undo any lingering
+    // routes, DNS, or kill-switch rules regardless of how the session ended.
+    const result = await authorize(buildDisconnectCommand(session?.pid ?? null, installedVpnArchive()))
     if (!result.success)
       return result
     return await readManagedConnection()
@@ -478,6 +528,10 @@ export function formatOsaError(message: string): ControlResult {
   if (/user cancel[el]*d|-128\b/i.test(message))
     return { success: false, error: 'Cancelled' }
   for (const detail of [
+    CORE_ARCHIVE_MISSING,
+    CORE_INTEGRITY_FAILED,
+    CORE_UNPACK_FAILED,
+    AUTH_KEY_UNREADABLE,
     'The VPN process could not be stopped.',
     'The VPN session changed. Refresh its status and try again.',
     'The previous VPN network settings could not be restored.',

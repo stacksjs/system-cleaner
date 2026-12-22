@@ -212,7 +212,7 @@ function vpnXData() {
       if (!this.reading) return 'Checking…'
       if (!this.reading.core.available) return 'Not installed'
       if (this.reading.core.updateRequired) return `${this.reading.core.version || 'Outdated'} (update available)`
-      return this.reading.core.healthy ? this.reading.core.version || 'Ready' : 'Self-test failed'
+      return this.reading.core.healthy ? this.reading.core.version || 'Ready' : 'Repair needed'
     },
 
     setupLabel() {

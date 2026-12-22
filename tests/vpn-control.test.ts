@@ -15,7 +15,7 @@ import { isOlderVersion, VPN_CORE_RELEASE } from '../app/Support/Vpn/install'
  * literal; anything that survives validation has two quotings left to defeat.
  */
 
-const CLI = '/usr/local/bin/localtunnels'
+const ARCHIVE = '/Users/me/Library/Application Support/release.zip'
 const OK = 'ws://coordinator.example:51821'
 
 describe('vpn/control', () => {
@@ -117,9 +117,10 @@ describe('vpn/control', () => {
   })
 
   describe('VPN commands', () => {
-    it('quotes executable paths, detaches the tunnel, and waits for the interface', () => {
-      const command = buildConnectCommand('/Applications/My App/localtunnels', { coordinatorUrl: OK })
-      expect(command).toContain(`'/Applications/My App/localtunnels' 'vpn:up' '--coordinator' '${OK}'`)
+    it('quotes the archive path, detaches the tunnel, and waits for the interface', () => {
+      const command = buildConnectCommand(ARCHIVE, { coordinatorUrl: OK })
+      expect(command).toContain(`/bin/cat '${ARCHIVE}'`)
+      expect(command).toContain(`"$core/localtunnels" 'vpn:up' '--coordinator' '${OK}'`)
       expect(command).toContain("(trap '' HUP; exec /usr/bin/env -i")
       expect(command).toContain('< /dev/null > "$log" 2>&1 &')
       expect(command).toContain('pid=$!')
@@ -129,14 +130,13 @@ describe('vpn/control', () => {
     })
 
     it('waits for traffic routing when an exit node is requested', () => {
-      const command = buildConnectCommand(CLI, { coordinatorUrl: OK, authKey: 'k-1', useExit: 'auto' })
-      expect(command).toContain("'LOCALTUNNELS_AUTH_KEY=k-1'")
+      const command = buildConnectCommand(ARCHIVE, { coordinatorUrl: OK, useExit: 'auto' })
       expect(command).toContain("'--use-exit' 'auto' '--full-tunnel'")
       expect(command).toContain('full tunnel: default route and DNS via ')
     })
 
     it('passes DNS resolver, kill switch, and allow-lan flags safely in exit mode', () => {
-      const command = buildConnectCommand(CLI, {
+      const command = buildConnectCommand(ARCHIVE, {
         coordinatorUrl: OK,
         useExit: 'auto',
         dns: 'quad9',
@@ -158,7 +158,7 @@ describe('vpn/control', () => {
     })
 
     it('round-trips the shell command through an AppleScript string', () => {
-      const command = buildConnectCommand("/Applications/Alice's Mac/localtunnels", { coordinatorUrl: OK })
+      const command = buildConnectCommand("/Users/Alice's Mac/release.zip", { coordinatorUrl: OK })
       const script = buildAuthorizationScript(command)
       const literal = script.slice('do shell script '.length, -' with administrator privileges'.length)
       expect(JSON.parse(literal)).toBe(command)
@@ -167,14 +167,14 @@ describe('vpn/control', () => {
     })
 
     it('signals the requested process only after rechecking the root-owned session', () => {
-      const command = buildDisconnectCommand(4321, CLI)
+      const command = buildDisconnectCommand(4321, ARCHIVE)
       expect(command).toContain('/bin/mkdir -p -m 755 "$state"')
       expect(command).toContain('-mmin +5')
       expect(command).toContain('expected=4321')
       expect(command).toContain('same_session() { check_session && [ "$pid" = "$expected" ]; }')
       expect(command).toContain('if same_session; then /bin/kill -TERM "$pid"')
       expect(command).toContain('if same_session; then /bin/kill -KILL "$pid"')
-      expect(command).toContain(`'${CLI}' 'vpn:down'`)
+      expect(command).toContain(`"$core/localtunnels" 'vpn:down'`)
       if (process.platform !== 'win32')
         expect(Bun.spawnSync(['/bin/sh', '-n'], { stdin: Buffer.from(command) }).exitCode).toBe(0)
     })
