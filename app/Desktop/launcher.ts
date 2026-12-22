@@ -29,6 +29,7 @@ import { createProcessShutdown } from '../Support/Runtime/process-shutdown'
 // Runs at compile time; the key is inlined as a literal (see bughq-key.ts).
 import { bughqBuildKey } from './bughq-key' with { type: 'macro' }
 import { readRememberedPort, rememberPort } from '../Support/Runtime/agent-port'
+import { withToolFolders } from '../Support/Runtime/tool-path'
 import { homeIsGranted, isMacAppStoreBackend, realHomeFolder } from '../../packages/core/src/sandbox'
 
 /**
@@ -195,6 +196,8 @@ function spawnAgent(requestedPort: number): Bun.Subprocess<'ignore', 'pipe', 'in
       // it. Reporting itself stays opt-in: the agent sends nothing until the
       // user turns it on or presses Send on a report.
       BUGHQ_KEY: process.env.BUGHQ_KEY || bughqBuildKey(),
+      // Finder starts apps without the folders Homebrew and Pantry live in.
+      ...(process.platform === 'win32' ? {} : { PATH: withToolFolders(process.env.PATH, os.homedir()) }),
       SYSTEM_CLEANER_WEB_ROOT: webRoot,
       SYSTEM_CLEANER_MIGRATIONS: migrationsDir,
       SYSTEM_CLEANER_PORT: String(requestedPort),
