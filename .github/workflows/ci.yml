@@ -275,9 +275,7 @@ jobs:
         run: |
           runtime_dir="$RUNNER_TEMP/home-app"
           mkdir -p "$runtime_dir"
-          curl --fail --location --proto '=https' \
-            --output "$runtime_dir/home-app-windows-x64.exe" \
-            "https://github.com/home-lang/home/releases/download/home-app-v0.3.6/home-app-windows-x64.exe"
+          bun scripts/fetch-home-app.ts home-app-windows-x64.exe "$runtime_dir/home-app-windows-x64.exe"
           printf '%s  %s\n' \
             "75542ca2a4fe606d292fff115df10a5fb57ec71015350e37d7b70a5de8d236fc" \
             "$runtime_dir/home-app-windows-x64.exe" | sha256sum --check
