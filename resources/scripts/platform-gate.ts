@@ -277,10 +277,11 @@ function fdaBanner(): string {
       <span class='sandbox-banner-tile' aria-hidden='true'><span class='i-f7-lock-shield-fill'></span></span>
       <span class='sandbox-banner-text'>
         <strong>Allow Full Disk Access for deeper cleaning</strong>
-        <span>macOS restricts Safari, Mail, and privacy databases until SystemCleaner is enabled in Privacy &amp; Security.</span>
+        <span data-fda-detail>macOS restricts Safari, Mail, and privacy databases until SystemCleaner is enabled in Privacy &amp; Security.</span>
       </span>
       <span class='sandbox-banner-actions'>
         <button class='sandbox-banner-button' type='button' data-fda-open>Open Privacy &amp; Security</button>
+        <button class='sandbox-banner-button' type='button' data-fda-relaunch hidden>Relaunch</button>
         <button class='sandbox-banner-dismiss' type='button' data-fda-dismiss aria-label='Dismiss Full Disk Access notice'>Later</button>
       </span>
     </div>
@@ -492,10 +493,30 @@ document.addEventListener('click', (event) => {
   const fdaOpen = target?.closest?.('[data-fda-open]')
   if (fdaOpen) {
     event.preventDefault()
-    void shell.openExternal(FDA_SETTINGS_URL).catch(() => {
-      const opener = (window as { openMacSystemSettings?: () => boolean }).openMacSystemSettings
-      if (typeof opener === 'function') opener()
-    })
+    const banner = fdaOpen.closest('[data-fda-banner]')
+    const detail = banner?.querySelector<HTMLElement>('[data-fda-detail]')
+    const relaunch = banner?.querySelector<HTMLButtonElement>('[data-fda-relaunch]')
+    if (detail)
+      detail.textContent = 'After enabling SystemCleaner in Privacy & Security, click Relaunch so macOS applies Full Disk Access.'
+    if (relaunch)
+      relaunch.hidden = false
+    void fetch('/api/open-privacy-settings', { method: 'POST' })
+      .then((res) => {
+        if (!res.ok) throw new Error('fallback')
+      })
+      .catch(() => shell.openExternal(FDA_SETTINGS_URL))
+      .catch(() => {
+        const opener = (window as { openMacSystemSettings?: () => boolean }).openMacSystemSettings
+        if (typeof opener === 'function') opener()
+      })
+    return
+  }
+
+  const fdaRelaunch = target?.closest?.('[data-fda-relaunch]')
+  if (fdaRelaunch) {
+    event.preventDefault()
+    const relauncher = (window as { relaunchNativeApp?: () => boolean }).relaunchNativeApp
+    if (typeof relauncher === 'function') relauncher()
     return
   }
 

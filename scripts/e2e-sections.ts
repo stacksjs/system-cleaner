@@ -188,6 +188,21 @@ steps.push({ action: 'press', key: 'Escape' })
 wait(300)
 check('Escape closes the account menu', `document.querySelector('[data-profile-menu]').hidden`)
 
+// ── Command Palette (⌘K) ────────────────────────────────────────────
+click('[data-open-palette]')
+wait(250)
+check('Quick Open pill opens Command Palette', `!document.querySelector('[data-native-palette-backdrop]').hidden`)
+check('Command Palette lists screens and actions', `document.querySelectorAll('.native-palette-row').length > 20`)
+steps.push({
+  action: 'evaluate',
+  expression: `(() => { const i = document.querySelector('[data-native-palette-input]'); i.value = 'settings notifications'; i.dispatchEvent(new Event('input', { bubbles: true })); return i.value })()`,
+})
+wait(150)
+check('Command Palette filters individual Settings panes', `(document.querySelector('.native-palette-row .native-palette-label')?.textContent || '').trim() === 'Settings: Notifications'`)
+steps.push({ action: 'press', key: 'Escape' })
+wait(250)
+check('Escape closes the Command Palette', `document.querySelector('[data-native-palette-backdrop]').hidden`)
+
 // ── Overview cards and round button ─────────────────────────────────
 click('[data-rail-item="overview"]')
 wait()

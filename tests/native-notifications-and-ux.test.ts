@@ -391,8 +391,14 @@ describe('native macOS notifications across the app', () => {
     const gate = await Bun.file('resources/scripts/platform-gate.ts').text()
     expect(gate).toContain('data-fda-banner')
     expect(gate).toContain('data-fda-open')
+    expect(gate).toContain('data-fda-relaunch')
     expect(gate).toContain('data-fda-dismiss')
     expect(gate).toContain('Privacy_AllFiles')
+
+    const settingsView = await Bun.file('resources/views/app/settings.stx').text()
+    expect(settingsView).toContain('data-fda-status')
+    const settingsScript = await Bun.file('resources/scripts/settings-window.ts').text()
+    expect(settingsScript).toContain('syncFullDiskAccessStatus')
   })
 
   it('shows every error in the in-app card as well as Notification Center, and nothing else', async () => {

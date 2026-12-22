@@ -6,6 +6,7 @@ import { startAgentServer } from '../app/Desktop/server'
 import {
   acquireInstanceLock,
   coordinateSingleInstance,
+  isProcessAlive,
   parseParentPid,
   startParentWatchdog,
 } from '../app/Support/Runtime/instance-lock'
@@ -120,6 +121,9 @@ describe('single-instance lock and parent watchdog', () => {
     expect(parseParentPid('1')).toBeNull()
     expect(parseParentPid('123abc')).toBeNull()
     expect(parseParentPid('4567')).toBe(4567)
+    expect(isProcessAlive(process.pid)).toBe(true)
+    expect(isProcessAlive(0)).toBe(false)
+    expect(isProcessAlive(-1)).toBe(false)
 
     let alive = true
     let orphanCount = 0

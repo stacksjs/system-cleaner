@@ -33,9 +33,13 @@ describe('/api/reveal-in-finder', () => {
       expect(missingJson.success).toBe(false)
       expect(missingJson.error).toContain('no longer exists')
 
-      const missingLibrary = await post({ path: '/Library/SystemCleaner-Does-Not-Exist-999999' })
-      // /Library is within allowed reveal roots so a missing item returns 404, not 403.
-      expect(missingLibrary.status).toBe(404)
+      const secondaryRootMissing = process.platform === 'win32'
+        ? path.join(process.env.PROGRAMDATA || 'C:\\ProgramData', 'SystemCleaner-Does-Not-Exist-999999')
+        : '/Library/SystemCleaner-Does-Not-Exist-999999'
+      const missingSecondary = await post({ path: secondaryRootMissing })
+      // A secondary allowed root (/Library on POSIX, ProgramData on Windows)
+      // returns 404 for a missing item, not 403.
+      expect(missingSecondary.status).toBe(404)
     }
     finally {
       server.stop(true)

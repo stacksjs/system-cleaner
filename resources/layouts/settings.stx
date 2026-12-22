@@ -902,6 +902,24 @@ const localAgent = isLocalAgent()
     .set-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-fill) 90%, #000); }
     .set-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .set-btn-sm { padding: 2px 8px; font-size: 11px; }
+    .set-status-pill {
+      flex: none;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .set-status-pill[hidden] { display: none; }
+    .set-status-pill[data-state='granted'] {
+      background: color-mix(in srgb, var(--green) 14%, transparent);
+      color: color-mix(in srgb, var(--green) 88%, var(--ink));
+    }
+    .set-status-pill[data-state='missing'] {
+      background: color-mix(in srgb, var(--orange) 14%, transparent);
+      color: color-mix(in srgb, var(--orange) 88%, var(--ink));
+    }
     .set-protected-list:empty { display: none; }
     .set-protected-list { box-shadow: inset 0 .5px 0 var(--set-card-line); }
     .set-protected-item { display: flex; align-items: center; gap: var(--space-2); padding: 7px var(--space-4) 7px var(--space-5); }

@@ -763,6 +763,20 @@ async function syncNotificationPermission(): Promise<void> {
   setValue('notificationPermission', formatNotificationPermissionStatus(status))
 }
 
+async function syncFullDiskAccessStatus(): Promise<void> {
+  const pill = document.querySelector<HTMLElement>('[data-fda-status]')
+  if (!pill) return
+  const info = await post<{ success?: boolean, platform?: string, fullDiskAccess?: boolean, sandbox?: { sandboxed?: boolean } }>('/platform')
+  if (!info?.success || info.platform !== 'macos' || info.sandbox?.sandboxed) {
+    pill.hidden = true
+    return
+  }
+  const granted = info.fullDiskAccess !== false
+  pill.dataset.state = granted ? 'granted' : 'missing'
+  pill.textContent = granted ? 'Granted' : 'Not granted'
+  pill.hidden = false
+}
+
 function loadPane(id: string): void {
   if (id === 'general') void syncOpenAtLogin()
   if (id === 'notifications') void syncNotificationPermission()
@@ -771,7 +785,10 @@ function loadPane(id: string): void {
     loadCleaningCounts()
     void syncBiometricRow()
   }
-  if (id === 'privacy') loadAppPreferences()
+  if (id === 'privacy') {
+    loadAppPreferences()
+    void syncFullDiskAccessStatus()
+  }
   if (id === 'schedule') loadSchedule()
   if (id === 'storage' || id === 'about') loadMachine()
   if (id === 'about') loadVersion()

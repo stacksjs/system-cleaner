@@ -483,6 +483,7 @@
         <span class='set-card-label'>Full Disk Access</span>
         <span class='set-card-hint'>Without it, caches in protected folders are invisible to every scan.</span>
       </span>
+      <span class='set-status-pill' data-fda-status hidden></span>
       <button class='set-btn' type='button' data-action='openFullDiskAccess'>Open&hellip;</button>
     </div>
   </div>
