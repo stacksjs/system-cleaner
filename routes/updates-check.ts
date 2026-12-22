@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import type { ExecResult } from '@system-cleaner/core'
 import {
   exec,
   checkSoftwareUpdates,
@@ -13,8 +14,36 @@ import {
   SANDBOXED,
 } from '@system-cleaner/core'
 
+/**
+ * What became of asking one source for updates.
+ *
+ * An empty list means "up to date" only for `ok`. Every other state used to
+ * look exactly like it, so a Mac whose Homebrew could not be found, or whose
+ * check failed, was told everything was current.
+ */
+export type SourceState =
+  | 'ok'
+  /** The tool is not installed. */
+  | 'missing'
+  /** It ran and failed, or timed out. */
+  | 'failed'
+  /** Not asked in this pass. */
+  | 'unchecked'
+  /** It answered that it manages nothing here. */
+  | 'empty'
+  /** The App Store edition cannot run it. */
+  | 'unavailable'
+
+export interface UpdateSources {
+  system: SourceState
+  brew: SourceState
+  pantry: SourceState
+  apps: SourceState
+}
+
 export interface UpdatesCheckResult {
   success: true
+  sources: UpdateSources
   brewFormulae: Array<{ name: string, current: string, latest: string, pinned: boolean }>
   brewCasks: Array<{ name: string, current: string, latest: string }>
   pantryOutdated: Array<{ name: string, current: string, wanted: string, latest: string }>
@@ -54,18 +83,22 @@ const responseCache = new TtlCache<UpdatesCheckResult>(5 * 60_000)
 const quickTierCache = new TtlCache<UpdatesCheckResult>(5 * 60_000)
 const fullScanCache = new TtlCache<UpdatesCheckResult>(15 * 60_000)
 const brewOutdatedCache = new TtlCache<string>(5 * 60_000)
+/** How long a check with a failed source is reused: long enough for the pages polling at once, no more. */
+const FAILED_CHECK_TTL = 20_000
 /** The local-only check behind the badge and the section pages. */
 const localCheckCache = new TtlCache<UpdatesCheckResult>(5 * 60_000)
 /** Pantry's last answer from a check someone started, reused by the local one. */
-const pantryAnswerCache = new TtlCache<{ ok: boolean, stdout: string, stderr: string }>(15 * 60_000)
+type PantryAnswer = Pick<ExecResult, 'ok' | 'stdout' | 'exitCode'>
+const pantryAnswerCache = new TtlCache<PantryAnswer>(15 * 60_000)
 /**
  * The same answer while it is under a minute old. Updates runs a quick pass
  * and then a full one, and both used to ask Pantry's registry, a five-second
  * round trip each, seconds apart.
  */
-const pantryRecentCache = new TtlCache<{ ok: boolean, stdout: string, stderr: string }>(60_000)
+const pantryRecentCache = new TtlCache<PantryAnswer>(60_000)
 const brewCaskListCache = new TtlCache<string>(60 * 60_000)
-const brewCaskInfoCache = new TtlCache<{ version: string, autoUpdates: boolean }>(30 * 60_000)
+/** `null` is a name Homebrew does not know, remembered so it is not asked again. */
+const brewCaskInfoCache = new TtlCache<{ version: string, autoUpdates: boolean } | null>(30 * 60_000)
 const softwareUpdatesCache = new TtlCache<import('@system-cleaner/core').SoftwareUpdateResult>(2 * 60_000)
 const masAvailableCache = new TtlCache<boolean>(60 * 60_000)
 const SAFE_CASK_TOKEN = /^[a-z0-9@._+-]+$/i
@@ -224,21 +257,63 @@ async function isMasInstalled(): Promise<boolean> {
   return available
 }
 
-async function getBrewOutdatedJson(): Promise<string | null> {
+const missingTool = (r: { exitCode: number }) => r.exitCode === 127
+
+async function getBrewOutdated(): Promise<{ state: SourceState, json: string }> {
   // The App Sandbox cannot run Homebrew; the screen says so instead.
-  if (SANDBOXED) return null
+  if (SANDBOXED) return { state: 'unavailable', json: '' }
   const cached = brewOutdatedCache.get('json')
-  if (cached) return cached
+  if (cached) return { state: 'ok', json: cached }
   // `outdated` is not one of the commands Homebrew auto-updates before, and
   // it reads the package data Homebrew already has. The variable makes that
   // explicit, so a Homebrew that changed its mind still would not go online
   // from a check nobody asked for.
-  const r = await exec('HOMEBREW_NO_AUTO_UPDATE=1 brew outdated --json 2>/dev/null', { timeout: 30_000 })
-  if (r.ok && r.stdout) {
-    brewOutdatedCache.set('json', r.stdout)
-    return r.stdout
+  const r = await singleFlight('brew-outdated', () => exec('HOMEBREW_NO_AUTO_UPDATE=1 brew outdated --json 2>/dev/null', { timeout: 30_000 }))
+  if (missingTool(r)) return { state: 'missing', json: '' }
+  if (!r.ok || !r.stdout) return { state: 'failed', json: '' }
+  brewOutdatedCache.set('json', r.stdout)
+  return { state: 'ok', json: r.stdout }
+}
+
+type CaskInfo = { version: string, autoUpdates: boolean }
+
+/**
+ * Look casks up, a batch at a time.
+ *
+ * `brew info` refuses the whole batch over one name it does not know, and a
+ * cask that was renamed or withdrawn is exactly that. Splitting the batch
+ * finds the bad name without losing the answers for the rest.
+ */
+async function lookUpCasks(batch: string[], found: Record<string, CaskInfo>): Promise<'ok' | 'missing' | 'failed'> {
+  const r = await exec(`HOMEBREW_NO_AUTO_UPDATE=1 brew info --cask --json=v2 ${batch.join(' ')} 2>/dev/null`, { timeout: 30_000 })
+  if (missingTool(r)) return 'missing'
+  if (r.timedOut) return 'failed'
+  if (r.ok) {
+    try {
+      for (const cask of (JSON.parse(r.stdout).casks || [])) {
+        const info = { version: (cask.version || '').split(',')[0], autoUpdates: cask.auto_updates || false }
+        found[cask.token] = info
+        brewCaskInfoCache.set(cask.token, info)
+        // A renamed cask answers under its new name; the old one asked for it.
+        for (const old of (cask.old_tokens || [])) {
+          if (!batch.includes(old)) continue
+          found[old] = info
+          brewCaskInfoCache.set(old, info)
+        }
+      }
+      return 'ok'
+    }
+    catch {
+      return 'failed'
+    }
   }
-  return null
+  if (batch.length === 1) {
+    brewCaskInfoCache.set(batch[0], null)
+    return 'ok'
+  }
+  const middle = Math.ceil(batch.length / 2)
+  const first = await lookUpCasks(batch.slice(0, middle), found)
+  return first === 'ok' ? lookUpCasks(batch.slice(middle), found) : first
 }
 
 async function getBrewCaskList(): Promise<string> {
@@ -316,6 +391,7 @@ export async function getCachedUpdates(): Promise<UpdatesCheckResult> {
         desktopApps: desktopHit.desktopApps,
         desktopOutdated: desktopHit.desktopOutdated,
         desktopChecked: true,
+        sources: { ...best.sources, apps: desktopHit.sources.apps },
         cached: true,
       }
     }
@@ -332,7 +408,14 @@ export async function runUpdatesCheck(
   const cache = fullScan ? fullScanCache : (tier === 'quick' ? quickTierCache : responseCache)
   const cacheKey = updatesCacheKey(fullScan, tier)
 
-  if (!forceRefresh) {
+  if (forceRefresh) {
+    // What each tool last said goes too, or a refresh repeats it.
+    brewOutdatedCache.clear()
+    pantryRecentCache.clear()
+    softwareUpdatesCache.clear()
+    clearClToolsCache()
+  }
+  else {
     const hit = cache.get(cacheKey)
       || (!fullScan && tier === 'quick' ? pickFreshest([responseCache.get('quick'), fullScanCache.get('full')]) : undefined)
       || (!fullScan && tier === 'full' ? fullScanCache.get('full') : undefined)
@@ -348,24 +431,21 @@ export async function runUpdatesCheck(
     }
 
     const result = await performUpdatesCheck(fullScan, tier)
-    cache.set(cacheKey, result)
+    cache.set(cacheKey, result, hasFailure(result) ? FAILED_CHECK_TTL : undefined)
     return result
   })
 }
 
-async function getSoftwareUpdatesShared(fullScan: boolean, forceRefresh = false): Promise<import('@system-cleaner/core').SoftwareUpdateResult> {
+const hasFailure = (check: UpdatesCheckResult) => Object.values(check.sources).includes('failed')
+
+async function getSoftwareUpdatesShared(fullScan: boolean): Promise<import('@system-cleaner/core').SoftwareUpdateResult> {
   const key = fullScan ? 'full' : 'quick'
-  if (!forceRefresh) {
-    const hit = softwareUpdatesCache.get(key) || (!fullScan ? softwareUpdatesCache.get('full') : undefined)
-    if (hit) return hit
-  }
+  const hit = softwareUpdatesCache.get(key) || (!fullScan ? softwareUpdatesCache.get('full') : undefined)
+  if (hit) return hit
   return singleFlight(`software-update:${key}`, async () => {
-    if (!forceRefresh) {
-      const hit = softwareUpdatesCache.get(key) || (!fullScan ? softwareUpdatesCache.get('full') : undefined)
-      if (hit) return hit
-    }
     const result = await checkSoftwareUpdates({ fullScan })
-    softwareUpdatesCache.set(key, result)
+    // A check that got no answer is asked again, not repeated for two minutes.
+    if (result.checked) softwareUpdatesCache.set(key, result)
     return result
   })
 }
@@ -376,20 +456,19 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
   // last found, or nothing at all.
   const recentPantry = pantryRecentCache.get('answer')
   const pantryAnswer = !network || SANDBOXED
-    ? Promise.resolve(pantryAnswerCache.get('answer') || { ok: false, stdout: '', stderr: '' })
+    ? Promise.resolve(pantryAnswerCache.get('answer'))
     : recentPantry
       ? Promise.resolve(recentPantry)
-      : singleFlight('pantry-outdated', () => exec('pantry outdated 2>/dev/null', { timeout: 10_000 })).then((answer) => {
+      : singleFlight('pantry-outdated', () => exec('pantry outdated 2>/dev/null', { timeout: 20_000 })).then((answer) => {
           if (answer.ok) {
             pantryAnswerCache.set('answer', answer)
             pantryRecentCache.set('answer', answer)
           }
           return answer
         })
-  const pantryChecked = !SANDBOXED && (network || pantryAnswerCache.get('answer') !== undefined)
 
-  const [brewJson, pantryResult, pantryPkgs, systemUpdates, brewCaskList, masResult] = await Promise.all([
-    getBrewOutdatedJson(),
+  const [brew, pantryResult, pantryPkgs, systemUpdates, brewCaskList, masResult] = await Promise.all([
+    getBrewOutdated(),
     pantryAnswer,
     Promise.resolve(getPantryTrackedFromLock()),
     getSoftwareUpdatesShared(fullScan),
@@ -406,9 +485,10 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
 
   const brewFormulae: UpdatesCheckResult['brewFormulae'] = []
   const brewCasks: UpdatesCheckResult['brewCasks'] = []
-  if (brewJson) {
+  let brewState = brew.state
+  if (brew.json) {
     try {
-      const data = JSON.parse(brewJson)
+      const data = JSON.parse(brew.json)
       for (const f of (data.formulae || [])) {
         brewFormulae.push({
           name: f.name,
@@ -425,16 +505,35 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
         })
       }
     }
-    catch {}
+    catch {
+      brewState = 'failed'
+      brewOutdatedCache.clear()
+    }
   }
 
-  const pantryOutdated = pantryResult.ok && pantryResult.stdout
+  const pantryState: SourceState = SANDBOXED
+    ? 'unavailable'
+    : !pantryResult
+        ? 'unchecked'
+        : missingTool(pantryResult)
+          ? 'missing'
+          : !pantryResult.ok
+              ? 'failed'
+              : /No dependencies found/i.test(pantryResult.stdout) ? 'empty' : 'ok'
+  const pantryChecked = pantryState === 'ok' || pantryState === 'empty'
+  const sources = (apps: SourceState): UpdateSources => ({
+    system: systemUpdates.checked ? 'ok' : 'failed',
+    brew: brewState,
+    pantry: pantryState,
+    apps,
+  })
+  const pantryOutdated = pantryResult?.ok && pantryResult.stdout
     ? parsePantryOutdated(pantryResult.stdout)
     : []
   const pantryTracked = typeof pantryPkgs === 'object' && pantryPkgs !== null && 'names' in pantryPkgs
     ? pantryPkgs as { count: number, names: string[] }
     : { count: 0, names: [] as string[] }
-  const checkingMatch = pantryResult.stdout?.match(/Checking (\d+) packages/)
+  const checkingMatch = pantryResult?.stdout?.match(/Checking (\d+) packages/)
   const pantryTrackedCount = checkingMatch
     ? Math.max(pantryTracked.count, Number.parseInt(checkingMatch[1], 10) || 0)
     : pantryTracked.count
@@ -445,6 +544,7 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
   if (skipDesktop) {
     return {
       success: true,
+      sources: sources(SANDBOXED ? 'unavailable' : 'unchecked'),
       brewFormulae,
       brewCasks,
       pantryOutdated,
@@ -497,14 +597,15 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
     if (token && !tokensToQuery.includes(token)) tokensToQuery.push(token)
   }
 
-  const caskVersions: Record<string, { version: string, autoUpdates: boolean }> = {}
+  const caskVersions: Record<string, CaskInfo> = {}
+  let appsState: SourceState = SANDBOXED ? 'unavailable' : 'ok'
   if (!SANDBOXED && tokensToQuery.length > 0) {
     const uncachedTokens: string[] = []
     for (const token of tokensToQuery) {
       if (!SAFE_CASK_TOKEN.test(token)) continue
       const cachedInfo = brewCaskInfoCache.get(token)
       if (cachedInfo) caskVersions[token] = cachedInfo
-      else uncachedTokens.push(token)
+      else if (cachedInfo === undefined) uncachedTokens.push(token)
     }
 
     const batches: string[][] = []
@@ -515,22 +616,9 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
     // Cap concurrent `brew info` Ruby invocations to 2 to avoid memory/CPU spikes.
     let nextBatch = 0
     const runWorker = async (): Promise<void> => {
-      while (nextBatch < batches.length) {
-        const batch = batches[nextBatch++]
-        const r = await exec(`HOMEBREW_NO_AUTO_UPDATE=1 brew info --cask --json=v2 ${batch.join(' ')} 2>/dev/null`, { timeout: 30_000 })
-        if (!r.ok || !r.stdout) continue
-        try {
-          const data = JSON.parse(r.stdout)
-          for (const cask of (data.casks || [])) {
-            const info = {
-              version: (cask.version || '').split(',')[0],
-              autoUpdates: cask.auto_updates || false,
-            }
-            caskVersions[cask.token] = info
-            brewCaskInfoCache.set(cask.token, info)
-          }
-        }
-        catch {}
+      while (nextBatch < batches.length && appsState !== 'missing') {
+        const state = await lookUpCasks(batches[nextBatch++], caskVersions)
+        if (state !== 'ok') appsState = state
       }
     }
     await Promise.all(Array.from({ length: Math.min(2, batches.length) }, () => runWorker()))
@@ -586,6 +674,7 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
 
   return {
     success: true,
+    sources: sources(appsState),
     brewFormulae,
     brewCasks,
     pantryOutdated,
@@ -606,13 +695,17 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
   }
 }
 
-function countOutdatedFromCheck(check: UpdatesCheckResult): number {
-  return check.systemUpdateCount
-    + check.brewFormulae.length
-    + check.brewCasks.length
-    + check.pantryOutdated.length
-    + check.desktopOutdated.length
+/**
+ * Apps with an update that Homebrew's own list does not already have. An app
+ * installed as a cask is in both, and is one update, not two.
+ */
+export function appsNotInHomebrew<T extends { caskToken: string | null }>(apps: T[], casks: Array<{ name: string }>): T[] {
+  const listed = new Set(casks.map(cask => cask.name))
+  return apps.filter(app => !app.caskToken || !listed.has(app.caskToken))
 }
+
+/** Nothing further to learn from it: it answered, or it has no answer to give. */
+const isSettled = (state: SourceState) => state !== 'failed' && state !== 'unchecked'
 
 /**
  * The check the app runs without being asked: the badge on Applications, the
@@ -629,13 +722,14 @@ export async function runLocalUpdatesCheck(): Promise<UpdatesCheckResult> {
     const again = localCheckCache.get('local')
     if (again) return { ...again, cached: true }
     const result = await performUpdatesCheck(false, 'quick', false)
-    localCheckCache.set('local', result)
+    localCheckCache.set('local', result, hasFailure(result) ? FAILED_CHECK_TTL : undefined)
     return result
   })
 }
 
 export async function getUpdatesSummary(): Promise<{
   success: true
+  sources: UpdateSources
   total: number
   systemCount: number
   brewCount: number
@@ -644,7 +738,7 @@ export async function getUpdatesSummary(): Promise<{
   desktopCount: number
   /** App updates come from the App Store and Homebrew casks: the full check only. */
   desktopChecked: boolean
-  /** Every source was asked, so a zero total means up to date. */
+  /** Every source that can answer did, so a zero total means up to date. */
   complete: boolean
   clToolsCount: number
   macosCount: number
@@ -662,19 +756,21 @@ export async function getUpdatesSummary(): Promise<{
   const fullHit = quickFullHit && deepFullHit
     ? (new Date(deepFullHit.updateScannedAt).getTime() >= new Date(quickFullHit.updateScannedAt).getTime() ? deepFullHit : quickFullHit)
     : (deepFullHit || quickFullHit)
-  const desktopCount = fullHit?.desktopOutdated.length ?? 0
-  const desktopChecked = fullHit !== undefined
+  const desktopCount = fullHit ? appsNotInHomebrew(fullHit.desktopOutdated, check.brewCasks).length : 0
+  const sources: UpdateSources = { ...check.sources, apps: fullHit?.sources.apps ?? check.sources.apps }
+  const desktopChecked = isSettled(sources.apps)
 
   return {
     success: true,
-    total: countOutdatedFromCheck(check) - check.desktopOutdated.length + desktopCount,
+    sources,
+    total: check.systemUpdateCount + check.brewFormulae.length + check.brewCasks.length + check.pantryOutdated.length + desktopCount,
     systemCount: check.systemUpdateCount,
     brewCount: check.brewFormulae.length + check.brewCasks.length,
     pantryCount: check.pantryOutdated.length,
     pantryChecked: check.pantryChecked,
     desktopCount,
     desktopChecked,
-    complete: check.pantryChecked && desktopChecked,
+    complete: Object.values(sources).every(isSettled),
     clToolsCount: check.systemUpdates.filter(u => u.kind === 'cltools').length,
     macosCount: check.systemUpdates.filter(u => u.kind === 'macos').length,
     cached: check.cached,
