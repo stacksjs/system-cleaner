@@ -195,7 +195,7 @@ describe('git refusing to answer', () => {
       git(broken, 'commit', '-qm', 'init')
 
       const target = path.join(broken, 'build')
-      expect((await classifyByGit([target])).get(target)).toBe('tracked')
+      expect(refusesDeletion((await classifyByGit([target])).get(target)!)).toBe(true)
 
       // Exactly what the review used to break it.
       fs.writeFileSync(path.join(broken, '.git', 'index'), 'garbage')
@@ -216,5 +216,18 @@ describe('git refusing to answer', () => {
     // ~/Library/Caches, which is the app's main job, stops being cleanable.
     expect(verdict).toBe('unversioned')
     expect(refusesDeletion(verdict!)).toBe(false)
+  })
+})
+
+describe('a folder that becomes a repository while the app is open', () => {
+  it('is recognised the next time it is asked about', async () => {
+    const project = path.join(root, 'later')
+    const target = path.join(project, 'dist')
+    write(path.join(target, 'index.js'), 'work')
+    expect(refusesDeletion((await classifyByGit([target])).get(target)!)).toBe(false)
+
+    git(project, 'init', '-q')
+    git(project, 'add', '-f', '.')
+    expect(refusesDeletion((await classifyByGit([target])).get(target)!)).toBe(true)
   })
 })

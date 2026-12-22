@@ -43,10 +43,16 @@ const GIT_BIN = fs.existsSync('/usr/bin/git') ? '/usr/bin/git' : 'git'
  *
  * Memoized per directory because the artifact scanner asks about hundreds of
  * siblings and they nearly all resolve to the same root.
+ *
+ * Only positive answers are kept. "Not a repository" stops being true the
+ * moment someone runs `git init` or clones into the folder, and remembering it
+ * for the life of the app would let that new work be deleted as untracked.
+ * Callers with a batch to get through pass `misses` to share negatives for
+ * that batch alone.
  */
-const repoRootCache = new Map<string, string | null>()
+const repoRootCache = new Map<string, string>()
 
-export function repoRootOf(target: string): string | null {
+export function repoRootOf(target: string, misses: Set<string> = new Set()): string | null {
   let dir = fs.existsSync(target) && fs.statSync(target).isDirectory() ? target : path.dirname(target)
 
   const seen: string[] = []
@@ -55,6 +61,10 @@ export function repoRootOf(target: string): string | null {
     if (cached !== undefined) {
       for (const d of seen) repoRootCache.set(d, cached)
       return cached
+    }
+    if (misses.has(dir)) {
+      for (const d of seen) misses.add(d)
+      return null
     }
     seen.push(dir)
 
@@ -65,7 +75,7 @@ export function repoRootOf(target: string): string | null {
 
     const parent = path.dirname(dir)
     if (parent === dir) {
-      for (const d of seen) repoRootCache.set(d, null)
+      for (const d of seen) misses.add(d)
       return null
     }
     dir = parent
@@ -75,6 +85,7 @@ export function repoRootOf(target: string): string | null {
 async function git(root: string, args: string[], stdin: string): Promise<{ ok: boolean, stdout: string }> {
   try {
     const proc = Bun.spawn([GIT_BIN, '-C', root, ...args], {
+      env: { ...process.env },
       stdin: new TextEncoder().encode(stdin),
       stdout: 'pipe',
       stderr: 'ignore',
@@ -124,8 +135,9 @@ export async function classifyByGit(candidates: string[]): Promise<Map<string, G
     return result
 
   const byRepo = new Map<string, string[]>()
+  const misses = new Set<string>()
   for (const c of candidates) {
-    const root = repoRootOf(c)
+    const root = repoRootOf(c, misses)
     if (!root) continue
     const list = byRepo.get(root)
     if (list) list.push(c)
@@ -220,14 +232,4 @@ export async function classifyByGit(candidates: string[]): Promise<Map<string, G
   }))
 
   return result
-}
-
-/**
- * True when deleting this path would destroy something git is tracking.
- *
- * The single-path form, for the routes that accept a path from the client.
- */
-export async function isTrackedByGit(target: string): Promise<boolean> {
-  const map = await classifyByGit([target])
-  return refusesDeletion(map.get(target) ?? 'unknown')
 }
