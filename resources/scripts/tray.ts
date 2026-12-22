@@ -2,6 +2,7 @@
 import { app, focus, globalShortcuts, nativeWindow } from '@stacksjs/desktop/browser'
 import { openDashboard, openSettings } from '../lib/app-windows'
 import { watchAppearance } from '../lib/appearance'
+import { closedReadingMaxAge } from '../lib/background-work'
 import { postCleanupNotice, resolveNotificationRoute, sendNativeNotice, TRAY_CHANNEL } from '../lib/cleanup-notifications'
 import { shouldAlertLowDisk } from '../lib/interruptions'
 import { clearNativeClipboard, formatPowerNotice, getMacPowerState, hapticSelection, onNotificationClick, syncDockBadge } from '../lib/native-bridge'
@@ -122,6 +123,7 @@ async function maybeAlertLowDisk(reading: MenuBarReading & { disk?: { freeBytes?
   )
 }
 
+let lastReadingAt = 0
 let lastPowerCheckAt = 0
 
 Object.assign(window, {
@@ -131,10 +133,19 @@ Object.assign(window, {
   trayHide: hide,
   trayQuit: () => app.quit(),
   trayUpdateTooltip: (summary: string) => host?.tray?.setTooltip(`SystemCleaner: ${summary}`),
-  trayUpdateReading: (reading: MenuBarReading & { disk?: { freeBytes?: number, usedPercent?: number } | null }) => {
+  /** Whether the closed popover needs a new reading, for the menu bar figure or the low-disk alert. */
+  trayReadingDue: () => {
+    const maxAge = closedReadingMaxAge({ stat: readMenuBarStat(), notifyOnLowDisk: readPref('notifyOnLowDisk') })
+    // Half a second early, so a timer that fires a touch soon does not skip a turn.
+    return maxAge !== null && Date.now() - lastReadingAt >= maxAge - 500
+  },
+  trayUpdateReading: (reading: MenuBarReading & { disk?: { freeBytes?: number, usedPercent?: number } | null }, popoverOpen = true) => {
     lastReading = reading
+    lastReadingAt = Date.now()
     syncTrayTitle()
     void maybeAlertLowDisk(reading)
+    // The power notice is only ever seen in the popover.
+    if (!popoverOpen) return
     const now = Date.now()
     if (now - lastPowerCheckAt >= 30_000) {
       lastPowerCheckAt = now

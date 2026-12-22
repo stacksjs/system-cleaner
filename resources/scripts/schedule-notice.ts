@@ -11,13 +11,15 @@
  * Settings.
  *
  * Both the main window and the popover load this. The shared "seen" marker in
- * localStorage is what keeps them from announcing the same run twice, and what
+ * localStorage, read under a lock only one page can hold, is what keeps them
+ * from announcing the same run twice, and what
  * keeps a Run Now from the Schedule screen (someone already looking at the
  * result) from being announced at all: that screen records the run as seen
  * the moment it returns.
  */
 import { nativeWindow } from '@stacksjs/desktop/browser'
 
+import { mayRunNow, onOnePage } from '../lib/background-work'
 import { deliverNativeNotice } from '../lib/cleanup-notifications'
 import { scheduledRunAction } from '../lib/interruptions'
 import { readPref } from '../lib/preferences'
@@ -68,18 +70,23 @@ async function tick(): Promise<void> {
     const schedule = await readSchedule()
     if (!schedule?.success) return
 
-    const action = scheduledRunAction({ enabled: readPref('notifyOnSchedule'), lastRunAt: schedule.lastRunAt, seenRunAt: readSeen() })
-    if (action === 'ignore') return
+    const decide = () => scheduledRunAction({ enabled: readPref('notifyOnSchedule'), lastRunAt: schedule.lastRunAt, seenRunAt: readSeen() })
+    if (decide() === 'ignore') return
 
-    // Claimed before speaking, so the other window sees it and stays quiet.
-    rememberScheduledRun(schedule.lastRunAt)
-    if (action !== 'announce') return
+    await onOnePage('schedule-notice', async () => {
+      const action = decide()
+      if (action === 'ignore') return
 
-    const title = 'Scheduled clean finished'
-    const body = schedule.lastStatus ? `${schedule.lastStatus}.` : `Freed ${schedule.lastFreedFormatted || 'nothing'}.`
-    await deliverNativeNotice(title, body, 'Scheduled Clean', {
-      route: '/app/schedule',
-      isNativeWindow: nativeWindow.available,
+      // Claimed before speaking, so the other window sees it and stays quiet.
+      rememberScheduledRun(schedule.lastRunAt)
+      if (action !== 'announce') return
+
+      const title = 'Scheduled clean finished'
+      const body = schedule.lastStatus ? `${schedule.lastStatus}.` : `Freed ${schedule.lastFreedFormatted || 'nothing'}.`
+      await deliverNativeNotice(title, body, 'Scheduled Clean', {
+        route: '/app/schedule',
+        isNativeWindow: nativeWindow.available,
+      })
     })
   }
   finally {
@@ -96,16 +103,16 @@ declare global {
 window.rememberScheduledRun = rememberScheduledRun
 
 let lastTickAt = 0
-function runTickIfVisible(): void {
-  if (!document.hidden) {
+function runTickIfAllowed(): void {
+  if (mayRunNow({ hidden: document.hidden, pathname: location.pathname })) {
     lastTickAt = Date.now()
     void tick()
   }
 }
 // After the first screen's own requests, like the update check.
-setTimeout(runTickIfVisible, 10_000)
-setInterval(runTickIfVisible, TICK_MS)
+setTimeout(runTickIfAllowed, 10_000)
+setInterval(runTickIfAllowed, TICK_MS)
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && Date.now() - lastTickAt >= 60_000)
-    runTickIfVisible()
+    runTickIfAllowed()
 })

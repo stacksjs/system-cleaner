@@ -43,6 +43,7 @@ const footStatus = derived(() => {
   const time = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
   return up + ' · ' + time
 })
+let popoverOpen = false
 async function refreshTrayStats(): Promise<void> {
   if (refreshing()) return
   refreshing.set(true)
@@ -53,17 +54,28 @@ async function refreshTrayStats(): Promise<void> {
     reading.set(data)
     statusError.set('')
     trayUpdateTooltip(byteLabel(data.disk?.freeBytes) + ' free · RAM ' + data.memory.usedPercent + '% · CPU ' + data.cpu.percent + '%')
-    if (typeof trayUpdateReading === 'function') trayUpdateReading(data)
+    if (typeof trayUpdateReading === 'function') trayUpdateReading(data, popoverOpen)
   }
   catch { statusError.set(reading() ? 'Connection lost. Showing the last reading.' : 'Could not read system stats. Try refreshing.') }
   finally { refreshing.set(false) }
 }
 const polling = useIntervalFn(refreshTrayStats, 3000)
+// Closed, the menu bar figure and the low-disk alert still need a reading now
+// and then. trayReadingDue says when, so most of these turns do nothing.
+const closedPolling = useIntervalFn(() => {
+  if (typeof trayReadingDue === 'function' && trayReadingDue()) void refreshTrayStats()
+}, 30000)
 function showTrayStats(): void {
+  popoverOpen = true
+  closedPolling.pause()
   polling.resume()
   void refreshTrayStats()
 }
-function pauseTrayStats(): void { polling.pause() }
+function pauseTrayStats(): void {
+  popoverOpen = false
+  polling.pause()
+  closedPolling.resume()
+}
 onMount(() => {
   polling.pause()
   void refreshTrayStats()

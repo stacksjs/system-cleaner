@@ -14,11 +14,12 @@
  *
  * Both the main window and the menu bar popover load this script. The popover
  * stays alive with the window closed, which is what makes "in the
- * background" true; the shared timestamp below keeps the two from both
- * checking.
+ * background" true. The shared timestamp below keeps the two from both
+ * checking, and a lock around the notification keeps them from both sending it.
  */
 import { nativeWindow } from '@stacksjs/desktop/browser'
 
+import { mayRunNow, onOnePage } from '../lib/background-work'
 import { deliverNativeNotice } from '../lib/cleanup-notifications'
 import { readPref } from '../lib/preferences'
 import { shouldAnnounce, shouldCheck } from '../lib/update-schedule'
@@ -83,13 +84,18 @@ function markSettings(status: SelfUpdateStatus | null): void {
 
 async function announce(status: SelfUpdateStatus | null): Promise<void> {
   const version = status?.latestVersion
-  if (!version || !shouldAnnounce({ enabled: readPref('notifyOnUpdate'), stage: status?.stage, version, notifiedVersion: read(NOTIFIED_KEY) })) return
-  write(NOTIFIED_KEY, version)
-  const title = `SystemCleaner ${version} is available`
-  const body = 'Click to open Software Update in Settings. Nothing installs until you choose to.'
-  await deliverNativeNotice(title, body, 'Software Update', {
-    route: 'settings:software-update',
-    isNativeWindow: nativeWindow.available,
+  if (!version) return
+  const isNews = (): boolean => shouldAnnounce({ enabled: readPref('notifyOnUpdate'), stage: status?.stage, version, notifiedVersion: read(NOTIFIED_KEY) })
+  if (!isNews()) return
+  await onOnePage('update-notice', async () => {
+    if (!isNews()) return
+    write(NOTIFIED_KEY, version)
+    const title = `SystemCleaner ${version} is available`
+    const body = 'Click to open Software Update in Settings. Nothing installs until you choose to.'
+    await deliverNativeNotice(title, body, 'Software Update', {
+      route: 'settings:software-update',
+      isNativeWindow: nativeWindow.available,
+    })
   })
 }
 
@@ -128,17 +134,17 @@ document.addEventListener('click', (event) => {
 }, true)
 
 let lastTickAt = 0
-function runTickIfVisible(): void {
-  if (!document.hidden) {
+function runTickIfAllowed(): void {
+  if (mayRunNow({ hidden: document.hidden, pathname: location.pathname })) {
     lastTickAt = Date.now()
     void tick()
   }
 }
 // A few seconds after load, so the first screen's own requests go first.
-setTimeout(runTickIfVisible, 8000)
-setInterval(runTickIfVisible, TICK_MS)
+setTimeout(runTickIfAllowed, 8000)
+setInterval(runTickIfAllowed, TICK_MS)
 // Coming back to the window after a while is when a stale answer shows.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && Date.now() - lastTickAt >= 5 * 60_000)
-    runTickIfVisible()
+    runTickIfAllowed()
 })
