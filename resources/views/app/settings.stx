@@ -62,16 +62,19 @@
     </div>
   </div>
 
+  <p class='set-card-note set-schedule-error' data-value='loginError' role='alert'></p>
+
   <div class='set-section-title'>Reset</div>
   <div class='set-card'>
     <div class='set-card-row'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Restore default settings</span>
-        <span class='set-card-hint'>Puts every switch on this window back where it started. Nothing on your disks is touched.</span>
+        <span class='set-card-hint'>Every setting in this window goes back to how it started. Open at login and scheduled cleaning turn off. None of your files are touched.</span>
       </span>
       <button class='set-btn' type='button' data-action='resetPrefs'>Reset</button>
     </div>
   </div>
+  <p class='set-card-note set-schedule-error' data-value='resetError' role='alert'></p>
 </section>
 
 <section class='set-pane' data-pane='appearance' data-pane-title='Appearance'>
@@ -243,7 +246,21 @@
         <span class='set-knob' aria-hidden='true'></span>
       </button>
     </div>
+    <div class='set-card-row'>
+      <span class='set-card-row-text'>
+        <span class='set-card-label'>Keep activity for</span>
+        <span class='set-card-hint'>Older sessions, visits and actions are deleted. Cleanup totals are always kept.</span>
+      </span>
+      <select class='set-select' data-select='historyDays' aria-label='Keep activity for'>
+        <option value='0'>Forever</option>
+        <option value='365'>One year</option>
+        <option value='90'>90 days</option>
+        <option value='30'>30 days</option>
+      </select>
+    </div>
   </div>
+
+  <p class='set-card-note set-schedule-error' data-value='preferencesError' role='alert'></p>
 
   <div class='set-section-title'>Never Touched</div>
   <div class='set-card'>
@@ -264,6 +281,7 @@
       <span class='set-card-value' data-value='keptCookieCount'>-</span>
     </div>
   </div>
+  <p class='set-card-note set-schedule-error' data-value='protectedError' role='alert'></p>
   <p class='set-card-note'>
     Add or remove protected folders right here, or right-click any item in Disk Usage. Kept cookies are managed on the Privacy screen in the main window.
   </p>
@@ -274,7 +292,7 @@
     <div class='set-card-row'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Scheduled cleaning</span>
-        <span class='set-card-hint'>Runs Quick Clean on its own, over the targets the Schedule screen picked.</span>
+        <span class='set-card-hint'>Permanently deletes what is inside the folders picked on the Schedule screen. Nothing goes to the Trash first.</span>
       </span>
       <button class='set-switch' type='button' role='switch' aria-checked='false'
               aria-label='Scheduled cleaning' data-switch='scheduleEnabled' disabled>
@@ -292,7 +310,7 @@
     <div class='set-card-row'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Include browser data</span>
-        <span class='set-card-hint'>Caches and histories, minus anything on the keep-list.</span>
+        <span class='set-card-hint'>Caches, history and download lists, plus .DS_Store files in your home folder. Cookies and sign-ins are left alone.</span>
       </span>
       <button class='set-switch' type='button' role='switch' aria-checked='false'
               aria-label='Include browser data' data-switch='scheduleIncludePrivacy' disabled>
@@ -302,7 +320,7 @@
     <div class='set-card-row'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Empty the Trash afterwards</span>
-        <span class='set-card-hint'>A scheduled clean moves what it can to the Trash; this is what finishes the job.</span>
+        <span class='set-card-hint'>Permanently deletes everything in the Trash at the end of each run, including files you put there yourself.</span>
       </span>
       <button class='set-switch' type='button' role='switch' aria-checked='false'
               aria-label='Empty the Trash afterwards' data-switch='scheduleEmptyTrash' disabled>
@@ -337,7 +355,7 @@
     <div class='set-card-row'>
       <span class='set-card-row-text'>
         <span class='set-card-label'>Everything stays on this Mac</span>
-        <span class='set-card-hint'>Scans, results and cleanup history stay on this machine. Nothing is sent anywhere unless you opt in to bug reports below.</span>
+        <span class='set-card-hint'>Scans, results and cleanup history stay on this machine. A bug report is sent only if you turn them on below or choose to share one after a cleanup fails.</span>
       </span>
       <span class='set-card-value'>
         <span class='i-f7-lock-shield-fill' style='width: 16px; height: 16px; color: var(--green);' aria-hidden='true'></span>
@@ -391,28 +409,28 @@
       <div class='set-card-row'>
         <span class='set-card-row-text'>
           <span class='set-card-label'>macOS</span>
-          <span class='set-card-hint' x-text="loading ? 'Checking…' : systemOutdatedCount() > 0 ? systemOutdatedCount() + ' update available' : 'Up to date'"></span>
+          <span class='set-card-hint' x-text="sourceLine('system', systemOutdatedCount())"></span>
         </span>
         <button class='set-btn' type='button' data-action='openSoftwareUpdate'>Open</button>
       </div>
       <div class='set-card-row'>
         <span class='set-card-row-text'>
           <span class='set-card-label'>Homebrew</span>
-          <span class='set-card-hint' x-text="loading ? 'Checking…' : brewTotal() + ' outdated'"></span>
+          <span class='set-card-hint' x-text="sourceLine('brew', brewTotal())"></span>
         </span>
-        <span class='set-card-value' x-show='!loading' x-text="remainingBrewFormulae().length + ' formulae · ' + remainingBrewCasks().length + ' casks'"></span>
+        <span class='set-card-value' x-show="!loading && sources.brew === 'ok'" x-text="remainingBrewFormulae().length + ' formulae · ' + remainingBrewCasks().length + ' casks'"></span>
       </div>
       <div class='set-card-row'>
         <span class='set-card-row-text'>
           <span class='set-card-label'>Pantry</span>
-          <span class='set-card-hint' x-text="loading ? 'Checking…' : remainingPantryOutdated().length + ' outdated'"></span>
+          <span class='set-card-hint' x-text="sourceLine('pantry', remainingPantryOutdated().length)"></span>
         </span>
-        <span class='set-card-value' x-show='!loading' x-text="pantryTrackedCount + ' tracked'"></span>
+        <span class='set-card-value' x-show="!loading && sources.pantry === 'ok'" x-text="pantryTrackedCount + ' tracked'"></span>
       </div>
       <div class='set-card-row'>
         <span class='set-card-row-text'>
           <span class='set-card-label'>Applications</span>
-          <span class='set-card-hint' x-text="loading ? 'Checking…' : remainingDesktopOutdated().length + ' outdated'"></span>
+          <span class='set-card-hint' x-text="sourceLine('apps', remainingDesktopOutdated().length)"></span>
         </span>
         <span class='set-card-value' x-show='!loading' x-text="desktopApps.length + ' scanned'"></span>
       </div>
@@ -497,8 +515,10 @@
     </div>
   </div>
   <p class='set-card-foot'>
-    SystemCleaner is a local tool. It reads this Mac, writes to this Mac, and
-    talks to nothing else.
+    SystemCleaner scans and cleans on this Mac. It goes online only to check
+    GitHub for its own new version once a day, which you can turn off in
+    General, to look up and install updates when you ask, to run the VPN, and
+    to send a bug report you chose to share.
   </p>
 </section>
 

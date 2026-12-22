@@ -356,8 +356,12 @@ function renderProtectedPaths(paths: Array<{ path?: string, reason?: string }>):
     remove.textContent = 'Remove'
     remove.addEventListener('click', () => {
       remove.disabled = true
-      void post<{ success?: boolean }>('/unprotect-path', { path: targetPath })
-        .then(() => loadCleaningCounts())
+      setValue('protectedError', '')
+      void post<{ success?: boolean, error?: string }>('/unprotect-path', { path: targetPath })
+        .then((d) => {
+          if (d?.success) loadProtectedPaths()
+          else setValue('protectedError', failure(`${targetPath} is still protected`, d))
+        })
         .finally(() => { remove.disabled = false })
     })
     row.append(label, reveal, remove)
@@ -365,11 +369,28 @@ function renderProtectedPaths(paths: Array<{ path?: string, reason?: string }>):
   }
 }
 
+/** What did not happen, then the server's reason or what to try. */
+function failure(what: string, response: { error?: string } | null): string {
+  return `${what}. ${response?.error || 'Try again.'}`
+}
+
+/** A list that could not be read keeps what it showed. An empty one would say nothing is protected. */
+function loadProtectedPaths(): void {
+  void post<{ success?: boolean, error?: string, paths?: Array<{ path?: string, reason?: string }> }>('/protected-paths').then((d) => {
+    if (d?.success && Array.isArray(d.paths)) {
+      setValue('protectedError', '')
+      renderProtectedPaths(d.paths)
+    }
+    else {
+      setValue('protectedError', failure('Your protected folders could not be loaded', d))
+    }
+  })
+}
+
 function loadCleaningCounts(): void {
-  void post<{ paths?: Array<{ path?: string, reason?: string }> }>('/protected-paths')
-    .then(d => renderProtectedPaths(Array.isArray(d?.paths) ? d.paths : []))
-  void post<{ domains?: unknown[] }>('/kept-cookies')
-    .then(d => setValue('keptCookieCount', String(d?.domains?.length ?? 0)))
+  loadProtectedPaths()
+  void post<{ success?: boolean, domains?: unknown[] }>('/kept-cookies')
+    .then(d => setValue('keptCookieCount', d?.success && Array.isArray(d.domains) ? String(d.domains.length) : 'Could not load'))
 }
 
 /**
@@ -392,6 +413,7 @@ interface SchedulePayload {
   lastRunAt?: string | null
   lastFreedFormatted?: string
   lastStatus?: string | null
+  installed?: boolean
 }
 
 let schedule: SchedulePayload = {}
@@ -475,6 +497,44 @@ function saveSchedule(patch: Partial<SchedulePayload>): void {
 }
 
 /**
+ * Turn scheduled cleaning off and put this pane's options back.
+ *
+ * The time and the folder list stay: they are chosen on the Schedule screen,
+ * and nothing runs until the schedule is switched on again. A schedule already
+ * at its defaults is not saved, so the App Store edition, which refuses the
+ * save, does not report a failure for something it never had.
+ *
+ * Resolves to the reason it failed, or null.
+ */
+async function resetSchedule(): Promise<string | null> {
+  scheduleBusy = true
+  syncScheduleControls()
+  try {
+    const current = await post<SchedulePayload>('/schedule')
+    if (!current?.success) return failure('The schedule could not be read', current)
+    schedule = current
+    const spec = current.spec || {}
+    if (!spec.enabled && !current.installed && spec.frequency === 'weekly' && !current.includePrivacy && !current.emptyTrash)
+      return null
+
+    const saved = await post<SchedulePayload>('/schedule-save', {
+      spec: { ...spec, enabled: false, frequency: 'weekly' },
+      targetIds: current.targetIds ?? [],
+      includePrivacy: false,
+      emptyTrash: false,
+    })
+    if (saved?.spec) schedule = { ...saved, success: true }
+    if (!saved?.success) return failure('Scheduled cleaning was not reset', saved)
+    return saved.installed ? 'Scheduled cleaning could not be turned off. Turn it off in Schedule.' : null
+  }
+  finally {
+    scheduleBusy = false
+    if (schedule.success) paintSchedule()
+    syncScheduleControls()
+  }
+}
+
+/**
  * The switches the agent acts on itself, read from it rather than from
  * localStorage. Painted from the answer only: a switch that showed what was
  * asked for, when the write failed, would say history is off while every
@@ -484,6 +544,8 @@ interface AppPreferencesPayload {
   success?: boolean
   recordHistory?: boolean
   shareBugReports?: boolean
+  historyDays?: number
+  error?: string
 }
 
 function paintAppPreferences(d: AppPreferencesPayload | null): void {
@@ -493,19 +555,40 @@ function paintAppPreferences(d: AppPreferencesPayload | null): void {
     syncSwitch('recordHistory', d.recordHistory)
   if (typeof d.shareBugReports === 'boolean')
     syncSwitch('shareBugReports', d.shareBugReports)
+  const keep = document.querySelector<HTMLSelectElement>('[data-select="historyDays"]')
+  if (keep && typeof d.historyDays === 'number')
+    keep.value = String(d.historyDays)
 }
 
 function loadAppPreferences(): void {
   void post<AppPreferencesPayload>('/app-preferences').then(paintAppPreferences)
 }
 
-function saveAppPreferences(patch: { recordHistory?: boolean, shareBugReports?: boolean }): void {
+function saveAppPreferences(patch: { recordHistory?: boolean, shareBugReports?: boolean, historyDays?: number }): void {
+  setValue('preferencesError', '')
   void post<AppPreferencesPayload>('/app-preferences-save', patch).then((d) => {
-    if (d?.success)
+    if (d?.success) {
       paintAppPreferences(d)
-    else
-      loadAppPreferences()
+      return
+    }
+    setValue('preferencesError', failure('That setting was not saved', d))
+    loadAppPreferences()
   })
+}
+
+/** Shortening it deletes what falls outside at once, so that is asked about first. */
+async function changeHistoryDays(select: HTMLSelectElement): Promise<void> {
+  const historyDays = Number(select.value)
+  if (historyDays > 0 && !await window.nativeConfirm({
+    title: `Delete activity older than ${historyDays === 365 ? 'one year' : `${historyDays} days`}?`,
+    message: 'Older sessions, visits and actions are deleted now and as they age. This cannot be undone. Cleanup totals are kept.',
+    confirmLabel: 'Delete Older Activity',
+    destructive: true,
+  })) {
+    loadAppPreferences()
+    return
+  }
+  saveAppPreferences({ historyDays })
 }
 
 function loadMachine(): void {
@@ -573,6 +656,7 @@ async function syncOpenAtLogin(): Promise<void> {
 async function toggleOpenAtLogin(): Promise<void> {
   const control = document.querySelector<HTMLElement>('[data-switch="openAtLogin"]')
   const wanted = !(control?.hasAttribute('data-on') ?? false)
+  setValue('loginError', '')
 
   try {
     if (wanted)
@@ -586,6 +670,41 @@ async function toggleOpenAtLogin(): Promise<void> {
   }
 
   await syncOpenAtLogin()
+  if ((control?.hasAttribute('data-on') ?? false) !== wanted)
+    setValue('loginError', `Open at login could not be turned ${wanted ? 'on' : 'off'}. Change it in System Settings › General › Login Items.`)
+}
+
+/** Take the app out of the login items. Resolves to the reason it failed, or null. */
+async function resetOpenAtLogin(): Promise<string | null> {
+  try {
+    if (await nativeAutoLaunch.isEnabled())
+      await nativeAutoLaunch.disable()
+    if (!await nativeAutoLaunch.isEnabled())
+      return null
+  }
+  catch {
+    // Reported below: either way the login item may still be there.
+  }
+  finally {
+    await syncOpenAtLogin()
+  }
+  return 'Open at login could not be turned off. Remove SystemCleaner in System Settings › General › Login Items.'
+}
+
+async function resetAppPreferences(): Promise<string | null> {
+  const saved = await post<AppPreferencesPayload & { error?: string }>('/app-preferences-save', { recordHistory: true, shareBugReports: false, historyDays: 0 })
+  paintAppPreferences(saved)
+  return saved?.success ? null : failure('Activity history and bug reports were not reset', saved)
+}
+
+/** Everything Settings can change, wherever it is stored. Resolves to what could not be put back. */
+async function restoreDefaults(): Promise<string[]> {
+  writeJson(PREFS_KEY, {})
+  // Also applies the accent colour, which was just put back.
+  setColorMode('system')
+  paintAll()
+  const results = await Promise.all([resetOpenAtLogin(), resetSchedule(), resetAppPreferences()])
+  return results.filter((reason): reason is string => reason !== null)
 }
 
 // ---------------------------------------------------------------------------
@@ -643,14 +762,15 @@ function handleAction(action: string): void {
     if (typeof window.nativeChooseFolder !== 'function') return
     void window.nativeChooseFolder('Choose a folder to protect from cleaning').then((picked) => {
       if (!picked) return
+      setValue('protectedError', '')
       void post<{ success?: boolean, error?: string }>('/protect-path', { path: picked, reason: 'Protected in Settings' })
         .then((res) => {
           if (res?.success) {
-            loadCleaningCounts()
+            loadProtectedPaths()
             void sendNativeNotice('Folder protected', `${picked} will be skipped by cleaners.`, 'Settings')
           }
-          else if (res?.error) {
-            void sendNativeNotice('Could not protect folder', res.error, 'Settings')
+          else {
+            setValue('protectedError', failure(`${picked} is not protected`, res))
           }
         })
     })
@@ -661,17 +781,19 @@ function handleAction(action: string): void {
       const confirmed = typeof window.nativeConfirm === 'function'
         ? await window.nativeConfirm({
             title: 'Restore default settings?',
-            message: 'Every toggle and option in Settings will return to its default value. Your files, protected paths, and cleanup history will not be touched.',
+            message: 'The theme returns to Auto, Open at login and scheduled cleaning turn off, and every other option in Settings returns to its default. Your files, protected folders, kept cookies and cleanup history stay as they are.',
             confirmLabel: 'Restore Defaults',
             destructive: true,
             recoverable: true,
           })
         : true
       if (!confirmed) return
-      writeJson(PREFS_KEY, {})
-      paintAll()
-      saveAppPreferences({ recordHistory: true, shareBugReports: false })
-      void sendNativeNotice('Settings restored', 'All preferences returned to defaults.', 'Settings')
+      setValue('resetError', '')
+      const failed = await restoreDefaults()
+      if (failed.length > 0)
+        setValue('resetError', failed.join(' '))
+      else
+        void sendNativeNotice('Settings restored', 'Every setting is back to its default.', 'Settings')
     })()
     return
   }
@@ -840,6 +962,9 @@ function wire(): void {
     else if (key === 'menuBarStat') {
       hapticSelection()
       writePref('menuBarStat', target.value)
+    }
+    else if (key === 'historyDays') {
+      void changeHistoryDays(target)
     }
   })
 

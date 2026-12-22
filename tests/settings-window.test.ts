@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { runInNewContext } from 'node:vm'
+import { Window } from 'very-happy-dom'
 import { SECTIONS, SIDEBAR_SHORTCUTS } from '../resources/lib/sections'
 
 /**
@@ -193,5 +194,186 @@ describe('the Settings window', () => {
     const appLayout = await read('resources/layouts/app.stx')
     expect(appLayout).not.toContain('<SettingsPanel')
     expect(appLayout).not.toContain('settings-scrim')
+  })
+})
+
+type Reply = Record<string, unknown> | undefined
+
+/** The real script against the real panes, with the agent answering from `replies`. */
+async function openSettings(replies: Record<string, Reply | ((body: any) => Reply)>, stored: Record<string, string> = {}, startsAtLogin = false) {
+  const win = new Window({ url: 'http://localhost/app/settings' }) as any
+  const doc = win.document
+  const markup = await read(VIEW)
+  doc.body.innerHTML = markup.slice(markup.indexOf('<section'), markup.lastIndexOf('</section>') + 10)
+
+  const calls: Array<{ path: string, body: any }> = []
+  const store = new Map(Object.entries(stored))
+  const login = { enabled: startsAtLogin, stuck: false }
+  win.craft = {
+    autoLaunch: {
+      isEnabled: async () => login.enabled,
+      disable: async () => {
+        if (!login.stuck) login.enabled = false
+        return !login.stuck
+      },
+    },
+  }
+  win.nativeConfirm = async () => true
+  win.nativeChooseFolder = async () => '/Users/me/Photos'
+
+  const built = await Bun.build({ entrypoints: [SCRIPT], target: 'browser', format: 'iife' })
+  const isElement = { [Symbol.hasInstance]: (value: any) => value?.nodeType === 1 }
+  const isSelect = { [Symbol.hasInstance]: (value: any) => value?.tagName === 'SELECT' }
+  const scope: Record<string, unknown> = {
+    window: win,
+    document: doc,
+    location: { search: '' },
+    Element: isElement,
+    HTMLElement: isElement,
+    HTMLSelectElement: isSelect,
+    BroadcastChannel: undefined,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    requestAnimationFrame: (run: () => void) => run(),
+    localStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    },
+    fetch: async (url: string, init: { body: string }) => {
+      const path = url.replace('/api', '')
+      const body = JSON.parse(init.body || '{}')
+      calls.push({ path, body })
+      const reply = replies[path]
+      const answer = typeof reply === 'function' ? reply(body) : reply
+      if (!answer) throw new Error('offline')
+      return Response.json(answer)
+    },
+  }
+  win.setInterval = () => 0
+  win.requestIdleCallback = () => 0
+  // eslint-disable-next-line no-new-func
+  new Function(...Object.keys(scope), await built.outputs[0].text())(...Object.values(scope))
+
+  return {
+    doc,
+    calls,
+    store,
+    login,
+    text: (id: string) => doc.querySelector(`[data-value='${id}']`).textContent as string,
+    press: async (selector: string) => {
+      doc.querySelector(selector).dispatchEvent(new win.MouseEvent('click', { bubbles: true }))
+      await Bun.sleep(20)
+    },
+  }
+}
+
+const SAVED_SCHEDULE = {
+  success: true,
+  spec: { enabled: true, frequency: 'daily', hour: 5, minute: 30, weekday: 2, day: 1 },
+  targetIds: ['npm-cache'],
+  includePrivacy: true,
+  emptyTrash: true,
+  installed: true,
+}
+
+describe('Restore default settings', () => {
+  const stored = {
+    'systemcleaner-appearance': JSON.stringify({ colorMode: 'dark' }),
+    'systemcleaner-preferences': JSON.stringify({ confirmDeletes: false, menuBarStat: 'cpu' }),
+  }
+
+  it('resets the theme, the login item and the schedule along with the switches', async () => {
+    const page = await openSettings({
+      '/schedule': SAVED_SCHEDULE,
+      '/schedule-save': body => ({ success: true, ...body, installed: false }),
+      '/app-preferences-save': body => ({ success: true, ...body }),
+    }, stored, true)
+    await page.press(`[data-action='resetPrefs']`)
+
+    expect(page.login.enabled).toBe(false)
+    expect(JSON.parse(page.store.get('systemcleaner-appearance')!).colorMode).toBe('system')
+    expect(JSON.parse(page.store.get('systemcleaner-preferences')!)).toEqual({})
+    // The time and the folders belong to the Schedule screen, so they are sent back as they were.
+    expect(page.calls.find(call => call.path === '/schedule-save')?.body).toEqual({
+      spec: { enabled: false, frequency: 'weekly', hour: 5, minute: 30, weekday: 2, day: 1 },
+      targetIds: ['npm-cache'],
+      includePrivacy: false,
+      emptyTrash: false,
+    })
+    expect(page.calls.find(call => call.path === '/app-preferences-save')?.body).toEqual({ recordHistory: true, shareBugReports: false, historyDays: 0 })
+    expect(page.text('resetError')).toBe('')
+  })
+
+  it('says which settings could not be put back, and why', async () => {
+    const page = await openSettings({
+      '/schedule': SAVED_SCHEDULE,
+      '/schedule-save': { success: false, error: 'launchd refused.' },
+      '/app-preferences-save': body => ({ success: true, ...body }),
+    }, stored, true)
+    page.login.stuck = true
+    await page.press(`[data-action='resetPrefs']`)
+
+    expect(page.text('resetError')).toContain('launchd refused.')
+    expect(page.text('resetError')).toContain('Open at login could not be turned off')
+  })
+
+  it('does not save a schedule that is already at its defaults', async () => {
+    const page = await openSettings({
+      '/schedule': { success: true, spec: { enabled: false, frequency: 'weekly' }, targetIds: [], installed: false },
+      '/app-preferences-save': body => ({ success: true, ...body }),
+    })
+    await page.press(`[data-action='resetPrefs']`)
+    expect(page.calls.some(call => call.path === '/schedule-save')).toBe(false)
+    expect(page.text('resetError')).toBe('')
+  })
+})
+
+describe('protected folders in Settings', () => {
+  const opened = { 'systemcleaner-settings-pane': 'cleaning' }
+
+  it('does not show a list that failed to load as an empty one', async () => {
+    const page = await openSettings({ '/protected-paths': { success: false, error: 'The database is locked.' } }, opened)
+    await Bun.sleep(20)
+    expect(page.text('protectedCount')).toBe('-')
+    expect(page.text('protectedError')).toContain('The database is locked.')
+  })
+
+  it('shows the reason when a folder cannot be added or removed', async () => {
+    const page = await openSettings({
+      '/protected-paths': { success: true, paths: [{ path: '/Users/me/Work' }] },
+      '/protect-path': { success: false, error: 'Path must be absolute' },
+    }, opened)
+    await Bun.sleep(20)
+    expect(page.text('protectedCount')).toBe('1')
+
+    await page.press(`[data-action='addProtectedPath']`)
+    expect(page.text('protectedError')).toBe('/Users/me/Photos is not protected. Path must be absolute')
+
+    // No answer at all, as when the agent has stopped.
+    await page.press('.set-protected-item button:last-child')
+    expect(page.text('protectedError')).toBe('/Users/me/Work is still protected. Try again.')
+    expect(page.text('protectedCount')).toBe('1')
+  })
+})
+
+describe('a switch that could not be saved', () => {
+  it('goes back and says why, for activity history', async () => {
+    const page = await openSettings({
+      '/app-preferences': { success: true, recordHistory: true, shareBugReports: false, historyDays: 0 },
+      '/app-preferences-save': { success: false, error: 'database is locked' },
+    })
+    await page.press(`[data-switch='recordHistory']`)
+    expect(page.text('preferencesError')).toContain('database is locked')
+    expect(page.doc.querySelector(`[data-switch='recordHistory']`).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('goes back and says why, for the login item', async () => {
+    const page = await openSettings({}, {}, true)
+    await page.press(`[data-pane-target='general'], [data-switch='autoCheckUpdates']`)
+    page.login.stuck = true
+    await page.press(`[data-switch='openAtLogin']`)
+    expect(page.text('loginError')).toContain('could not be turned off')
+    page.login.stuck = false
+    await page.press(`[data-switch='openAtLogin']`)
+    expect(page.text('loginError')).toBe('')
   })
 })
