@@ -54,6 +54,6 @@
     "puppeteer": "^24.43.1"
   },
   "patchedDependencies": {
-    "@stacksjs/actions@0.75.777": "patches/@stacksjs%2Factions@0.75.777.patch"
+    "@stacksjs/actions@0.75.823": "patches/@stacksjs%2Factions@0.75.823.patch"
   }
 }
