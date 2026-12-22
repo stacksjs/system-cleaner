@@ -1,4 +1,5 @@
 export * from './types'
+export * from './allocated'
 export * from './scanner'
 export * from './categories'
 export * from './analysis'

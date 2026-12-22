@@ -243,6 +243,7 @@ export async function runScan(request: ScanRequest): Promise<Record<string, unkn
       duplicateCount: result.duplicateCount,
       wastedBytes: result.wastedBytes,
       wastedFormatted: result.wastedFormatted,
+      wastedIsUpperBound: result.wastedIsUpperBound,
       truncated: result.truncated,
       unreadableFolders: result.unreadableFolders,
       scanTime: formatDuration(result.scanTimeMs),

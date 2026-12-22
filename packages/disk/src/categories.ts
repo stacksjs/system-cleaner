@@ -95,9 +95,22 @@ for (const cat of FILE_CATEGORIES) {
 }
 
 /**
- * Categorize a file by its extension
+ * Files whose extension says the wrong thing.
+ *
+ * `.raw` is a camera format everywhere except here, where it is the disk
+ * Docker Desktop keeps every container and volume on.
+ */
+const KNOWN_FILES = new Map<string, FileCategory>([
+  ['docker.raw', 'disk-image'],
+])
+
+/**
+ * Categorize a file by its name, then by its extension
  */
 export function categorizeFile(filename: string): FileCategory {
+  const known = KNOWN_FILES.get(filename.toLowerCase())
+  if (known)
+    return known
   const dotIdx = filename.lastIndexOf('.')
   if (dotIdx === -1 || dotIdx === 0)
     return 'other'

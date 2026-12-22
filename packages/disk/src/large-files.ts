@@ -2,6 +2,7 @@ import type { FileCategory, LargeFile } from './types'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { formatBytes, HOME } from '@system-cleaner/core'
+import { allocatedBytes } from './allocated'
 import { categorizeFile } from './categories'
 
 /**
@@ -75,7 +76,7 @@ const DEFAULT_MAX_ENTRIES = 2_000_000
 export interface LargeFileScanOptions {
   /** Directories to walk. Defaults to the user's home directory. */
   roots?: string[]
-  /** Ignore anything smaller than this. Defaults to 100 MB. */
+  /** Ignore anything occupying less than this. Defaults to 100 MB. */
   minSizeBytes?: number
   /** Maximum number of results to return, largest first. Defaults to 200. */
   limit?: number
@@ -126,8 +127,9 @@ function isBundle(name: string): boolean {
  * and shelling out per bundle turned a home directory with a few hundred
  * `.app`s into a scan measured in minutes.
  */
-function bundleSize(root: string, budget: { entries: number }, deadline: number): { size: number, incomplete: boolean } {
+function bundleSize(root: string, budget: { entries: number }, deadline: number): { size: number, logical: number, incomplete: boolean } {
   let total = 0
+  let logical = 0
   let incomplete = false
   const stack: string[] = [root]
 
@@ -150,7 +152,7 @@ function bundleSize(root: string, budget: { entries: number }, deadline: number)
       budget.entries--
       if (budget.entries <= 0 || Date.now() > deadline) {
         incomplete = true
-        return { size: total, incomplete }
+        return { size: total, logical, incomplete }
       }
       const full = path.join(dir, entry.name)
       try {
@@ -159,8 +161,10 @@ function bundleSize(root: string, budget: { entries: number }, deadline: number)
           continue
         if (stat.isDirectory())
           stack.push(full)
-        else
-          total += stat.size
+        else {
+          total += allocatedBytes(stat)
+          logical += stat.size
+        }
       }
       catch {
         // Unreadable entries contribute nothing rather than failing the bundle.
@@ -168,7 +172,7 @@ function bundleSize(root: string, budget: { entries: number }, deadline: number)
     }
   }
 
-  return { size: total, incomplete }
+  return { size: total, logical, incomplete }
 }
 
 /**
@@ -263,6 +267,7 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
     fullPath: string,
     name: string,
     sizeBytes: number,
+    logicalBytes: number,
     modifiedAt: Date,
     isBundleEntry: boolean,
   ): void {
@@ -280,6 +285,8 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
       name,
       sizeBytes,
       sizeFormatted: formatBytes(sizeBytes),
+      logicalBytes,
+      logicalFormatted: formatBytes(logicalBytes),
       modifiedAt,
       category,
       isBundle: isBundleEntry,
@@ -378,7 +385,7 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
             truncated = true
             continue
           }
-          consider(fullPath, entry.name, measured.size, stat.mtime, true)
+          consider(fullPath, entry.name, measured.size, measured.logical, stat.mtime, true)
           continue
         }
         stack.push(fullPath)
@@ -392,7 +399,9 @@ export function scanLargeFiles(options: LargeFileScanOptions = {}): LargeFileSca
             continue
           seenInodes.add(inodeKey)
         }
-        consider(fullPath, entry.name, stat.size, stat.mtime, false)
+        // What it occupies, not how long it is: a sparse VM disk is listed
+        // here to be deleted, and gives back only the blocks it holds.
+        consider(fullPath, entry.name, allocatedBytes(stat), stat.size, stat.mtime, false)
       }
     }
   }

@@ -2,6 +2,7 @@ import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { formatBytes, HOME } from '@system-cleaner/core'
+import { allocatedBytes, datalessFiles, occupiesNothing } from './allocated'
 import { BUNDLE_SUFFIXES, DEPENDENCY_DIRS, SKIP_DIRS } from './large-files'
 
 /**
@@ -33,6 +34,11 @@ export interface DuplicateFile {
   name: string
   directory: string
   sizeBytes: number
+  /**
+   * What deleting this copy can give back, at most. The same as `sizeBytes`
+   * unless the file is sparse or compressed.
+   */
+  freeableBytes: number
   modifiedAt: string
   /** True for the copy the scan suggests keeping. */
   keep: boolean
@@ -44,9 +50,23 @@ export interface DuplicateGroup {
   sizeBytes: number
   sizeFormatted: string
   count: number
-  /** What deleting every copy but one would free. */
+  /**
+   * What deleting every copy but one would free, at most. See
+   * {@link wastedIsUpperBound}.
+   */
   wastedBytes: number
   wastedFormatted: string
+  /**
+   * True when the copies may share storage, so deleting them could free less
+   * than `wastedBytes`, down to nothing.
+   *
+   * Finder's Duplicate and `cp -c` make APFS clones: separate files pointing
+   * at the same blocks until one is edited. Whether two files are clones is
+   * only answered by `getattrlist`, which needs native code, so this does not
+   * claim to have detected any. It is false only when it cannot be the case,
+   * because no two of the copies are on the same volume.
+   */
+  wastedIsUpperBound: boolean
   files: DuplicateFile[]
 }
 
@@ -61,6 +81,8 @@ export interface DuplicateScanOptions {
   /** Ceiling on bytes read during hashing. Defaults to 24 GB. */
   hashBudgetBytes?: number
   includeDependencies?: boolean
+  /** Overridden only by the suite, which cannot create a file iCloud evicted. */
+  findDataless?: (paths: string[]) => Set<string>
   onProgress?: (scanned: number, currentPath: string) => void
   onSnapshot?: (result: DuplicateScanResult) => void
 }
@@ -75,6 +97,8 @@ export interface DuplicateScanResult {
   duplicateCount: number
   wastedBytes: number
   wastedFormatted: string
+  /** True when it is for any group. See {@link DuplicateGroup}. */
+  wastedIsUpperBound: boolean
   truncated: boolean
   unreadableFolders: number
   scanTimeMs: number
@@ -89,6 +113,18 @@ const DEFAULT_HASH_BUDGET = 24 * 1024 * 1024 * 1024
 
 /** Bytes read from each end of a file for its signature. */
 const SIGNATURE_CHUNK = 64 * 1024
+
+interface Candidate {
+  path: string
+  mtimeMs: number
+  dev: number
+  freeableBytes: number
+}
+
+/** Only files on one volume can be clones of each other. */
+function mayShareStorage(files: Candidate[]): boolean {
+  return new Set(files.map(file => file.dev)).size < files.length
+}
 
 function isBundle(name: string): boolean {
   const lower = name.toLowerCase()
@@ -225,7 +261,8 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
   let unreadableFolders = 0
 
   // ── Pass 1: group by size ──────────────────────────────────
-  const bySize = new Map<number, Array<{ path: string, mtimeMs: number }>>()
+  const bySize = new Map<number, Candidate[]>()
+  const withoutBlocks: string[] = []
   const stack: string[] = [...roots]
   const visitedDirs = new Set<string>()
   const seenInodes = new Set<string>()
@@ -325,13 +362,21 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
         seenInodes.add(inodeKey)
       }
 
+      if (occupiesNothing(stat))
+        withoutBlocks.push(full)
+
+      const candidate = { path: full, mtimeMs: stat.mtimeMs, dev: stat.dev, freeableBytes: Math.min(stat.size, allocatedBytes(stat)) }
       const group = bySize.get(stat.size)
       if (group)
-        group.push({ path: full, mtimeMs: stat.mtimeMs })
+        group.push(candidate)
       else
-        bySize.set(stat.size, [{ path: full, mtimeMs: stat.mtimeMs }])
+        bySize.set(stat.size, [candidate])
     }
   }
+
+  // Everything below opens files, and opening one whose contents are only in
+  // iCloud downloads it: the scan would fill the disk it was asked to clear.
+  const inCloud = (options.findDataless ?? datalessFiles)(withoutBlocks)
 
   // ── Pass 2: signature, then pass 3: full hash ──────────────
   // Reuse one signature buffer and one lazily allocated 1 MB full-hash buffer
@@ -341,8 +386,10 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
   const groups: DuplicateGroup[] = []
   let duplicateCount = 0
   let wastedBytes = 0
+  let wastedIsUpperBound = false
 
-  for (const [size, candidates] of bySize) {
+  for (const [size, found] of bySize) {
+    const candidates = found.filter(file => !inCloud.has(file.path))
     if (candidates.length < 2)
       continue
     if (Date.now() > deadline) {
@@ -350,7 +397,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
       break
     }
 
-    const bySignature = new Map<string, Array<{ path: string, mtimeMs: number }>>()
+    const bySignature = new Map<string, Candidate[]>()
     for (const candidate of candidates) {
       if (Date.now() > deadline) {
         truncated = true
@@ -393,7 +440,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
       hashBudget -= cost
 
       hashBuffer ??= Buffer.allocUnsafe(1024 * 1024)
-      const byHash = new Map<string, Array<{ path: string, mtimeMs: number }>>()
+      const byHash = new Map<string, Candidate[]>()
       let timedOut = false
       for (const candidate of bucket) {
         if (Date.now() > deadline) {
@@ -436,7 +483,9 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
           continue
 
         const keeper = chooseKeeper(identical)
-        const wasted = size * (identical.length - 1)
+        const wasted = identical.reduce((sum, file) => file.path === keeper ? sum : sum + file.freeableBytes, 0)
+        const isUpperBound = mayShareStorage(identical)
+        wastedIsUpperBound ||= isUpperBound
         duplicateCount += identical.length - 1
         wastedBytes += wasted
 
@@ -447,6 +496,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
           count: identical.length,
           wastedBytes: wasted,
           wastedFormatted: formatBytes(wasted),
+          wastedIsUpperBound: isUpperBound,
           files: identical
             .slice()
             .sort((a, b) => a.mtimeMs - b.mtimeMs)
@@ -455,6 +505,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
               name: path.basename(file.path),
               directory: path.dirname(file.path),
               sizeBytes: size,
+              freeableBytes: file.freeableBytes,
               modifiedAt: new Date(file.mtimeMs).toISOString(),
               keep: file.path === keeper,
             })),
@@ -462,6 +513,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
         if (Date.now() >= nextSnapshotAt) {
           options.onSnapshot?.({ groups: groups.slice().sort((a, b) => b.wastedBytes - a.wastedBytes).slice(0, limit), scanned,
           groupCount: groups.length, duplicateCount, wastedBytes, wastedFormatted: formatBytes(wastedBytes),
+          wastedIsUpperBound,
           truncated: truncated || groups.length > limit, unreadableFolders, scanTimeMs: Date.now() - started })
           nextSnapshotAt = Date.now() + PROGRESS_INTERVAL_MS
         }
@@ -479,6 +531,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
     duplicateCount,
     wastedBytes,
     wastedFormatted: formatBytes(wastedBytes),
+    wastedIsUpperBound,
     truncated: truncated || groupCount > limit,
     unreadableFolders,
     scanTimeMs: Date.now() - started,

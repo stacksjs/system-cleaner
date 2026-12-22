@@ -1,9 +1,9 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { HOME, classifyByGit, formatBytes, getDirSizes, pathExists, refusesDeletion } from '@system-cleaner/core'
-import type { DiskEntry, DiskUsageByCategory, LargeFile, ProjectArtifact } from './types'
+import { HOME, classifyByGit, formatBytes, measureDirSizes, pathExists, refusesDeletion } from '@system-cleaner/core'
+import type { DiskEntry, DiskUsageByCategory, ProjectArtifact } from './types'
 import { categorizeFile, getAllCategories, getProjectArtifactPatterns } from './categories'
-import { flattenTree, scanDirectory } from './scanner'
+import { flattenTree } from './scanner'
 
 /**
  * Analyze disk usage by file category
@@ -59,36 +59,6 @@ export function analyzeByCategory(tree: DiskEntry): DiskUsageByCategory[] {
   }
 
   return result.sort((a, b) => b.sizeBytes - a.sizeBytes)
-}
-
-/**
- * Find the N largest files in a directory tree
- */
-export function findLargestFiles(tree: DiskEntry, count = 50): LargeFile[] {
-  const files: LargeFile[] = []
-
-  function walk(entry: DiskEntry): void {
-    // `aggregate` nodes stand for "everything else in this folder". Listing one
-    // as the largest file on the disk would be a lie with a real path on it.
-    if (!entry.isDirectory && !entry.aggregate) {
-      files.push({
-        path: entry.path,
-        name: entry.name,
-        sizeBytes: entry.sizeBytes,
-        sizeFormatted: formatBytes(entry.sizeBytes),
-        modifiedAt: entry.modifiedAt || new Date(),
-        category: categorizeFile(entry.name),
-      })
-    }
-    if (entry.children) {
-      for (const child of entry.children)
-        walk(child)
-    }
-  }
-
-  walk(tree)
-  files.sort((a, b) => b.sizeBytes - a.sizeBytes)
-  return files.slice(0, count)
 }
 
 /**
@@ -220,13 +190,19 @@ export async function findProjectArtifacts(
 
     // Size each root's candidates immediately and stream them to the UI so
     // findings appear within the first second instead of waiting for every root.
-    const measured = await getDirSizes(fresh.map(a => a.path), 10_000)
+    const measured = await measureDirSizes(fresh.map(a => a.path), 10_000)
     for (const artifact of fresh) {
-      artifact.sizeBytes = measured[artifact.path] ?? 0
+      artifact.sizeBytes = measured.sizes[artifact.path] ?? 0
       artifact.sizeFormatted = formatBytes(artifact.sizeBytes)
+      if (artifact.path in measured.unmeasured) {
+        artifact.unmeasured = true
+        artifact.sizeFormatted = 'Not measured'
+      }
     }
 
-    const sized = fresh.filter(a => a.sizeBytes >= minSizeBytes)
+    // One that could not be sized stays in the list. The usual reason is that
+    // it was too big to finish, which makes it the last thing to leave out.
+    const sized = fresh.filter(a => a.unmeasured || a.sizeBytes >= minSizeBytes)
     if (sized.length === 0)
       continue
 
@@ -359,15 +335,4 @@ async function scanForArtifacts(
       )
     }
   }
-}
-
-/**
- * Get a summary of disk usage for the home directory
- */
-export async function getHomeDirSummary(): Promise<{ tree: DiskEntry, scanTimeMs: number }> {
-  const result = await scanDirectory(HOME, {
-    maxDepth: 2,
-    timeoutMs: 5000,
-  })
-  return { tree: result.tree, scanTimeMs: result.scanTimeMs }
 }

@@ -2,9 +2,9 @@ import type { SizeRecord } from '@system-cleaner/core'
 import type { DiskEntry, ScanOptions, ScanResult } from './types'
 import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { measureTreeAsync, NEEDS_PORTABLE_SIZER } from '@system-cleaner/core'
+import { allocatedBytes } from './allocated'
 
 const DEFAULT_MAX_DEPTH = 6
 const DEFAULT_TIMEOUT_MS = 15_000
@@ -357,7 +357,8 @@ export async function scanDirectory(rootPath: string, options: ScanOptions = {})
           children.push({
             name: entry.name,
             path: fullPath,
-            sizeBytes: stats.size,
+            // The same measure `du` uses for the folders beside it.
+            sizeBytes: allocatedBytes(stats),
             isDirectory: false,
             modifiedAt: stats.mtime,
           })
@@ -863,17 +864,6 @@ function countLines(chunk: string): number {
 }
 
 /**
- * Deep scan a specific directory with higher limits
- */
-export function deepScanDirectory(dirPath: string, options: ScanOptions = {}): Promise<ScanResult> {
-  return scanDirectory(dirPath, {
-    ...options,
-    maxDepth: options.maxDepth ?? 8,
-    timeoutMs: options.timeoutMs ?? 30_000,
-  })
-}
-
-/**
  * Get top N largest items from a scan result
  */
 export function getTopItems(tree: DiskEntry, count: number): DiskEntry[] {
@@ -910,9 +900,4 @@ export function flattenTree(tree: DiskEntry): DiskEntry[] {
 
   walk(tree)
   return result
-}
-
-/** How many CPUs the machine has, for callers picking a `concurrency`. */
-export function defaultConcurrency(): number {
-  return Math.min(DEFAULT_CONCURRENCY, Math.max(4, os.cpus().length * 2))
 }

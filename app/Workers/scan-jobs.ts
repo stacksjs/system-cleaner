@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { formatBytes } from '@system-cleaner/core'
+import { extraCopyBytes } from '../../resources/lib/duplicate-totals'
 
 export type ScanKind = 'tree' | 'large-files' | 'duplicates' | 'similar'
 export type ScanStatus = 'queued' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed'
@@ -176,7 +177,8 @@ export class ScanJobs<Request> {
           count?: number
           wastedBytes?: number
           wastedFormatted?: string
-          files: Array<{ path: string, sizeBytes?: number, keep?: boolean }>
+          wastedIsUpperBound?: boolean
+          files: Array<{ path: string, sizeBytes?: number, freeableBytes?: number, keep?: boolean }>
         }>
         const nextGroups: typeof prevGroups = []
         for (const g of prevGroups) {
@@ -187,8 +189,7 @@ export class ScanJobs<Request> {
           const fixedFiles = hasKeeper
             ? surviving
             : surviving.map((f, idx) => (idx === 0 ? { ...f, keep: true } : f))
-          const sizeBytes = Number(g.sizeBytes ?? surviving[0]?.sizeBytes ?? 0)
-          const wastedBytes = sizeBytes * (fixedFiles.length - 1)
+          const wastedBytes = extraCopyBytes(fixedFiles, g.sizeBytes)
           nextGroups.push({
             ...g,
             count: fixedFiles.length,
@@ -205,6 +206,7 @@ export class ScanJobs<Request> {
           res.duplicateCount = duplicateCount
           res.wastedBytes = wastedBytes
           res.wastedFormatted = formatBytes(wastedBytes)
+          res.wastedIsUpperBound = nextGroups.some(g => g.wastedIsUpperBound)
         }
       }
       else if (s.kind === 'similar' && Array.isArray(res.groups)) {

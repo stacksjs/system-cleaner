@@ -1,7 +1,17 @@
 import type { GitDisposition } from '@system-cleaner/core'
-import type { DiskEntry, FileCategory, LargeFile, ScanOptions, ScanResult } from '@system-cleaner/core'
+import type { LargeFile as CoreLargeFile, DiskEntry, FileCategory, ScanOptions, ScanResult } from '@system-cleaner/core'
 
-export type { DiskEntry, FileCategory, LargeFile, ScanOptions, ScanResult }
+export type { DiskEntry, FileCategory, ScanOptions, ScanResult }
+
+export interface LargeFile extends CoreLargeFile {
+  /**
+   * How long the file is, which is what Finder calls its size. `sizeBytes` is
+   * what it occupies, so for a sparse disk image this can be far larger.
+   * Present from `scanLargeFiles`.
+   */
+  logicalBytes?: number
+  logicalFormatted?: string
+}
 
 export interface DiskUsageByCategory {
   category: string
@@ -19,6 +29,11 @@ export interface ProjectArtifact {
   type: string
   sizeBytes: number
   sizeFormatted: string
+  /**
+   * True when sizing this folder ran out of time or was refused. `sizeBytes`
+   * is then a floor, usually 0, and must not be read as "empty".
+   */
+  unmeasured?: boolean
   projectName: string
   lastModified: Date
   /** Human label for the pattern that matched, e.g. "Node.js dependencies". */
