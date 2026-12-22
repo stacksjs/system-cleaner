@@ -100,6 +100,7 @@ storage/framework/discovered-packages.json
 /public/native-dialog.js
 /public/native-interactions.js
 /public/platform-gate.js
+/public/recovery-notice.js
 /public/removal-activity.js
 /public/settings-panel.js
 /public/settings-window.js

@@ -27,6 +27,7 @@ import { closeDesktopActivity, finishActivity, recoverInterruptedActivity, start
 import { captureBugHQError, startBugHQSession } from '../Support/BugHQ/client'
 import { createAgentSession, isLoopbackHost } from '../Support/Runtime/agent-session'
 import type { AgentSessionValues } from '../Support/Runtime/agent-session'
+import { quarantineDatabase, salvageDatabase } from '../Support/Database/recovery'
 
 type RouteHandler = (req: Request) => Response | Promise<Response>
 
@@ -132,21 +133,6 @@ function isSqliteCorruptionError(err: unknown): boolean {
   return /SQLITE_CORRUPT|SQLITE_NOTADB|database disk image is malformed|file is not a database/i.test(`${code} ${message}`)
 }
 
-function quarantineCorruptDatabase(databasePath: string): void {
-  const stamp = Date.now()
-  for (const suffix of ['', '-wal', '-shm']) {
-    const src = `${databasePath}${suffix}`
-    if (!fs.existsSync(src)) continue
-    try {
-      fs.renameSync(src, `${databasePath}.corrupt-${stamp}${suffix}`)
-    }
-    catch {
-      try { fs.rmSync(src, { force: true }) }
-      catch {}
-    }
-  }
-}
-
 function applyMigrations(databasePath: string, migrationsDir: string, files: string[]): void {
   const db = new Database(databasePath)
   try {
@@ -195,9 +181,11 @@ export function ensureSchema(databasePath: string, migrationsDir: string): void 
   catch (err) {
     if (!isSqliteCorruptionError(err)) throw err
     // Move the damaged database aside and rebuild a clean schema so the app
-    // still launches instead of crashing permanently on startup.
-    quarantineCorruptDatabase(databasePath)
+    // still launches instead of crashing permanently on startup, then carry
+    // over whatever can still be read.
+    const damagedPath = quarantineDatabase(databasePath)
     applyMigrations(databasePath, migrationsDir, files)
+    salvageDatabase(damagedPath, databasePath)
   }
 }
 

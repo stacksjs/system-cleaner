@@ -127,6 +127,7 @@ import {
   unprotectPath,
   MAX_BULK_PATHS,
 } from '../app/Support/Cleanup/bulk-delete';
+import { acknowledgeRecovery, readRecoveryNotice } from '../app/Support/Database/recovery';
 import {
   appSizes,
   invalidateAppCaches,
@@ -3018,6 +3019,13 @@ export default async function (router: Router) {
     });
 
     return Response.json({ success: !payload.error, ...payload });
+  });
+
+  await router.post('/data-recovery', async () => Response.json({ success: true, notice: readRecoveryNotice() }));
+
+  await router.post('/data-recovery-seen', async () => {
+    acknowledgeRecovery();
+    return Response.json({ success: true });
   });
 
   await router.post('/schedule-run', async () => {
