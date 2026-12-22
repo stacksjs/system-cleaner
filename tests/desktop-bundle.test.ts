@@ -190,6 +190,14 @@ describe('windowArgs', () => {
   })
 })
 
+describe('the Craft runtime', () => {
+  // stx brings Craft's JavaScript SDK, not the native program. Without this line
+  // a clean machine has no runtime to package, which only a release would show.
+  it('is declared where every desktop build looks for it', () => {
+    expect(fs.readFileSync('deps.yaml', 'utf8')).toMatch(/^ {2}craft-native\.org:\s*[\^~]?\d+\.\d+\.\d+$/m)
+  })
+})
+
 describe('runtimeSupports', () => {
   it('finds a flag in the real runtime this bundle ships', () => {
     const craft = 'pantry/craft-native.org/v0.0.90/bin/craft'
