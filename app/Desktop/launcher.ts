@@ -29,6 +29,7 @@ import { createProcessShutdown } from '../Support/Runtime/process-shutdown'
 // Runs at compile time; the key is inlined as a literal (see bughq-key.ts).
 import { bughqBuildKey } from './bughq-key' with { type: 'macro' }
 import { readRememberedPort, rememberPort } from '../Support/Runtime/agent-port'
+import { newSessionValues } from '../Support/Runtime/agent-session'
 import { withToolFolders } from '../Support/Runtime/tool-path'
 import { homeIsGranted, isMacAppStoreBackend, realHomeFolder } from '../../packages/core/src/sandbox'
 
@@ -175,6 +176,15 @@ function canRead(folder: string): boolean {
   }
 }
 
+/**
+ * What the agent and the window recognise each other by; see agent-session.ts.
+ * The secret is the same for every restart of the agent, because the window
+ * outlives those and holds the cookie. The code is handed over only until a
+ * window has been given it.
+ */
+const session = newSessionValues()
+let windowOpened = false
+
 function spawnAgent(requestedPort: number): Bun.Subprocess<'ignore', 'pipe', 'inherit'> {
   return Bun.spawn([process.execPath, 'agent'], {
     stdout: 'pipe',
@@ -201,6 +211,8 @@ function spawnAgent(requestedPort: number): Bun.Subprocess<'ignore', 'pipe', 'in
       SYSTEM_CLEANER_WEB_ROOT: webRoot,
       SYSTEM_CLEANER_MIGRATIONS: migrationsDir,
       SYSTEM_CLEANER_PORT: String(requestedPort),
+      SYSTEM_CLEANER_SESSION_SECRET: session.secret,
+      SYSTEM_CLEANER_SESSION_CODE: windowOpened ? '' : session.code,
       DB_CONNECTION: 'sqlite',
       DB_DATABASE_PATH: databasePath,
       ...sandboxHome,
@@ -359,7 +371,8 @@ if (craftBackend) {
   // popover to start from.
   // Craft accepts exactly `http://127.0.0.1:<port>/?session=<token>`; the
   // agent sends a request for that address on to the app.
-  process.stdout.write(`http://127.0.0.1:${port}/?session=${crypto.randomUUID()}\n`)
+  windowOpened = true
+  process.stdout.write(`http://127.0.0.1:${port}/?session=${session.code}\n`)
   for await (const _chunk of Bun.stdin.stream()) {
     // Craft writes nothing; the stream ending is the signal.
   }
@@ -368,10 +381,11 @@ if (craftBackend) {
   process.exit(0)
 }
 
+windowOpened = true
 craft = Bun.spawn([
   craftBinary,
   ...windowArgs(platform, {
-    url: `http://127.0.0.1:${port}/app${platform === 'darwin' ? '/tray' : ''}${afterUpdate ? '?updated=1' : ''}`,
+    url: `http://127.0.0.1:${port}/app${platform === 'darwin' ? '/tray' : ''}?session=${session.code}${afterUpdate ? '&updated=1' : ''}`,
     title: APP_NAME,
     width: platform === 'darwin' ? 352 : 1400,
     height: platform === 'darwin' ? 424 : 900,

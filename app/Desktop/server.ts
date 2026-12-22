@@ -25,6 +25,8 @@ import registerApiRoutes from '../../routes/api'
 import { cancelAllScans } from '../Workers/scan-pool'
 import { closeDesktopActivity, finishActivity, recoverInterruptedActivity, startDesktopActivity, startScheduledActivity, trackActivity } from '../Support/Activity/history'
 import { captureBugHQError, startBugHQSession } from '../Support/BugHQ/client'
+import { createAgentSession, isLoopbackHost } from '../Support/Runtime/agent-session'
+import type { AgentSessionValues } from '../Support/Runtime/agent-session'
 
 type RouteHandler = (req: Request) => Response | Promise<Response>
 
@@ -201,6 +203,8 @@ export interface AgentServerOptions {
   port?: number
   /** Loopback only. Exposing this on 0.0.0.0 would publish the control plane. */
   hostname?: string
+  /** Set by the launcher. Without it, as when run by hand, any local caller is served. */
+  session?: AgentSessionValues
 }
 
 export async function startAgentServer(options: AgentServerOptions) {
@@ -237,7 +241,28 @@ export async function startAgentServer(options: AgentServerOptions) {
   const securityHeaders = {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+    'Cross-Origin-Resource-Policy': 'same-origin',
   } as const
+  // STX evaluates bindings and puts scripts in the page, so inline code and
+  // eval have to stay. What this stops is a page loading anything from, or
+  // sending anything to, somewhere else, and being framed by another site.
+  const pageHeaders = {
+    ...securityHeaders,
+    'Content-Security-Policy': [
+      `default-src 'self'`,
+      `script-src 'self' 'unsafe-inline' 'unsafe-eval'`,
+      `style-src 'self' 'unsafe-inline'`,
+      `img-src 'self' data: blob:`,
+      `font-src 'self' data:`,
+      `connect-src 'self' ws://127.0.0.1:* ws://localhost:*`,
+      `object-src 'none'`,
+      `base-uri 'none'`,
+      `form-action 'self'`,
+      `frame-ancestors 'none'`,
+    ].join('; '),
+  } as const
+  const session = options.session ? createAgentSession(options.session) : null
 
   // A function, not one shared Response: a body can be sent once, so a single
   // instance answered the first miss with a 404 and every later one with a
@@ -274,14 +299,20 @@ export async function startAgentServer(options: AgentServerOptions) {
         return new Response('Bad request', { status: 400 })
       }
 
+      // A page on some other site can have its own name resolve to 127.0.0.1.
+      // Its requests then arrive here looking same-origin; the name they were
+      // sent to is what gives them away.
+      if (!isLoopbackHost(url))
+        return Response.json({ success: false, error: 'Unknown host' }, { status: 403 })
+
       if (url.pathname === '/__health')
         return new Response('ok')
 
-      // The Mac App Store edition's window opens on the session address Craft
-      // was given (see `craftBackend` in launcher.ts), which is the site root;
-      // the app lives under /app.
-      if (url.pathname === '/' && url.searchParams.has('session'))
-        return Response.redirect(`${url.origin}/app`, 302)
+      // An agent started by hand has no session to check, and no page at `/`.
+      if (!session && url.pathname === '/' && url.searchParams.has('session'))
+        return Response.redirect(new URL('/app', url).href, 302)
+      const opened = session?.open(req, url)
+      if (opened) return opened
 
       if (url.pathname.startsWith('/api/')) {
         // Reject cross-origin requests from arbitrary web pages trying to reach
@@ -290,6 +321,8 @@ export async function startAgentServer(options: AgentServerOptions) {
         const fetchSite = req.headers.get('sec-fetch-site')?.toLowerCase()
         if ((origin && origin !== url.origin) || fetchSite === 'cross-site')
           return Response.json({ success: false, error: 'Cross-origin API request rejected' }, { status: 403 })
+        if (session && !session.allows(req, url))
+          return Response.json({ success: false, error: 'This window is no longer connected. Quit SystemCleaner and open it again.' }, { status: 401 })
 
         const handler = routes.get(`${req.method} ${url.pathname}`)
         if (!handler)
@@ -368,7 +401,7 @@ export async function startAgentServer(options: AgentServerOptions) {
         }
         return new Response(entry.html, {
           headers: {
-            ...securityHeaders,
+            ...pageHeaders,
             'Content-Type': contentType,
             'Cache-Control': 'no-cache',
             ...(entry.etag ? { ETag: entry.etag } : {}),
@@ -378,7 +411,7 @@ export async function startAgentServer(options: AgentServerOptions) {
 
       return new Response(Bun.file(file), {
         headers: {
-          ...securityHeaders,
+          ...(ext === '.html' ? pageHeaders : securityHeaders),
           'Content-Type': contentType,
           'Cache-Control': isImmutableAsset
             ? 'private, max-age=31536000, immutable'
@@ -482,9 +515,16 @@ export async function runAgent(): Promise<void> {
   // preference the app keeps in `localStorage` is wiped by starting it. The
   // colour mode was the visible half of that; the Settings window's switches
   // are the rest.
+  const secret = process.env.SYSTEM_CLEANER_SESSION_SECRET
+  const code = process.env.SYSTEM_CLEANER_SESSION_CODE
+  // Out of the environment before anything is spawned with a copy of it.
+  delete process.env.SYSTEM_CLEANER_SESSION_SECRET
+  delete process.env.SYSTEM_CLEANER_SESSION_CODE
+
   const server = await startAgentServer({
     webRoot,
     port: Number(process.env.SYSTEM_CLEANER_PORT ?? 0),
+    session: secret ? { secret, code } : undefined,
   })
 
   await recoverInterruptedActivity()
