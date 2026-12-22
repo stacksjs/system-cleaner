@@ -88,7 +88,7 @@ import {
   discoverStartupItems,
 } from '@system-cleaner/uninstall';
 import { categoryPresentation, findProjectArtifacts, moveToTrash, renderImageThumbnail, shredPaths, THUMBNAIL_SIZES } from '@system-cleaner/disk';
-import { getTopProcesses, sampleCpuUsage, summarizeProcesses } from '@system-cleaner/monitor';
+import { getProcessOverview, getTopProcesses, sampleCpuUsage, summarizeProcesses } from '@system-cleaner/monitor';
 import { recordSystemActivity } from '../app/Support/System/activity-chart';
 import { isLocalAgent } from '../app/Support/Runtime/local-agent';
 import { invalidateVpnCache, readVpnStatus } from '../app/Support/Vpn/status';
@@ -1277,10 +1277,9 @@ export default async function (router: Router) {
   // ── Live process data ───────────────────────────────────────
 
   await router.post('/live-processes', async () => {
-    const procs = await getTopProcesses(20);
-    const summary = summarizeProcesses(procs);
+    const { top, totalCpuPercent } = await getProcessOverview(20);
     return Response.json({
-      processes: procs.map((p) => ({
+      processes: top.map((p) => ({
         id: `proc-${p.pid}`,
         pid: p.pid,
         name: p.name,
@@ -1290,8 +1289,11 @@ export default async function (router: Router) {
         memMB: p.memoryMB,
         isSystem: p.isSystem,
       })),
-      totalCPU: summary.totalCpuPercent,
-      totalMemUsed: summary.totalMemoryMB,
+      // CPU covers everything running; memory covers the rows listed. Resident
+      // sizes count shared pages once per process, so a total over all of them
+      // can come out larger than the memory in the Mac.
+      totalCPU: totalCpuPercent,
+      totalMemUsed: summarizeProcesses(top).totalMemoryMB,
     });
   });
 
