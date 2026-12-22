@@ -49,13 +49,29 @@ const DEFAULT_PASSES = 1
 const DEFAULT_MAX_FILE_BYTES = 8 * 1024 * 1024 * 1024
 const BLOCK_SIZE = 1024 * 1024
 
-/** Overwrite one file's contents in place, then remove it. */
+/**
+ * A hard link is a second name for the same contents, not a copy. Overwriting
+ * through one name destroys the file under every other name, wherever that is,
+ * and nothing here can say where.
+ */
+const HARD_LINK_REASON = 'This file has other hard links, and erasing it would destroy those too. Delete it permanently instead.'
+
+/**
+ * Overwrite one file's contents in place, then remove it.
+ *
+ * Throws before writing anything when the file has another hard link.
+ */
 function shredFile(target: string, size: number, passes: number): number {
   let overwritten = 0
 
   if (size > 0) {
     const fd = fs.openSync(target, 'r+')
     try {
+      // `shredPaths` has already refused these. Asked again on the open file
+      // because a link made since then would be destroyed just the same.
+      if (fs.fstatSync(fd).nlink > 1)
+        throw new Error(HARD_LINK_REASON)
+
       const block = Buffer.allocUnsafe(Math.min(BLOCK_SIZE, size))
       for (let pass = 0; pass < passes; pass++) {
         let offset = 0
@@ -181,6 +197,25 @@ export function shredPaths(targets: string[], options: ShredOptions = {}): Shred
       outcome.skipped.push({
         path: target,
         reason: `Contains a file over ${formatBytes(maxFileBytes)}. Delete it permanently instead.`,
+      })
+      continue
+    }
+
+    const linked = members.find((file) => {
+      try {
+        return fs.lstatSync(file).nlink > 1
+      }
+      catch {
+        return false
+      }
+    })
+
+    if (linked) {
+      outcome.skipped.push({
+        path: target,
+        reason: linked === target
+          ? HARD_LINK_REASON
+          : `Contains a file with other hard links (${path.relative(target, linked)}), and erasing it would destroy those too. Delete the folder permanently instead.`,
       })
       continue
     }

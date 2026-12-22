@@ -112,6 +112,43 @@ describe('shredPaths', () => {
     expect(fs.existsSync(dir)).toBe(false)
   })
 
+  // A hard link is one file with two names, so overwriting it here destroys
+  // whatever still uses the other name.
+  it('refuses a file that has another hard link, and leaves both intact', () => {
+    const target = path.join(ROOT, 'linked.txt')
+    const elsewhere = path.join(ROOT, 'the-other-name.txt')
+    fs.writeFileSync(target, 'still needed')
+    fs.linkSync(target, elsewhere)
+
+    const outcome = shredPaths([target])
+
+    expect(outcome.shredded).toEqual([])
+    expect(outcome.failed).toEqual([])
+    expect(outcome.bytesOverwritten).toBe(0)
+    expect(outcome.skipped).toHaveLength(1)
+    expect(outcome.skipped[0].path).toBe(target)
+    expect(outcome.skipped[0].reason).toContain('hard links')
+    expect(fs.readFileSync(target, 'utf8')).toBe('still needed')
+    expect(fs.readFileSync(elsewhere, 'utf8')).toBe('still needed')
+  })
+
+  it('refuses a folder holding one before erasing anything in it', () => {
+    const dir = path.join(ROOT, 'with-link')
+    const outside = path.join(ROOT, 'outside-the-folder.txt')
+    fs.mkdirSync(path.join(dir, 'nested'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'ordinary.txt'), 'ordinary')
+    fs.writeFileSync(outside, 'still needed')
+    fs.linkSync(outside, path.join(dir, 'nested', 'link.txt'))
+
+    const outcome = shredPaths([dir])
+
+    expect(outcome.shredded).toEqual([])
+    expect(outcome.skipped).toHaveLength(1)
+    expect(outcome.skipped[0].reason).toContain(path.join('nested', 'link.txt'))
+    expect(fs.readFileSync(outside, 'utf8')).toBe('still needed')
+    expect(fs.readFileSync(path.join(dir, 'ordinary.txt'), 'utf8')).toBe('ordinary')
+  })
+
   // An honest refusal beats a UI that looks hung for four minutes.
   it('refuses a file larger than the size ceiling', () => {
     const target = path.join(ROOT, 'big.bin')
