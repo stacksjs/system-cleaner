@@ -1,5 +1,126 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.3.0...v1.4.0)
+
+## ✨ Features
+
+- **desktop**: improve contrast, single-instance lock, palette, FDA, and tray ([472968b](https://github.com/stacksjs/system-cleaner/commit/472968b)) _(by glennmichael123)_
+- **settings**: polish Settings UI to match macOS System Settings ([f6334ac](https://github.com/stacksjs/system-cleaner/commit/f6334ac)) _(by glennmichael123)_
+- **desktop**: add frameless and in-window splash screen ([5f9f120](https://github.com/stacksjs/system-cleaner/commit/5f9f120)) _(by glennmichael123)_
+- **database**: recover a damaged database and say what was lost ([e86f404](https://github.com/stacksjs/system-cleaner/commit/e86f404)) _(by Chris)_
+- **history**: record one click as one clean and limit retention ([30333c5](https://github.com/stacksjs/system-cleaner/commit/30333c5)) _(by Chris)_
+- **updates**: run package upgrades as background jobs ([724f132](https://github.com/stacksjs/system-cleaner/commit/724f132)) _(by Chris)_
+- **agent**: require a session and refuse foreign hosts ([0a91d43](https://github.com/stacksjs/system-cleaner/commit/0a91d43)) _(by Chris)_
+- **cli**: add commands for duplicates, leftovers, startup and more ([86842fd](https://github.com/stacksjs/system-cleaner/commit/86842fd)) _(by Chris)_
+- **tables**: style search-box, prevent toolbar/column clipping, and add global Shift-click range selection ([8781d5e](https://github.com/stacksjs/system-cleaner/commit/8781d5e)) _(by Chris)_
+- **storage**: add live strips, skeleton rows, and tabular numbers on Large Files, Duplicates, and Similar Images ([b47ad30](https://github.com/stacksjs/system-cleaner/commit/b47ad30)) _(by Chris)_
+- **vpn,clean,scans**: add VPN skeleton, adaptive polling, stream timeout, and safe readdir ([20b5672](https://github.com/stacksjs/system-cleaner/commit/20b5672)) _(by Chris)_
+- **monitor,schedule,perf**: add skeletons, error retry, and hover-intent prefetch ([c279059](https://github.com/stacksjs/system-cleaner/commit/c279059)) _(by Chris)_
+- **processes,activity**: add skeleton placeholders and fixed table columns ([f5a58c7](https://github.com/stacksjs/system-cleaner/commit/f5a58c7)) _(by Chris)_
+- **permissions,security,apps**: add skeletons, permissions sort/CSV, and fixed column layout ([d7a5b57](https://github.com/stacksjs/system-cleaner/commit/d7a5b57)) _(by Chris)_
+- **maintenance,schedule**: mount panels immediately with skeletons and fix pluralization ([b9f4379](https://github.com/stacksjs/system-cleaner/commit/b9f4379)) _(by Chris)_
+- **ux**: eliminate layout shifts with skeleton tables, fixed columns, and live status strips ([b340ab2](https://github.com/stacksjs/system-cleaner/commit/b340ab2)) _(by Chris)_
+- **scans**: stream Developer Junk and Leftover Data findings live as discovered ([77a0900](https://github.com/stacksjs/system-cleaner/commit/77a0900)) _(by Chris)_
+- **similar,developer,orphans,tray**: fix orphan error deselection, add sorting, filters, CSV export, and tray shortcuts ([a89b0bf](https://github.com/stacksjs/system-cleaner/commit/a89b0bf)) _(by Chris)_
+- **large-files,duplicates**: fix partial protect & duplicateCount bugs, add sorting, unreadable warning, and Home reset ([41b0147](https://github.com/stacksjs/system-cleaner/commit/41b0147)) _(by Chris)_
+- **ux,settings**: add Settings Protected Paths manager, full search, reliable native notices, and keyboard polish ([5c87599](https://github.com/stacksjs/system-cleaner/commit/5c87599)) _(by Chris)_
+- **disk**: add sidebar sort, inspector Open/Quick Look, Back navigation, and context Protect ([5bb33a3](https://github.com/stacksjs/system-cleaner/commit/5bb33a3)) _(by Chris)_
+- **monitor,hub**: add live polling, interactive cards, hub cache invalidation, and Cmd+R refresh ([d82b143](https://github.com/stacksjs/system-cleaner/commit/d82b143)) _(by Chris)_
+- **storage**: add sorting, filtering, keeper rules, sensitivity, and CSV fixes ([7119549](https://github.com/stacksjs/system-cleaner/commit/7119549)) _(by Chris)_
+
+## 🐛 Bug Fixes
+
+- **ci**: get the Home runtime from v1.3.0 when its download is gone ([249313b](https://github.com/stacksjs/system-cleaner/commit/249313b)) _(by Chris)_
+- **deps**: declare the Craft runtime the desktop builds package ([92e2cdd](https://github.com/stacksjs/system-cleaner/commit/92e2cdd)) _(by Chris)_
+- **agent**: build tool folders with POSIX separators on every host ([78792a4](https://github.com/stacksjs/system-cleaner/commit/78792a4)) _(by Chris)_
+- **desktop**: fix Windows reveal test, close FDA loop, and add palette E2E ([1903e1b](https://github.com/stacksjs/system-cleaner/commit/1903e1b)) _(by glennmichael123)_
+- **marketing**: correct claims and add link previews ([22b3e76](https://github.com/stacksjs/system-cleaner/commit/22b3e76)) _(by Chris)_
+- **ui**: show a dash instead of figures that are not known ([a8069d4](https://github.com/stacksjs/system-cleaner/commit/a8069d4)) _(by Chris)_
+- **tray**: keep background checks running while the popover is closed ([0815fc0](https://github.com/stacksjs/system-cleaner/commit/0815fc0)) _(by Chris)_
+- **a11y**: trap focus in sheets and move real focus in lists ([38a342c](https://github.com/stacksjs/system-cleaner/commit/38a342c)) _(by Chris)_
+- **dialogs**: name the action on confirmations and show errors in the app ([1c66563](https://github.com/stacksjs/system-cleaner/commit/1c66563)) _(by Chris)_
+- **disk**: keep the picked item while the pointer moves ([795176e](https://github.com/stacksjs/system-cleaner/commit/795176e)) _(by Chris)_
+- **settings**: reset every setting and show what failed ([e49ae57](https://github.com/stacksjs/system-cleaner/commit/e49ae57)) _(by Chris)_
+- **schedule**: block saving until the schedule has loaded ([6faa59c](https://github.com/stacksjs/system-cleaner/commit/6faa59c)) _(by Chris)_
+- **security**: act on threats and never overstate protection ([481fcc1](https://github.com/stacksjs/system-cleaner/commit/481fcc1)) _(by Chris)_
+- **applications**: report failed checks and mark user data ([1bfe800](https://github.com/stacksjs/system-cleaner/commit/1bfe800)) _(by Chris)_
+- **ui**: give the reason when a list cannot load ([6b8b5a9](https://github.com/stacksjs/system-cleaner/commit/6b8b5a9)) _(by Chris)_
+- **cleanup**: show load errors and run a clean as one batch ([9712dc7](https://github.com/stacksjs/system-cleaner/commit/9712dc7)) _(by Chris)_
+- **ui**: keep the last results when a scan fails ([9cb4d46](https://github.com/stacksjs/system-cleaner/commit/9cb4d46)) _(by Chris)_
+- **updates**: claim up to date only after every check answers ([656f0a6](https://github.com/stacksjs/system-cleaner/commit/656f0a6)) _(by Chris)_
+- **updates**: say when a check failed or a tool is missing ([b196a9b](https://github.com/stacksjs/system-cleaner/commit/b196a9b)) _(by Chris)_
+- **vpn**: verify the core before running it as root ([e7dc08b](https://github.com/stacksjs/system-cleaner/commit/e7dc08b)) _(by Chris)_
+- **protection**: keep what a malware scan found before time ran out ([ff4a4a0](https://github.com/stacksjs/system-cleaner/commit/ff4a4a0)) _(by Chris)_
+- **duplicates**: always keep one copy of each file ([9184c4b](https://github.com/stacksjs/system-cleaner/commit/9184c4b)) _(by Chris)_
+- **uninstall**: remove the app before its data, and ask first ([7432dcd](https://github.com/stacksjs/system-cleaner/commit/7432dcd)) _(by Chris)_
+- **schedule**: keep unattended cleans to safe targets ([f1728a2](https://github.com/stacksjs/system-cleaner/commit/f1728a2)) _(by Chris)_
+- **desktop**: stop other software loading code into the app ([bef0b80](https://github.com/stacksjs/system-cleaner/commit/bef0b80)) _(by Chris)_
+- **agent**: find Homebrew and Pantry when opened from Finder ([9839427](https://github.com/stacksjs/system-cleaner/commit/9839427)) _(by Chris)_
+- **api**: close the gap that let two scans start at once ([9f958d8](https://github.com/stacksjs/system-cleaner/commit/9f958d8)) _(by Chris)_
+- **api**: report folders that were too slow to measure ([4e29f90](https://github.com/stacksjs/system-cleaner/commit/4e29f90)) _(by Chris)_
+- **startup**: read Windows program paths that contain spaces ([666c0f4](https://github.com/stacksjs/system-cleaner/commit/666c0f4)) _(by Chris)_
+- **startup**: show items launchd has switched off as disabled ([1e9e75b](https://github.com/stacksjs/system-cleaner/commit/1e9e75b)) _(by Chris)_
+- **cli**: respect protected paths and ask before slow tasks ([e59d47c](https://github.com/stacksjs/system-cleaner/commit/e59d47c)) _(by Chris)_
+- **cli**: print valid JSON and accurate results ([1862941](https://github.com/stacksjs/system-cleaner/commit/1862941)) _(by Chris)_
+- **uninstall**: match leftovers by bundle id, not by name ([9d3456e](https://github.com/stacksjs/system-cleaner/commit/9d3456e)) _(by Chris)_
+- **orphans**: leave out data that belongs to installed apps ([6d04deb](https://github.com/stacksjs/system-cleaner/commit/6d04deb)) _(by Chris)_
+- **clean**: count nested folders once in totals ([f419dd3](https://github.com/stacksjs/system-cleaner/commit/f419dd3)) _(by Chris)_
+- **clean**: keep results when one folder cannot be read ([dcb23ae](https://github.com/stacksjs/system-cleaner/commit/dcb23ae)) _(by Chris)_
+- **clean**: report each deleted snapshot by its own result ([5e47bf0](https://github.com/stacksjs/system-cleaner/commit/5e47bf0)) _(by Chris)_
+- **extensions**: remove an extension from one profile only ([53763ba](https://github.com/stacksjs/system-cleaner/commit/53763ba)) _(by Chris)_
+- **privacy**: keep Firefox bookmarks when history is cleared ([f8340d7](https://github.com/stacksjs/system-cleaner/commit/f8340d7)) _(by Chris)_
+- **clean**: count shared browser caches once and spare site data ([043c6a9](https://github.com/stacksjs/system-cleaner/commit/043c6a9)) _(by Chris)_
+- **clean**: stop calling irreplaceable data safe to clean ([c569155](https://github.com/stacksjs/system-cleaner/commit/c569155)) _(by Chris)_
+- **monitor**: use one memory reading on every screen ([0915b87](https://github.com/stacksjs/system-cleaner/commit/0915b87)) _(by Chris)_
+- **processes**: count CPU across every process and keep full names ([062b05e](https://github.com/stacksjs/system-cleaner/commit/062b05e)) _(by Chris)_
+- **monitor**: never raise the health score as load rises ([dc0da2a](https://github.com/stacksjs/system-cleaner/commit/dc0da2a)) _(by Chris)_
+- **disk**: stop matching flat images as similar ([09e63bf](https://github.com/stacksjs/system-cleaner/commit/09e63bf)) _(by Chris)_
+- **disk**: refuse to shred a file with other hard links ([e66a5c9](https://github.com/stacksjs/system-cleaner/commit/e66a5c9)) _(by Chris)_
+- **disk**: count the space files occupy, not their length ([89e4ec6](https://github.com/stacksjs/system-cleaner/commit/89e4ec6)) _(by Chris)_
+- **core**: tell an unmeasured folder from an empty one ([62f90a4](https://github.com/stacksjs/system-cleaner/commit/62f90a4)) _(by Chris)_
+- **core**: refuse package names that look like options ([c48eeac](https://github.com/stacksjs/system-cleaner/commit/c48eeac)) _(by Chris)_
+- **core**: skip system disk images and time out dead mounts ([e7eb1a1](https://github.com/stacksjs/system-cleaner/commit/e7eb1a1)) _(by Chris)_
+
+## ⚡ Performance Improvements
+
+- **updates,api**: show cached updates instantly, parallelize checks, and cache slow read endpoints ([fbf2acf](https://github.com/stacksjs/system-cleaner/commit/fbf2acf)) _(by Chris)_
+- **monitor,updates,self-update**: dedupe stats polling, throttle idle polls, and cache cask info ([2f8769c](https://github.com/stacksjs/system-cleaner/commit/2f8769c)) _(by Chris)_
+- **ux**: throttle background polling, sync toolbar sidebar toggle, and add Processes error/CSV ([91132b0](https://github.com/stacksjs/system-cleaner/commit/91132b0)) _(by Chris)_
+- **clean**: batch lsof for incomplete downloads, skip symlinks in extensions, and make target scan async ([a09e299](https://github.com/stacksjs/system-cleaner/commit/a09e299)) _(by Chris)_
+
+## ♻️ Code Refactoring
+
+- **ui**: share size, path and request helpers between screens ([529fabe](https://github.com/stacksjs/system-cleaner/commit/529fabe)) _(by Chris)_
+- **api**: drop endpoints no screen calls ([dcd0a0d](https://github.com/stacksjs/system-cleaner/commit/dcd0a0d)) _(by Chris)_
+- **cli**: share prompts, reports and removal checks ([3671976](https://github.com/stacksjs/system-cleaner/commit/3671976)) _(by Chris)_
+- **monitor**: remove unused Bluetooth, proxy and purgeable readers ([fa244dc](https://github.com/stacksjs/system-cleaner/commit/fa244dc)) _(by Chris)_
+
+## 📝 Documentation
+
+- match the guides to what the app does ([18c7b57](https://github.com/stacksjs/system-cleaner/commit/18c7b57)) _(by Chris)_
+
+## ✅ Tests
+
+- **monitor**: check the path of a process started by its path ([7fe180c](https://github.com/stacksjs/system-cleaner/commit/7fe180c)) _(by Chris)_
+- **uninstall**: keep the Mac leftover tests off Windows ([b50ebad](https://github.com/stacksjs/system-cleaner/commit/b50ebad)) _(by Chris)_
+- **vpn**: expect the exact user the command runs as ([6c5ee32](https://github.com/stacksjs/system-cleaner/commit/6c5ee32)) _(by Chris)_
+- **updates**: run the Homebrew job tests only where a shell exists ([2851842](https://github.com/stacksjs/system-cleaner/commit/2851842)) _(by Chris)_
+- **core**: skip test folders on Windows paths too ([2259f09](https://github.com/stacksjs/system-cleaner/commit/2259f09)) _(by Chris)_
+- **clean**: look for Chrome where the current platform keeps it ([bc4c528](https://github.com/stacksjs/system-cleaner/commit/bc4c528)) _(by Chris)_
+- **notifications**: cover tray relay ack fallback and sort DiskPanel classes ([1c3a195](https://github.com/stacksjs/system-cleaner/commit/1c3a195)) _(by Chris)_
+- **updater**: pass allowUnsignedUpdates to AutoUpdater fixture ([740463c](https://github.com/stacksjs/system-cleaner/commit/740463c)) _(by Chris)_
+
+## 🔧 Chores
+
+- remove dep that's installed through stx ([e784ee7](https://github.com/stacksjs/system-cleaner/commit/e784ee7)) _(by Chris)_
+- wip ([70dd9a8](https://github.com/stacksjs/system-cleaner/commit/70dd9a8)) _(by Chris)_
+- **deps**: upgrade Craft runtime to 0.0.592 to fix Finder reveal crash ([ff21741](https://github.com/stacksjs/system-cleaner/commit/ff21741)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+- _glennmichael123_
+
 ## v1.3.0
 
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.2.13...v1.3.0)
