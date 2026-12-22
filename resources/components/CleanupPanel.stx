@@ -27,6 +27,12 @@
   <button type='button' class='btn btn-sm' @click="fetch('/api/open-privacy-settings', { method: 'POST' })">Open Privacy &amp; Security</button>
 </div>
 
+<div class='sc-err' role='alert' x-show='scanError' x-cloak>
+  <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+  <span x-text='scanError'></span>
+  <button type='button' class='btn btn-sm' style='margin-left: auto;' :disabled='targetsLoading || scanPending || cleaningBatch' @click='refreshTargets(true)'>Try Again</button>
+</div>
+
 <div x-show='targetsLoading || cleanCategories.length > 0'>
   <!-- Category filter. The list runs to eighty-odd rows on a working developer
        machine, which is too many to read as one column. Filtering hides rows
@@ -34,9 +40,9 @@
        are written into the DOM by scanCleanupSizes and a re-render throws both
        away. -->
   <div class='filter-row'>
-    <button class='btn btn-sm' :class="filter === 'all' ? 'btn-active' : ''" @click="setFilter('all')">All</button>
+    <button class='btn btn-sm' :class="filter === 'all' ? 'btn-active' : ''" :aria-pressed="filter === 'all'" @click="setFilter('all')">All</button>
     <template x-for='c in categoriesPresent()' :key='c'>
-      <button class='btn btn-sm cap' :class="filter === c ? 'btn-active' : ''" @click='setFilter(c)' x-text='c'></button>
+      <button class='btn btn-sm cap' :class="filter === c ? 'btn-active' : ''" :aria-pressed="filter === c" @click='setFilter(c)' x-text='c'></button>
     </template>
   </div>
 
@@ -47,7 +53,7 @@
     <button class='btn btn-sm' x-cloak x-show='selected.length > 0' @click='selected = []'>Clear</button>
     <button class='btn btn-danger btn-icon' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='cleaningBatch' :disabled='cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
       <span :class="cleaningBatch ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-xmark-circle-fill'" aria-hidden='true'></span>
-      <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>)<span x-show='selectedBytes() > 0' x-text="' · ' + fmtBytes(selectedBytes())"></span></span>
+      <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>)<span x-text='selectedSize()'></span></span>
       <span x-cloak x-show='cleaningBatch'>Cleaning&hellip;</span>
     </button>
     <button class='btn btn-icon btn-warning' data-native-empty-trash data-sandbox-limit='trash' data-sandbox-note='none' onclick='doEmptyTrash()' :aria-busy='emptyingTrash' :disabled='emptyingTrash'>
@@ -55,6 +61,7 @@
       <span x-text="emptyingTrash ? 'Emptying Trash…' : 'Empty Trash'">Empty Trash</span>
     </button>
     <input type='search' class='search-box' style='width: 200px; margin-left: auto;' placeholder='Filter categories…' x-model='searchQuery' @input='onSearchInput()' />
+    <button class='btn btn-sm' x-show='cleanCategories.length > 0' x-cloak @click='exportCsv()'>Export CSV&hellip;</button>
     <button class='btn btn-icon btn-sm' data-rescan @click='refreshTargets(true)'
       :aria-busy='scanPending' :disabled='scanPending || cleaningBatch || emptyingTrash || Object.keys(cleaning).length > 0'>
       <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
@@ -110,7 +117,7 @@
         </template>
         <template x-for="cat in cleanCategories" :key="cat.id">
           <tr :class="cleaning[cat.id] ? 'is-cleaning-row' : ''" :data-clean-id="cat.id" :data-clean-path="cat.path" :data-native-path="cat.path" data-native-open="0" :data-clean-category="cat.category" :data-clean-risk="cat.risk" :data-clean-search="cat.name + ' ' + cat.desc + ' ' + cat.path + ' ' + cat.category">
-            <td><input type='checkbox' class='check' :checked="isOn(cat.id)" :disabled="cleaningBatch || cleaning[cat.id]" @click="toggle(cat.id)" /></td>
+            <td><input type='checkbox' class='check' :checked="isOn(cat.id)" :disabled="cleaningBatch || cleaning[cat.id]" @click="toggle(cat.id)" :aria-label="'Select ' + cat.name" /></td>
             <td>
               <div class='item-row'>
                 <span class='item-glyph' :class="cat.icon" aria-hidden='true'></span>
@@ -155,7 +162,7 @@
   </div>
 </div>
 
-<div x-show='!targetsLoading && cleanCategories.length === 0' x-cloak>
+<div x-show='!targetsLoading && !scanError && cleanCategories.length === 0' x-cloak>
   <div class='tbl-wrap'>
     <div class='empty-state'>
       <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>

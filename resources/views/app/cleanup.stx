@@ -22,48 +22,36 @@ function esc(str) { return escapeHtml(str || '') }
   filter: 'all',
   searchQuery: '',
   sizeTick: 0,
+  scanError: '',
 
   init() {
-    var self = this;
-    Promise.all([
-      fetch('/api/cleanup-targets', { method: 'POST' }).then(function(r) { return r.json(); }),
-      fetch('/api/system-disk-info', { method: 'POST' }).then(function(r) { return r.json(); }),
-    ]).then(function(results) {
-      var targets = results[0];
-      var disk = results[1];
-      if (targets.success) {
-        self.cleanCategories = targets.targets || [];
-        self.protectedCount = targets.protectedCount || 0;
-        self.protectedTargets = targets.protectedTargets || [];
-      }
-      if (disk.success) {
-        self.diskAvail = disk.fDiskFree || '-';
-        self.diskPercent = disk.diskPct || 0;
-      }
-      self.targetsLoading = false;
-      setTimeout(function() { scanCleanupSizes(); }, 50);
-    }).catch(function() { self.targetsLoading = false; });
+    this.refreshDiskInfo();
+    this.refreshTargets(false);
   },
 
   refreshTargets(force, skipScan) {
     var self = this;
-    return fetch('/api/cleanup-targets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh: !!force }),
-    })
-      .then(function(r) { return r.json(); })
+    this.scanError = '';
+    this.targetsLoading = this.cleanCategories.length === 0;
+    return postJson('/api/cleanup-targets', { refresh: !!force })
       .then(function(targets) {
-        if (!targets || !targets.success) return;
+        if (!targets.success) throw new Error(targets.error);
         var next = targets.targets || [];
         var validIds = next.map(function(c) { return c.id; });
         self.cleanCategories = next;
         self.protectedCount = targets.protectedCount || 0;
         self.protectedTargets = targets.protectedTargets || [];
         self.selected = self.selected.filter(function(id) { return validIds.indexOf(id) !== -1; });
-        if (!skipScan) setTimeout(function() { scanCleanupSizes(true); }, 50);
+        self.targetsLoading = false;
+        if (!skipScan) setTimeout(function() { scanCleanupSizes(!!force); }, 50);
       })
-      .catch(function() { if (!skipScan) scanCleanupSizes(true); });
+      .catch(function(err) {
+        self.targetsLoading = false;
+        self.scanError = (self.cleanCategories.length > 0
+          ? 'Could not refresh the list, so this is the last one. '
+          : 'Could not load the list of folders to clean. ') + errorText(err);
+        if (!skipScan) showCleanupTotal();
+      });
   },
 
   protectedNote() {
@@ -77,10 +65,9 @@ function esc(str) { return escapeHtml(str || '') }
 
   refreshDiskInfo() {
     var self = this;
-    return fetch('/api/system-disk-info', { method: 'POST' })
-      .then(function(r) { return r.json(); })
+    return postJson('/api/system-disk-info')
       .then(function(disk) {
-        if (!disk || !disk.success) return;
+        if (!disk.success) return;
         self.diskAvail = disk.fDiskFree || '-';
         self.diskPercent = disk.diskPct || 0;
       })
@@ -126,7 +113,34 @@ function esc(str) { return escapeHtml(str || '') }
       .map(function(c) { return c.path; });
     return window._cleanupSelectedBytes(paths);
   },
+  selectedSize() {
+    void this.sizeTick;
+    var s = this.selected;
+    var paths = this.cleanCategories.filter(function(c) { return s.indexOf(c.id) !== -1; }).map(function(c) { return c.path; });
+    var measured = window._cleanupAllMeasured(paths);
+    var bytes = this.selectedBytes();
+    return bytes > 0 || !measured ? ' · ' + formatMeasured(bytes, measured) : '';
+  },
   reveal(p) { revealPath(p); },
+
+  async exportCsv() {
+    var self = this;
+    var list = this.cleanCategories.filter(function(c) { return self.matchesFilter(c); });
+    if (!list.length || typeof window.saveNativeCSV !== 'function') return;
+    var sizeOf = window._cleanupSizeOf;
+    await window.saveNativeCSV({
+      title: 'Export Quick Clean',
+      defaultPath: 'systemcleaner-quick-clean.csv',
+      subtitle: 'Quick Clean',
+      headers: ['Name', 'Category', 'Rebuilt by Apps', 'Size', 'Bytes', 'Path'],
+      rows: list
+        .sort(function(a, b) { return window._cleanupCompare(a.path, b.path); })
+        .map(function(c) {
+          var bytes = sizeOf(c.path);
+          return [c.name || '', c.category || '', c.risk === 'caution' ? 'No' : 'Yes', bytes === undefined ? '' : formatMeasured(bytes, window._cleanupAllMeasured([c.path])), bytes === undefined ? '' : bytes, c.path || ''];
+        }),
+    });
+  },
   clearFilters() {
     this.filter = 'all';
     this.searchQuery = '';
@@ -140,18 +154,13 @@ function esc(str) { return escapeHtml(str || '') }
   categoriesPresent() { var seen = []; this.cleanCategories.forEach(function(c) { if (seen.indexOf(c.category) === -1) seen.push(c.category); }); return seen.sort(); },
   setFilter(c) { this.filter = c; applyCleanupFilter(c, this.searchQuery); },
   onSearchInput() { applyCleanupFilter(this.filter, this.searchQuery); },
-  shortPath(p) {
-    if (!p || p.indexOf('/Users/') !== 0) return p;
-    var rest = p.slice(7);
-    var slash = rest.indexOf('/');
-    return '~' + (slash >= 0 ? rest.slice(slash) : '');
-  },
+  shortPath(p) { return homePath(p); },
 
   toast(msg, type) {
     if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Quick Clean' });
   },
 
-  fmtBytes(b) { if (b >= 1e12) return (b/1e12).toFixed(1)+' TB'; if (b >= 1e9) return (b/1e9).toFixed(1)+' GB'; if (b >= 1e6) return (b/1e6).toFixed(1)+' MB'; if (b >= 1e3) return (b/1e3).toFixed(1)+' KB'; return b+' B'; }
+  fmtBytes(b) { return formatSize(b); }
 }">
 
 <div class='main-header'>
@@ -168,14 +177,6 @@ function esc(str) { return escapeHtml(str || '') }
 <script data-stx-scoped>
 // Action functions that need DOM access live outside x-data to avoid
 // double-quote conflicts in HTML attribute values
-function _api(endpoint, data) {
-  return fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) })
-    .then(function(r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    });
-}
-
 function _scope() {
   var el = document.querySelector('[data-cleanup-page]');
   return el && el.__stx_state ? el : null;
@@ -186,24 +187,17 @@ function _exec(stmt) {
   if (el && el.__stx_execute) el.__stx_execute(stmt);
 }
 
-function _fmtBytes(b) {
-  if (b >= 1e12) return (b/1e12).toFixed(1)+' TB';
-  if (b >= 1e9) return (b/1e9).toFixed(1)+' GB';
-  if (b >= 1e6) return (b/1e6).toFixed(1)+' MB';
-  if (b >= 1e3) return (b/1e3).toFixed(1)+' KB';
-  return b+' B';
-}
-
 async function doCleanDir(p, name, id, risk) {
   var scope = _scope();
   if (!scope || scope.__stx_state.cleaningBatch || scope.__stx_state.cleaning[id]) return;
+  var frees = _freesNote([p]);
   if (!await window.nativeConfirm({
     title: 'Clean ' + name + '?',
     // A cache and a folder of session transcripts warrant different sentences.
     // "Apps rebuild these files" is reassuring and, for a caution target, false.
-    message: risk === 'caution'
+    message: frees + (risk === 'caution'
       ? 'Its contents are removed for good. Nothing rebuilds this one - whatever is in it has to be re-downloaded or is simply gone.'
-      : 'Its contents are removed. Apps rebuild these files as they need them.',
+      : 'Its contents are removed. Apps rebuild these files as they need them.'),
     confirmLabel: 'Clean',
     destructive: true,
   })) return;
@@ -213,11 +207,13 @@ async function doCleanDir(p, name, id, risk) {
     title: 'Cleaning ' + name + '…',
     finished: name + ' cleaned',
     target: name,
-  }, () => _api('/api/clean-dir', { path: p })).then(function(r) {
+  }, () => postJson('/api/clean-dir', { path: p })).then(function(r) {
     var freed = r.freedBytes || 0;
     var removed = r.success || freed > 0 || r.measured === false;
     if (removed) {
       try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
+      _cleanupSizes = {};
+      _cleanupUnmeasured = [];
       _exec('refreshTargets(true, true)');
       scanCleanupSizes(true);
       _exec('refreshDiskInfo()');
@@ -241,9 +237,11 @@ async function doEmptyTrash() {
     title: 'Emptying the Trash…',
     finished: 'Trash emptied',
     target: 'Trash',
-  }, () => _api('/api/empty-trash', {})).then(function(r) {
+  }, () => postJson('/api/empty-trash')).then(function(r) {
     if (r.success || (r.freedBytes || 0) > 0) {
       try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
+      _cleanupSizes = {};
+      _cleanupUnmeasured = [];
       _exec('refreshTargets(true, true)');
       scanCleanupSizes(true);
       _exec('refreshDiskInfo()');
@@ -317,6 +315,11 @@ async function doCleanSelected() {
     return;
   }
 
+  var frees = _freesNote(targets.map(function(t) { return t.path; }));
+  var hidden = filterNote(
+    targets.map(function(t) { return t.id; }),
+    state.cleanCategories.filter(function(c) { return state.matchesFilter(c); }).map(function(c) { return c.id; }),
+  );
   var cautionNames = targets.filter(function(t) { return t.risk === 'caution'; }).map(function(t) { return t.name; });
   var confirmed = false;
   try {
@@ -324,9 +327,9 @@ async function doCleanSelected() {
       title: 'Clean ' + targets.length + (targets.length === 1 ? ' category?' : ' categories?'),
       // Name the caution ones. A batch confirm that says only "their contents
       // are removed" is how someone loses their session history to one click.
-      message: cautionNames.length > 0
+      message: frees + (cautionNames.length > 0
         ? 'Their contents are removed. Most are caches apps rebuild, but ' + cautionNames.join(', ') + (cautionNames.length === 1 ? ' holds' : ' hold') + ' content nothing rebuilds.'
-        : 'Their contents are removed. Apps rebuild these files as they need them.',
+        : 'Their contents are removed. Apps rebuild these files as they need them.') + hidden,
       confirmLabel: 'Clean Selected',
       destructive: true,
     });
@@ -342,8 +345,10 @@ async function doCleanSelected() {
 
   _exec('cleaningBatch = true');
   var partitioned = _partitionNestedTargets(targets);
+  var run = newRunId();
   var done = 0;
   var freedByPath = {};
+  var measured = true;
   var completed = [];
   var failures = [];
   var heldOpen = false;
@@ -370,9 +375,10 @@ async function doCleanSelected() {
         _exec('markCleaningMany(window.__cleanupBatchIds)');
         advance(done, { current: t.name, freedBytes: _sumWithoutOverlap(Object.keys(freedByPath), freedByPath) });
         try {
-          var result = await _api('/api/clean-dir', { path: t.path });
+          var result = await postJson('/api/clean-dir', { path: t.path, run: run });
           freedByPath[t.path] = result.freedBytes || 0;
           heldOpen = heldOpen || result.heldOpen;
+          if (result.measured === false) measured = false;
           if (result.success || freedByPath[t.path] || result.measured === false) {
             completed.push(t.id);
             covered.forEach(function(c) { completed.push(c.id); });
@@ -393,11 +399,14 @@ async function doCleanSelected() {
       failed: failures,
       skipped: unknown.map(function(id) { return { reason: id + ' is no longer listed.' }; }),
       freedBytes: _sumWithoutOverlap(Object.keys(freedByPath), freedByPath),
+      measured: measured,
       heldOpen: heldOpen,
     };
   }).then(function() {
     if (done < targets.length) return;
     try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
+    _cleanupSizes = {};
+    _cleanupUnmeasured = [];
     _exec('selected = selected.filter(id => !' + JSON.stringify(completed) + '.includes(id))');
     _exec('refreshTargets(true, true)');
     scanCleanupSizes(true);
@@ -414,17 +423,19 @@ function getCachedSizes() {
     if (!raw) return null;
     var cached = JSON.parse(raw);
     if (Date.now() - cached.ts > CACHE_TTL) return null;
-    return cached.sizes;
+    return cached;
   } catch { return null; }
 }
 
-function setCachedSizes(sizes) {
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), sizes: sizes })); }
+function setCachedSizes(sizes, unmeasured) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), sizes: sizes, unmeasured: unmeasured })); }
   catch { /* storage full or unavailable */ }
 }
 
 // Last scan, kept so filtering can re-total without another walk.
 var _cleanupSizes = {};
+// Folders that took too long to size. Their figure is a floor, usually zero.
+var _cleanupUnmeasured = [];
 
 /**
  * Sum sizes without counting nested targets twice.
@@ -459,6 +470,35 @@ window._cleanupSelectedBytes = function(paths) {
   return _sumWithoutOverlap(paths || [], _cleanupSizes || {});
 };
 
+window._cleanupSizeOf = function(p) { return _cleanupSizes[p]; };
+
+function allMeasured(paths) {
+  return paths.every(function(p) { return _cleanupSizes[p] !== undefined && _cleanupUnmeasured.indexOf(p) === -1; });
+}
+window._cleanupAllMeasured = allMeasured;
+
+/** Largest first, and a folder too slow to size before all of them: it is likely the largest. */
+function compareSizes(a, b) {
+  return Number(_cleanupUnmeasured.indexOf(b) !== -1) - Number(_cleanupUnmeasured.indexOf(a) !== -1)
+    || (_cleanupSizes[b] || 0) - (_cleanupSizes[a] || 0);
+}
+window._cleanupCompare = compareSizes;
+
+function _freesNote(paths) {
+  var bytes = _sumWithoutOverlap(paths, _cleanupSizes);
+  var measured = allMeasured(paths);
+  return bytes > 0 || !measured ? 'Frees ' + aboutSize(bytes, measured) + '. ' : '';
+}
+
+/** Put a figure in the total slot, or take it out of its scanning state with the figure it had. */
+function showCleanupTotal(text) {
+  var totalEl = document.getElementById('total-cleanable');
+  if (!totalEl) return;
+  if (text !== undefined) totalEl.textContent = text;
+  else if (totalEl.classList.contains('is-scanning')) totalEl.textContent = '-';
+  totalEl.classList.remove('is-scanning');
+}
+
 /** Re-total and re-count from whichever rows the current filter leaves visible. */
 function recomputeCleanupTotal() {
   var rows = Array.from(document.querySelectorAll('[data-clean-path]'))
@@ -466,11 +506,9 @@ function recomputeCleanupTotal() {
   var paths = rows.map(function(r) { return r.getAttribute('data-clean-path'); });
   var total = _sumWithoutOverlap(paths, _cleanupSizes);
 
-  var totalEl = document.getElementById('total-cleanable');
-  if (totalEl) {
-    totalEl.textContent = total > 0 ? _fmtBytes(total) : '< 1 MB';
-    totalEl.classList.remove('is-scanning');
-  }
+  // With nothing measured yet there is no total, small or otherwise.
+  var slow = paths.some(function(p) { return _cleanupUnmeasured.indexOf(p) !== -1; });
+  if (Object.keys(_cleanupSizes).length > 0) showCleanupTotal(total > 0 || slow ? formatMeasured(total, !slow) : '< 1 MB');
   var countEl = document.getElementById('cleanup-visible-count');
   if (countEl) countEl.textContent = String(rows.length);
   var emptyFilterEl = document.getElementById('cleanup-filter-empty');
@@ -497,11 +535,13 @@ function applySizes(sizes, pending) {
   rows.forEach(function(row) {
     var measured = Object.prototype.hasOwnProperty.call(sizes, row.getAttribute('data-clean-path'));
     if (measured) measuredCount++;
-    if (pending && !measured) return;
     var bytes = sizes[row.getAttribute('data-clean-path')] || 0;
+    // Until the walk ends, zero can also mean the folder ran out of time.
+    if (pending && !bytes) return;
+    var slow = _cleanupUnmeasured.indexOf(row.getAttribute('data-clean-path')) !== -1;
     var cell = row.querySelector('.clean-size');
     if (cell) {
-      cell.textContent = bytes > 0 ? _fmtBytes(bytes) : '< 1 MB';
+      cell.textContent = bytes > 0 || slow ? formatMeasured(bytes, !slow) : '< 1 MB';
       cell.classList.remove('is-pending');
     }
   });
@@ -511,15 +551,29 @@ function applySizes(sizes, pending) {
   var tbody = document.getElementById('cleanup-tbody');
   if (tbody) {
     var rowArr = Array.from(rows);
-    rowArr.sort(function(a, b) { return (sizes[b.getAttribute('data-clean-path')] || 0) - (sizes[a.getAttribute('data-clean-path')] || 0); });
+    rowArr.sort(function(a, b) { return compareSizes(a.getAttribute('data-clean-path'), b.getAttribute('data-clean-path')); });
     rowArr.forEach(function(r) { tbody.appendChild(r); });
   }
   applyCleanupFilter();
   _exec('sizeTick = sizeTick + 1');
-  if (pending) {
+  if (pending && Object.keys(sizes).length > 0) {
     var totalEl = document.getElementById('total-cleanable');
     if (totalEl) totalEl.textContent += ' so far';
   }
+}
+
+/** What is known after a walk that did not finish. Folders without a figure say so. */
+function showPartialSizes(sizes) {
+  applySizes(sizes, true);
+  var rows = Array.from(document.querySelectorAll('[data-clean-path]'));
+  var missing = rows.filter(function(row) { return !sizes[row.getAttribute('data-clean-path')]; });
+  missing.forEach(function(row) {
+    var cell = row.querySelector('.clean-size');
+    if (cell) cell.textContent = '-';
+  });
+  if (Object.keys(sizes).length === 0) showCleanupTotal('-');
+  var labelEl = document.getElementById('cleanup-sort-label');
+  if (labelEl) labelEl.textContent = (rows.length - missing.length) + ' of ' + rows.length + ' measured';
 }
 
 function scanCleanupSizes(force) {
@@ -527,7 +581,8 @@ function scanCleanupSizes(force) {
   if (!force) {
     var cached = getCachedSizes();
     if (cached) {
-      applySizes(cached);
+      _cleanupUnmeasured = cached.unmeasured || [];
+      applySizes(cached.sizes);
       return;
     }
   }
@@ -535,7 +590,10 @@ function scanCleanupSizes(force) {
   var rows = document.querySelectorAll('[data-clean-path]');
   var paths = [];
   rows.forEach(function(r) { paths.push(r.getAttribute('data-clean-path')); });
-  if (paths.length === 0) return;
+  if (paths.length === 0) {
+    if (_scope()?.__stx_state.cleanCategories.length === 0) showCleanupTotal('0 B');
+    return;
+  }
 
   // Put the screen back into its loading state. The class was only ever
   // removed, never re-added, so every rescan after the first rendered the word
@@ -565,32 +623,32 @@ function scanCleanupSizes(force) {
   else if (window._cleanupScanPromise) return;
 
   var gen = window._cleanupScanGen || 0;
+  var known = _cleanupSizes;
+  var measured = {};
 
   // Run scan detached so navigation doesn't kill it
   var pending = null;
   pending = window.streamMeasurements('/api/dir-sizes', { paths: paths }, function(sizes) {
+    measured = sizes;
     if (gen === (window._cleanupScanGen || 0) && document.getElementById('total-cleanable')) applySizes(sizes, true);
   }).then(function(r) {
     if (window._cleanupScanPromise === pending) window._cleanupScanPromise = null;
     // Superseded: a clean happened after this walk was asked for, so what it
     // measured describes a disk that no longer exists.
     if (gen !== (window._cleanupScanGen || 0)) return;
-    if (!r.success || !r.sizes) return;
+    if (!r.sizes) throw new Error(r.error);
     // The server reports it cleared its own cache mid-walk, so don't persist
     // these for five minutes - show them until the next scan replaces them.
-    if (!r.stale) setCachedSizes(r.sizes);
+    _cleanupUnmeasured = r.unmeasured || [];
+    if (!r.stale) setCachedSizes(r.sizes, _cleanupUnmeasured);
     if (document.getElementById('total-cleanable')) {
       applySizes(r.sizes);
     }
   }).catch(function(err) {
     if (window._cleanupScanPromise === pending) window._cleanupScanPromise = null;
     if (gen !== (window._cleanupScanGen || 0)) return;
-    var currentTotalEl = document.getElementById('total-cleanable');
-    if (currentTotalEl) {
-      currentTotalEl.textContent = '-';
-      currentTotalEl.classList.remove('is-scanning');
-    }
-    _exec("toast('Scan failed: " + (err && err.message || 'network').replace(/'/g, "\\'") + "', 'error')");
+    if (document.getElementById('total-cleanable')) showPartialSizes(Object.assign({}, known, measured));
+    _exec('scanError = ' + JSON.stringify('Could not measure every folder. ' + errorText(err)));
   }).finally(function() {
     if (gen === (window._cleanupScanGen || 0) && !window._cleanupScanPromise) _exec('scanPending = false');
   });
@@ -621,6 +679,7 @@ window.doCleanSelected = doCleanSelected
 window.doEmptyTrash = doEmptyTrash
 window.doCleanDir = doCleanDir
 window.scanCleanupSizes = scanCleanupSizes
+window.showCleanupTotal = showCleanupTotal
 
 </script>
 @endsection
