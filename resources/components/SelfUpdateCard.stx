@@ -1,4 +1,4 @@
-<section class='self-update-card' x-data='selfUpdateXData()' x-destroy='stop()' aria-label='SystemCleaner Software Update'>
+<section class='self-update-card' x-data='selfUpdateXData()' x-destroy='stop()' aria-label='SystemCleaner Software Update' :aria-busy="self.stage === 'checking' || selfInstalling()">
   <header class='flex gap-3 items-start self-update-summary'>
     <div class='self-update-icon' aria-hidden='true'><span class='i-f7-arrow-down-circle-fill'></span></div>
     <div class='min-w-0'>

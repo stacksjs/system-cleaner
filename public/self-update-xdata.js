@@ -17,10 +17,10 @@ window.selfUpdateXData = function () {
       window.addEventListener('focus', focus)
       observer = new IntersectionObserver(([entry]) => {
         visible = entry.isIntersecting
-        clearInterval(timer)
+        clearTimeout(timer)
         if (visible) {
           refresh()
-          timer = setInterval(refresh, 750)
+          this.scheduleSelfPoll()
         }
       })
       observer.observe(this.$el)
@@ -30,8 +30,23 @@ window.selfUpdateXData = function () {
       requestId++
       visible = false
       observer?.disconnect()
-      clearInterval(timer)
+      clearTimeout(timer)
       window.removeEventListener('focus', focus)
+    },
+
+    scheduleSelfPoll() {
+      clearTimeout(timer)
+      if (!visible) return
+      const active = this.self.stage === 'checking'
+        || this.self.stage === 'downloading'
+        || this.self.stage === 'installing'
+        || this.self.stage === 'restarting'
+      const delay = active ? 750 : 30_000
+      timer = setTimeout(() => {
+        void this.refreshSelfStatus().finally(() => {
+          this.scheduleSelfPoll()
+        })
+      }, delay)
     },
 
     async refreshSelfStatus() {
@@ -66,7 +81,7 @@ window.selfUpdateXData = function () {
             void notify(
               'Click to open Software Update and restart SystemCleaner.',
               {
-                title: 'SystemCleaner ' + (result.latestVersion || '') + ' is ready to install',
+                title: ('SystemCleaner ' + (result.latestVersion || '')).trim() + ' is ready to install',
                 subtitle: 'Software Update',
                 type: 'success',
                 route: 'settings:software-update',
@@ -92,8 +107,12 @@ window.selfUpdateXData = function () {
       this.selfActionBusy = true
       localError = false
       this.self = { ...this.self, stage: 'checking', error: null }
+      this.scheduleSelfPoll()
       try { await this.selfPost('check') }
-      finally { this.selfActionBusy = false }
+      finally {
+        this.selfActionBusy = false
+        this.scheduleSelfPoll()
+      }
     },
 
     async downloadSelfUpdate() {
@@ -101,8 +120,12 @@ window.selfUpdateXData = function () {
       this.selfActionBusy = true
       localError = false
       this.self = { ...this.self, stage: 'downloading', percent: 0, bytesDownloaded: 0, error: null }
+      this.scheduleSelfPoll()
       try { await this.selfPost('download') }
-      finally { this.selfActionBusy = false }
+      finally {
+        this.selfActionBusy = false
+        this.scheduleSelfPoll()
+      }
     },
 
     async installSelfUpdate() {
@@ -117,6 +140,7 @@ window.selfUpdateXData = function () {
         })
         if (!confirmed) return
         this.self = { ...this.self, stage: 'installing', error: null }
+        this.scheduleSelfPoll()
         await this.selfPost('install')
       }
       catch (error) {
@@ -124,6 +148,7 @@ window.selfUpdateXData = function () {
       }
       finally {
         this.selfActionBusy = false
+        this.scheduleSelfPoll()
       }
     },
 

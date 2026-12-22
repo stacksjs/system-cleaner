@@ -4,6 +4,7 @@ window.dashboardXData = function () {
   return {
     stats: null,
     statsLoading: true,
+    statsError: false,
     refreshing: false,
     pendingUpdates: null,
     powerNotice: '',
@@ -31,13 +32,24 @@ window.dashboardXData = function () {
       var self = this
       if (manual) this.refreshing = true
       return fetch('/api/dashboard-stats', { method: 'POST', cache: 'no-store' })
-        .then(function (r) { return r.json() })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status)
+          return r.json()
+        })
         .then(function (d) {
-          if (d && d.success) self.stats = d
+          if (d && d.success) {
+            self.stats = d
+            self.statsError = false
+            window.dispatchEvent(new CustomEvent('systemcleaner:dashboard-stats', { detail: d }))
+          }
+          else {
+            self.statsError = !self.stats
+          }
           self.statsLoading = false
           self.refreshing = false
         })
         .catch(function () {
+          self.statsError = !self.stats
           self.statsLoading = false
           self.refreshing = false
         })
@@ -89,17 +101,21 @@ window.dashboardXData = function () {
     // Methods, not 'get' accessors. The stx runtime does not preserve
     // getters when it wires an x-data object into its reactive scope, so the
     // ring rendered the fallback 75 forever instead of the scored value.
-    healthScore() { return this.stats ? this.stats.healthScore : 75 },
+    healthScore() { return this.stats ? this.stats.healthScore : null },
+    healthScoreText() { return this.stats ? String(this.stats.healthScore) : '…' },
     healthLabel() {
-      var s = this.healthScore()
+      if (!this.stats) return this.statsError ? 'Unavailable' : 'Loading'
+      var s = this.stats.healthScore
       return s >= 90 ? 'Excellent' : s >= 75 ? 'Good' : s >= 60 ? 'Fair' : s >= 40 ? 'Poor' : 'Critical'
     },
     healthColor() {
-      var s = this.healthScore()
+      if (!this.stats) return 'var(--tertiary)'
+      var s = this.stats.healthScore
       return s >= 60 ? (s >= 75 ? 'var(--green)' : 'var(--orange)') : 'var(--red)'
     },
     healthDashoffset() {
-      return String(2 * Math.PI * 40 * (1 - this.healthScore() / 100))
+      var s = this.stats ? this.stats.healthScore : 0
+      return String(2 * Math.PI * 40 * (1 - s / 100))
     },
 
     // Memory colour is derived here rather than baked into the HTML: the

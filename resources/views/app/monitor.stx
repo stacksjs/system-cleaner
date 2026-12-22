@@ -10,6 +10,7 @@ const healthDasharray = String(2 * Math.PI * 40)
 .cpu-cell { white-space: nowrap; }
 .monitor-tbl { table-layout: fixed; width: 100%; }
 .monitor-tbl td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.monitor-err { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); padding: var(--space-2) var(--space-3); border: .5px solid color-mix(in srgb, var(--red) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); font-size: 12px; }
 .monitor-header-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .monitor-header-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .monitor-power-pill {
@@ -46,6 +47,12 @@ const healthDasharray = String(2 * Math.PI * 40)
   </div>
 </div>
 <div class='main-content'>
+  <div class='monitor-err' role='alert' x-show='statsError && !stats' x-cloak>
+    <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+    <span>Could not read live metrics from this Mac.</span>
+    <button type='button' class='btn btn-sm' style='margin-left: auto;' @click='refreshAll(true)' :disabled='refreshing'>Try Again</button>
+  </div>
+
   <DashboardCards />
 
   <SystemActivityChart />

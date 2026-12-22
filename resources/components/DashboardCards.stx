@@ -20,7 +20,7 @@
             :stroke-dashoffset='healthDashoffset()' />
         </svg>
         <div class='ring-text'>
-          <span class='ring-score' :style="healthScoreStyle()">{{ healthScore() }}</span>
+          <span class='ring-score num-cell' :style='healthScoreStyle()'>{{ healthScoreText() }}</span>
           <span class='ring-label'>{{ healthLabel() }}</span>
         </div>
       </div>
@@ -43,7 +43,7 @@
         </li>
         <li x-show='!stats'>
           <span class='statusbar-dot' style='background: var(--tertiary)'></span>
-          <span class='signal-text'>Disk <b>loading...</b></span>
+          <span class='signal-text'>Disk <b>loading…</b></span>
         </li>
         <li x-show='stats' x-cloak data-sandbox-limit='startupItems' data-sandbox-note='none'>
           <span class='statusbar-dot' :style="startupDotStyle(stats.enabledStartup)"></span>
@@ -72,35 +72,39 @@
       <span class='card-mark i-f7-logo-apple' aria-hidden='true'></span>
       <span>{{ stats ? stats.cpuLabel : '…' }}</span>
     </div>
-    <div class='card-detail'>{{ stats ? stats.cpuCores : '…' }} cores · <span>{{ stats ? stats.cpuAvgPercent + '% avg load' : '...' }}</span></div>
+    <div class='card-detail'>{{ stats ? stats.cpuCores : '…' }} cores · <span>{{ stats ? stats.cpuAvgPercent + '% avg load' : '…' }}</span></div>
   </a>
 
   <a class='card dash-card-link' href='/app/processes' data-stx-link>
     <div class='card-label'>Memory</div>
-    <div class='card-value'>{{ stats ? stats.usedMemGB : '…' }} <span class='card-value-unit'>/ {{ stats ? stats.totalMemGB : '…' }} GB</span></div>
+    <div class='card-value num-cell'>{{ stats ? stats.usedMemGB : '…' }} <span class='card-value-unit'>/ {{ stats ? stats.totalMemGB : '…' }} GB</span></div>
     <div class='progress'>
-      <div class='progress-fill' :style="memFillStyle()" style='width: 0%;'></div>
+      <div class='progress-fill' :style='memFillStyle()' style='width: 0%;'></div>
     </div>
     <div class='card-detail'>{{ stats ? stats.freeMemGB : '…' }} GB available</div>
   </a>
 
   <a class='card dash-card-link' href='/app/disk' data-stx-link x-show='stats' x-cloak>
     <div class='card-label'>Disk</div>
-    <div class='card-value'><span>{{ stats.diskUsed }}</span> <span class='card-value-unit'>/ <span>{{ stats.diskTotal }}</span></span></div>
+    <div class='card-value num-cell'><span>{{ stats.diskUsed }}</span> <span class='card-value-unit'>/ <span>{{ stats.diskTotal }}</span></span></div>
     <div class='progress'>
-      <div class='progress-fill' :style="diskProgressStyle(stats.dUsedPct)"></div>
+      <div class='progress-fill' :style='diskProgressStyle(stats.dUsedPct)'></div>
     </div>
     <div class='card-detail'><span>{{ stats.diskAvail }}</span> available</div>
   </a>
   <div class='card' x-show='!stats'>
     <div class='card-label'>Disk</div>
-    <div class='card-value dim'>...</div>
+    <div class='card-value dim num-cell'>…</div>
+    <div class='progress'>
+      <div class='progress-fill' style='width: 0%;'></div>
+    </div>
+    <div class='card-detail dim'>Checking space…</div>
   </div>
 
   <a class='card dash-card-link' href='/app/startup' data-stx-link data-sandbox-limit='startupItems' data-sandbox-note='none'>
     <div class='card-label'>Startup items</div>
-    <div class='card-value'>{{ stats ? stats.enabledStartup : '...' }}</div>
-    <div class='card-detail'><span>{{ stats ? stats.disabledStartup + ' disabled · ' + stats.totalStartup + ' total' : 'loading...' }}</span></div>
+    <div class='card-value num-cell'>{{ stats ? stats.enabledStartup : '…' }}</div>
+    <div class='card-detail'><span>{{ stats ? stats.disabledStartup + ' disabled · ' + stats.totalStartup + ' total' : 'Loading…' }}</span></div>
   </a>
 </div>
 

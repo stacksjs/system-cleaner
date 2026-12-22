@@ -63,7 +63,9 @@ const pantryAnswerCache = new TtlCache<{ ok: boolean, stdout: string, stderr: st
  */
 const pantryRecentCache = new TtlCache<{ ok: boolean, stdout: string, stderr: string }>(60_000)
 const brewCaskListCache = new TtlCache<string>(60 * 60_000)
+const brewCaskInfoCache = new TtlCache<{ version: string, autoUpdates: boolean }>(30 * 60_000)
 const masAvailableCache = new TtlCache<boolean>(60 * 60_000)
+const SAFE_CASK_TOKEN = /^[a-z0-9@._+-]+$/i
 
 const CASK_MAP: Record<string, string> = {
   '1Password': '1password', '1Password 7': '1password',
@@ -255,6 +257,7 @@ export function invalidateUpdatesCaches(): void {
   pantryAnswerCache.clear()
   pantryRecentCache.clear()
   brewCaskListCache.clear()
+  brewCaskInfoCache.clear()
 }
 
 /**
@@ -426,25 +429,41 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
 
   const caskVersions: Record<string, { version: string, autoUpdates: boolean }> = {}
   if (!SANDBOXED && tokensToQuery.length > 0) {
-    await Promise.all(
-      Array.from({ length: Math.ceil(tokensToQuery.length / 15) }, (_, i) => {
-        const batch = tokensToQuery.slice(i * 15, i * 15 + 15)
-        return exec(`HOMEBREW_NO_AUTO_UPDATE=1 brew info --cask --json=v2 ${batch.join(' ')} 2>/dev/null`, { timeout: 30_000 })
-          .then((r) => {
-            if (!r.ok || !r.stdout) return
-            try {
-              const data = JSON.parse(r.stdout)
-              for (const cask of (data.casks || [])) {
-                caskVersions[cask.token] = {
-                  version: (cask.version || '').split(',')[0],
-                  autoUpdates: cask.auto_updates || false,
-                }
-              }
+    const uncachedTokens: string[] = []
+    for (const token of tokensToQuery) {
+      if (!SAFE_CASK_TOKEN.test(token)) continue
+      const cachedInfo = brewCaskInfoCache.get(token)
+      if (cachedInfo) caskVersions[token] = cachedInfo
+      else uncachedTokens.push(token)
+    }
+
+    const batches: string[][] = []
+    for (let i = 0; i < uncachedTokens.length; i += 15) {
+      batches.push(uncachedTokens.slice(i, i + 15))
+    }
+
+    // Cap concurrent `brew info` Ruby invocations to 2 to avoid memory/CPU spikes.
+    let nextBatch = 0
+    const runWorker = async (): Promise<void> => {
+      while (nextBatch < batches.length) {
+        const batch = batches[nextBatch++]
+        const r = await exec(`HOMEBREW_NO_AUTO_UPDATE=1 brew info --cask --json=v2 ${batch.join(' ')} 2>/dev/null`, { timeout: 30_000 })
+        if (!r.ok || !r.stdout) continue
+        try {
+          const data = JSON.parse(r.stdout)
+          for (const cask of (data.casks || [])) {
+            const info = {
+              version: (cask.version || '').split(',')[0],
+              autoUpdates: cask.auto_updates || false,
             }
-            catch {}
-          })
-      }),
-    )
+            caskVersions[cask.token] = info
+            brewCaskInfoCache.set(cask.token, info)
+          }
+        }
+        catch {}
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(2, batches.length) }, () => runWorker()))
   }
 
   const desktopApps: UpdatesCheckResult['desktopApps'] = []
@@ -567,7 +586,11 @@ export async function getUpdatesSummary(): Promise<{
     || fullScanCache.get('full')
     || fullScanCache.get('full-quick')
   const check = started ? { ...started, cached: true } : await runLocalUpdatesCheck()
-  const fullHit = responseCache.get('quick') || fullScanCache.get('full')
+  const quickFullHit = responseCache.get('quick')
+  const deepFullHit = fullScanCache.get('full')
+  const fullHit = quickFullHit && deepFullHit
+    ? (new Date(deepFullHit.updateScannedAt).getTime() >= new Date(quickFullHit.updateScannedAt).getTime() ? deepFullHit : quickFullHit)
+    : (deepFullHit || quickFullHit)
   const desktopCount = fullHit?.desktopOutdated.length ?? 0
   const desktopChecked = fullHit !== undefined
 

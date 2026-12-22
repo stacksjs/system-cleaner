@@ -42,29 +42,47 @@ const available = state(true)
 const loading = state(true)
 
 const plotted = derived(() => history().sampleCount > 1 && available())
+let lastExternalAt = 0
+
+function applyStats(data: DashboardStats): void {
+  if (!data.success || !data.systemHistory)
+    return
+  history.set(data.systemHistory)
+  available.set(true)
+  loading.set(false)
+}
 
 async function refreshActivity(): Promise<void> {
   if (document.hidden) return
+  // When Monitor's dashboard-xdata is already polling /api/dashboard-stats
+  // every 5s, reuse its broadcast instead of issuing a duplicate request.
+  if (Date.now() - lastExternalAt < 6500) return
   try {
     const response = await fetch('/api/dashboard-stats', { method: 'POST', cache: 'no-store' })
     const data = await response.json() as DashboardStats
     if (!response.ok || !data.success)
       throw new Error('System activity is unavailable')
 
-    history.set(data.systemHistory)
-    available.set(true)
+    applyStats(data)
   }
   catch {
     available.set(false)
-  }
-  finally {
     loading.set(false)
   }
 }
 
+useEventListener('systemcleaner:dashboard-stats', (event: Event) => {
+  const detail = (event as CustomEvent<DashboardStats>).detail
+  if (!detail?.success || !detail.systemHistory) return
+  lastExternalAt = Date.now()
+  applyStats(detail)
+})
 void refreshActivity()
 useIntervalFn(refreshActivity, 5000)
-useEventListener('visibilitychange', () => { if (!document.hidden) void refreshActivity() })
+useEventListener('visibilitychange', () => {
+  if (!document.hidden && Date.now() - lastExternalAt >= 6500)
+    void refreshActivity()
+})
 </script>
 
 <section class="activity-chart card" aria-labelledby="activity-heading">
