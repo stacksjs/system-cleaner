@@ -35,10 +35,10 @@
 
   Commentary that belongs to this state:
 
-  - `chosen` starts as everything the scan can actually remove — the bundle and
-    every user-level remnant. Anything needing admin rights, and anything the
-    user has protected, is left unticked: a box that can only fail is worse
-    than no box.
+  - `chosen` starts as the bundle and every user-level remnant. Anything
+    needing admin rights, and anything the user has protected, is left
+    unticked: a box that can only fail is worse than no box. So is anything
+    marked `holdsUserData`, which is offered and never assumed.
   - Selection is keyed by path, not row index. The remnant list re-sorts by
     size, and an index-keyed selection would quietly retarget itself.
   - Sizes arrive in a second request. `du` across 120 bundles takes seconds,
@@ -69,7 +69,10 @@
   updates: {},
   updatesLoading: false,
   updatesChecked: false,
+  updatesError: '',
   updateBusy: [],
+  updateJobs: {},
+  orphansError: '',
   updateDone: [],
 
   init() {
@@ -120,14 +123,22 @@
     const self = this;
     if (this.updatesLoading) return;
     this.updatesLoading = true;
-    this.post('/api/updates-check', { tier: 'full' }).then(function(r) {
+    this.updatesError = '';
+    return this.post('/api/updates-check', { tier: 'full' }).then(function(r) {
       self.updatesLoading = false;
-      if (!r || !r.desktopApps) return;
-      self.updatesChecked = true;
+      if (!r || !r.success || !r.desktopApps) throw new Error((r && r.error) || 'no answer from the local agent');
       const map = {};
       r.desktopApps.forEach(function(row) { map[row.name] = row; });
       self.updates = map;
-    }).catch(function() { self.updatesLoading = false; });
+      const state = r.sources ? r.sources.apps : 'ok';
+      self.updatesChecked = state === 'ok';
+      if (state === 'missing') self.updatesError = 'App versions are looked up through Homebrew, which is not installed.';
+      else if (state === 'failed') self.updatesError = 'Homebrew did not answer, so some versions are missing.';
+      else if (self.outdatedCount() === 0) self.toast('No app updates found', 'success');
+    }).catch(function(err) {
+      self.updatesLoading = false;
+      self.updatesError = 'App updates could not be checked: ' + (err && err.message ? err.message : 'no answer from the local agent');
+    });
   },
 
   updateFor(app) { return this.updates[app.name] || null; },
@@ -181,18 +192,42 @@
   runUpdate(name, caskToken) {
     const self = this;
     this.updateBusy = this.updateBusy.concat([name]);
-    return this.post('/api/app-update', { name: name, caskToken: caskToken }).then(function(r) {
+    const finish = function() {
       self.updateBusy = self.updateBusy.filter(function(x) { return x !== name; });
-      if (r && r.success) {
+      const jobs = Object.assign({}, self.updateJobs);
+      delete jobs[name];
+      self.updateJobs = jobs;
+    };
+    return window.packageJobs.run('app-update', { name: name, caskToken: caskToken }, function(job) {
+      self.updateJobs = Object.assign({}, self.updateJobs, Object.fromEntries([[name, job]]));
+    }).then(function(job) {
+      finish();
+      if (job.state === 'completed') {
         self.updateDone = self.updateDone.concat([name]);
         self.toast(name + ' updated', 'success');
       }
-      else {
-        self.toast((r && r.error) || (name + ' could not be updated'), 'error');
-      }
-    }).catch(function() {
-      self.updateBusy = self.updateBusy.filter(function(x) { return x !== name; });
-      self.toast(name + ' could not be updated', 'error');
+      else if (job.state === 'cancelled') self.toast(name + ' was not updated: cancelled', 'info');
+      else throw new Error(job.error || 'the update did not finish');
+      return job.state;
+    }).catch(function(err) {
+      finish();
+      self.toast(name + ' could not be updated: ' + (err && err.message ? err.message : 'no answer from the local agent'), 'error');
+      return 'failed';
+    });
+  },
+
+  updateLine(name) {
+    const job = this.updateJobs[name];
+    if (!job) return 'Starting…';
+    return job.state === 'queued' ? 'Waiting…' : (job.line || 'Updating…');
+  },
+
+  cancelUpdate(name) {
+    const self = this;
+    const job = this.updateJobs[name];
+    if (!job) return;
+    window.packageJobs.cancel(job.id).catch(function(err) {
+      self.toast('Could not cancel: ' + (err && err.message ? err.message : 'no answer from the local agent'), 'error');
     });
   },
 
@@ -208,7 +243,7 @@
 
     for (let i = 0; i < pending.length; i++) {
       const row = this.updates[pending[i].name];
-      if (row && row.caskToken) await this.runUpdate(pending[i].name, row.caskToken);
+      if (row && row.caskToken && await this.runUpdate(pending[i].name, row.caskToken) === 'cancelled') return;
     }
   },
 
@@ -216,16 +251,20 @@
     const self = this;
     if (this.orphansLoading) return;
     this.orphansLoading = true;
-    this.post('/api/orphaned-data', { refresh: refresh === true }).then(function(r) {
+    this.orphansError = '';
+    return this.post('/api/orphaned-data', { refresh: refresh === true }).then(function(r) {
       self.orphansLoading = false;
-      if (!r.success) return;
+      if (!r || !r.success) throw new Error((r && r.error) || 'no answer from the local agent');
       self.orphansScanned = true;
       self.orphans = r.items || [];
       self.orphanBytes = r.totalBytes || 0;
       const present = {};
       self.orphans.forEach(function(row) { present[row.path] = true; });
       self.orphanSelected = self.orphanSelected.filter(function(p) { return present[p]; });
-    }).catch(function() { self.orphansLoading = false; });
+    }).catch(function(err) {
+      self.orphansLoading = false;
+      self.orphansError = 'The scan for leftovers failed: ' + (err && err.message ? err.message : 'no answer from the local agent');
+    });
   },
 
   orphanTypeLabel(t) {
@@ -245,7 +284,11 @@
       ? this.orphanSelected.concat([p])
       : this.orphanSelected.filter(function(x) { return x !== p; });
   },
-  selectableOrphans() { return this.orphans.filter(function(row) { return !row.protected; }); },
+  selectableOrphans() { return this.orphans.filter(function(row) { return !row.protected && !row.holdsUserData; }); },
+  orphanSelectedUserData() {
+    const self = this;
+    return this.orphans.filter(function(row) { return row.holdsUserData && self.isOrphanOn(row.path); }).length;
+  },
   allOrphansSelected() {
     const rows = this.selectableOrphans();
     if (rows.length === 0) return false;
@@ -267,12 +310,17 @@
     const count = paths.length;
     const size = this.fmtBytes(this.orphanSelectedBytes());
     const permanent = mode === 'permanent';
+    const userData = this.orphanSelectedUserData();
+    if (permanent && userData > 0) {
+      this.toast('Support data can only go to the Trash, because it may hold documents.', 'error');
+      return;
+    }
 
     if (!await nativeConfirm({
       title: permanent
         ? 'Permanently delete ' + count + ' leftover ' + (count === 1 ? 'item?' : 'items?')
         : 'Move ' + count + ' leftover ' + (count === 1 ? 'item' : 'items') + ' to the Trash?',
-      message: 'These belong to software that is no longer installed. ' + size + (permanent ? ' is freed immediately and cannot be recovered.' : ' moves to the Trash. You can put the items back from Finder.'),
+      message: (userData > 0 ? userData + (userData === 1 ? ' of these is support data and may hold documents only that app could read. ' : ' of these are support data and may hold documents only those apps could read. ') : 'These belong to software that is no longer installed. ') + size + (permanent ? ' is freed immediately and cannot be recovered.' : ' moves to the Trash. You can put the items back from Finder.'),
       confirmLabel: permanent ? 'Delete' : 'Move to Trash',
       destructive: permanent,
       recoverable: !permanent,
@@ -342,9 +390,10 @@
     this.post('/api/app-scan', { path: app.path }).then(function(r) {
       self.scanning = false;
       if (!r.success) { self.toast(r.error || 'Could not read that app', 'error'); return; }
+      if (r.confirmLaunch) { self.launchUninstaller(r.app); return; }
       self.scan = r;
       self.chosen = [r.app.path].concat((r.remnants || [])
-        .filter(function(row) { return !row.protected && !row.needsAdmin; })
+        .filter(function(row) { return !row.protected && !row.needsAdmin && !row.holdsUserData; })
         .map(function(row) { return row.path; }));
       setTimeout(function() {
         var pane = document.querySelector('[data-review-pane]');
@@ -354,6 +403,19 @@
       self.scanning = false;
       self.toast('Scan failed: ' + (err && err.message ? err.message : 'network'), 'error');
     });
+  },
+
+  async launchUninstaller(app) {
+    if (!await nativeConfirm({
+      title: 'Start the uninstaller for ' + app.name + '?',
+      message: 'This opens the uninstaller that came with ' + app.name + '. Follow its prompts to finish.',
+      confirmLabel: 'Start Uninstaller',
+      destructive: true,
+    })) return;
+    const self = this;
+    this.post('/api/app-scan', { path: app.path, launch: true }).then(function(r) {
+      self.toast(r.success ? r.message : (r.error || 'Could not start the uninstaller'), r.success ? 'success' : 'error');
+    }).catch(function() { self.toast('Could not start the uninstaller', 'error'); });
   },
 
   close() { this.scan = null; this.chosen = []; },
@@ -367,7 +429,7 @@
 
   selectableRemnants() {
     if (!this.scan) return [];
-    return this.scan.remnants.filter(function(row) { return !row.protected && !row.needsAdmin; });
+    return this.scan.remnants.filter(function(row) { return !row.protected && !row.needsAdmin && !row.holdsUserData; });
   },
 
   allRemnantsChosen() {
@@ -454,14 +516,7 @@
 
   reveal(p) { revealPath(p); },
 
-  fmtBytes(b) {
-    if (!b) return '0 B';
-    if (b >= 1e12) return (b/1e12).toFixed(1)+' TB';
-    if (b >= 1e9) return (b/1e9).toFixed(1)+' GB';
-    if (b >= 1e6) return (b/1e6).toFixed(1)+' MB';
-    if (b >= 1e3) return (b/1e3).toFixed(1)+' KB';
-    return b+' B';
-  },
+  fmtBytes(b) { return formatSize(b); },
 
   fmtDate(value) {
     if (!value) return '-';

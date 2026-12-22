@@ -89,6 +89,7 @@
               <span class='item-name' x-text='row.typeLabel'></span>
               <span class='badge badge-green' x-show='row.protected'>protected</span>
               <span class='badge badge-orange' x-show='row.needsAdmin'>needs admin</span>
+              <span class='badge badge-orange' x-show='row.holdsUserData'>your data</span>
             </div>
             <div class='item-path' :title='row.path' x-text='row.displayPath'></div>
           </td>
@@ -167,6 +168,11 @@
     </div>
   </div>
 
+  <div class='sc-err' role='alert' x-show='updatesError' x-cloak>
+    <span x-text='updatesError'></span>
+    <button class='btn btn-sm' type='button' :disabled='updatesLoading' @click='loadUpdates()'>Try Again</button>
+  </div>
+
   <table style='table-layout: fixed;'>
     <thead>
       <tr>
@@ -196,7 +202,7 @@
           <td class='dim num-cell' x-text='fmtDate(app.installedAt)'></td>
           <td class='action-cell'>
             <template x-if='isUpdating(app.name)'>
-              <span class='un-update-state'>Updating&hellip;</span>
+              <span class='un-update-state'><span class='un-update-line' :title='updateLine(app.name)' x-text='updateLine(app.name)'>Updating&hellip;</span><button class='btn btn-sm' x-show='updateJobs[app.name]' @click='cancelUpdate(app.name)'>Cancel</button></span>
             </template>
             <template x-if='!isUpdating(app.name) && wasUpdated(app.name)'>
               <span class='un-update-done un-update-state'>Updated</span>
@@ -213,7 +219,7 @@
                     x-text="updateFor(app).source === 'mas' ? 'App Store' : 'Manual'"></span>
             </template>
             <template x-if='!isUpdating(app.name) && !wasUpdated(app.name) && !hasUpdate(app)'>
-              <span class='dim un-update-state' x-text="updatesChecked ? '-' : ''"></span>
+              <span class='dim un-update-state' x-text="updateFor(app) && updateFor(app).latestVersion ? 'Up to date' : updatesChecked ? '-' : ''"></span>
             </template>
           </td>
           <td class='action-cell'>
@@ -256,6 +262,10 @@
     </div>
   </div>
 
+  <div class='sc-err' role='alert' x-show='orphansError' x-cloak>
+    <span x-text='orphansError'></span>
+    <button class='btn btn-sm' type='button' :disabled='orphansLoading' @click='loadOrphans(true)'>Try Again</button>
+  </div>
   <table x-show='orphans.length > 0' x-cloak>
     <thead>
       <tr>
@@ -301,13 +311,14 @@
       <span :class="orphanBusy ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
       <span x-text="orphanBusy ? 'Moving…' : 'Move to Trash'">Move to Trash</span>
     </button>
-    <button class='btn btn-danger btn-icon btn-sm' @click="removeOrphans('permanent')" :aria-busy='orphanBusy' :disabled='orphanBusy'>
+    <button class='btn btn-danger btn-icon btn-sm' @click="removeOrphans('permanent')" :aria-busy='orphanBusy' :disabled='orphanBusy || orphanSelectedUserData() > 0'
+      :title="orphanSelectedUserData() > 0 ? 'Support data can only go to the Trash' : ''">
       <span :class="orphanBusy ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-xmark-circle-fill'" aria-hidden='true'></span>
       <span x-text="orphanBusy ? 'Deleting…' : 'Delete Permanently'">Delete Permanently</span>
     </button>
   </div>
 
-  <div class='empty-state' x-show='orphansScanned && !orphansLoading && orphans.length === 0' x-cloak>
+  <div class='empty-state' x-show='orphansScanned && !orphansLoading && !orphansError && orphans.length === 0' x-cloak>
       <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
       <strong class='empty-title'>Nothing left over</strong>
       <p class='empty-body'>Every cache and log under ~/Library belongs to an app that is still installed.</p>
@@ -332,6 +343,7 @@
 /* One column, four states, all the same width so the rows do not jitter as the
    update check resolves row by row. */
 .un-update-state { font-size: 11px; color: var(--tertiary); white-space: nowrap; }
+.un-update-line { display: inline-block; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .un-update-done { color: var(--green); font-weight: 600; }
 .un-update-manual { color: var(--secondary); }
 
