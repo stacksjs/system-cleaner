@@ -4,7 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { HOME } from '../packages/core/src/paths'
 import { extensionSize, extensionsPage, isExtensionPath, isWebStoreId, removeExtensions } from '../packages/clean/src/extensions'
-import { blockedByRunningBrowser } from '../packages/clean/src/browser'
+import { blockedByRunningBrowser, chromiumRoots } from '../packages/clean/src/browser'
 
 /**
  * Extension removal deletes files inside a browser profile, so the tests that
@@ -15,7 +15,8 @@ import { blockedByRunningBrowser } from '../packages/clean/src/browser'
 const TMP_ROOT = fs.realpathSync(os.tmpdir())
 let ROOT: string
 
-const CHROME_BASE = path.join(HOME, 'Library/Application Support/Google/Chrome')
+// Where Chrome keeps its profile on the machine running the tests.
+const CHROME_BASE = chromiumRoots().find(root => root.browser === 'Chrome')!.base
 
 beforeAll(() => {
   ROOT = fs.mkdtempSync(path.join(TMP_ROOT, 'system-cleaner-extensions-'))
