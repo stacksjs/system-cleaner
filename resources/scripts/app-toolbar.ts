@@ -306,7 +306,9 @@ function wireToolbar(): void {
   if (!document.querySelector('.topnav')) return
   history.replaceState({ ...history.state, [HISTORY_KEY]: position }, '')
   document.querySelector('[data-toolbar-sidebar]')?.addEventListener('click', () => {
-    document.documentElement.toggleAttribute('data-sidebar-collapsed')
+    // Route through app-menu's toggleSidebar() so native sidebar material and
+    // the View menu label stay in sync with the toolbar button.
+    window.dispatchEvent(new CustomEvent('systemcleaner:menu-command', { detail: { action: 'sidebar' } }))
   })
   document.querySelector('[data-toolbar-back]')?.addEventListener('click', () => history.back())
   document.querySelector('[data-toolbar-forward]')?.addEventListener('click', () => history.forward())
@@ -329,11 +331,18 @@ function wireToolbar(): void {
     if (event.key === PREFS_KEY || event.key === null)
       syncDockBadge(lastKnownUpdates)
   })
+  let lastUpdateCheckAt = Date.now()
   setInterval(() => {
-    if (!document.hidden) loadUpdateCount()
+    if (!document.hidden) {
+      lastUpdateCheckAt = Date.now()
+      loadUpdateCount()
+    }
   }, 300_000)
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) loadUpdateCount()
+    if (!document.hidden && Date.now() - lastUpdateCheckAt >= 60_000) {
+      lastUpdateCheckAt = Date.now()
+      loadUpdateCount()
+    }
   })
 }
 

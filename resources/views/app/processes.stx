@@ -116,6 +116,20 @@
     if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Processes' });
   },
 
+  async exportCsv() {
+    var list = this.visibleProcesses();
+    if (!list.length || typeof window.saveNativeCSV !== 'function') return;
+    await window.saveNativeCSV({
+      title: 'Export Running Processes',
+      defaultPath: 'systemcleaner-processes.csv',
+      subtitle: 'Processes',
+      headers: ['Name', 'PID', 'CPU %', 'Memory MB', 'User', 'System', 'Command'],
+      rows: list.map(function(p) {
+        return [p.name || '', p.pid || '', typeof p.cpu === 'number' ? p.cpu.toFixed(1) : '', p.memMB || 0, p.user || '', p.isSystem ? 'Yes' : 'No', p.fullCommand || ''];
+      }),
+    });
+  },
+
   async confirmKill(p) {
     if (!await window.nativeConfirm({
       title: 'Force quit ' + p.name + '?',
@@ -240,6 +254,7 @@
 
   // Refresh immediately when mounted, keep one timer while visible on this screen,
   // and tear down timer + WebSocket as soon as the user navigates away.
+  window.__procRefreshNow = poll;
   poll();
   if (!window.__procPollTimer) {
     window.__procPollTimer = setInterval(poll, 5000);

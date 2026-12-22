@@ -122,6 +122,8 @@ async function maybeAlertLowDisk(reading: MenuBarReading & { disk?: { freeBytes?
   )
 }
 
+let lastPowerCheckAt = 0
+
 Object.assign(window, {
   trayOpenApp: () => openApp('/app'),
   trayOpenRoute: (href: string) => openApp(href || '/app'),
@@ -133,10 +135,14 @@ Object.assign(window, {
     lastReading = reading
     syncTrayTitle()
     void maybeAlertLowDisk(reading)
-    void getMacPowerState().then((power) => {
-      const label = formatPowerNotice(power)
-      window.dispatchEvent(new CustomEvent('systemcleaner:tray-power', { detail: label }))
-    }).catch(() => {})
+    const now = Date.now()
+    if (now - lastPowerCheckAt >= 30_000) {
+      lastPowerCheckAt = now
+      void getMacPowerState().then((power) => {
+        const label = formatPowerNotice(power)
+        window.dispatchEvent(new CustomEvent('systemcleaner:tray-power', { detail: label }))
+      }).catch(() => {})
+    }
   },
 })
 

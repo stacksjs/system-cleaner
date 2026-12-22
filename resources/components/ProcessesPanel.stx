@@ -36,6 +36,10 @@
         <option value='mem'>Sort: Memory</option>
         <option value='name'>Sort: Name</option>
       </select>
+      <button class='btn btn-sm' x-show='visibleProcesses().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
+      <button class='btn btn-icon btn-sm' data-rescan @click='if (window.__procRefreshNow) window.__procRefreshNow()' title='Refresh processes (⌘R)'>
+        <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Refresh
+      </button>
       <button class='btn btn-danger btn-sm' data-native-delete-action data-sandbox-limit='processControl' data-sandbox-note='none'
         x-cloak x-show='selected.length > 0' :disabled='killingBatch' @click='confirmKillSelected()'
         x-text="killingBatch ? 'Quitting…' : 'Force Quit (' + selected.length + ')'">Force Quit</button>
@@ -61,7 +65,10 @@
       </tr>
     </thead>
     <tbody>
-      <template x-if="!feedConnected">
+      <template x-if="!feedConnected && feedLabel === 'Unavailable'">
+        <tr><td colspan="7" class="empty-state">Could not read running processes. <button class='btn btn-sm' style='margin-left: var(--space-2);' @click='if (window.__procRefreshNow) window.__procRefreshNow()'>Try Again</button></td></tr>
+      </template>
+      <template x-if="!feedConnected && feedLabel !== 'Unavailable'">
         <tr><td colspan="7" class="empty-state is-loading">Loading processes&hellip;</td></tr>
       </template>
       <template x-if="feedConnected && processes.length === 0">

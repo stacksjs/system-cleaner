@@ -127,10 +127,18 @@ document.addEventListener('click', (event) => {
   if (dot && !dot.hidden) write(SETTINGS_PANE_KEY, 'software-update')
 }, true)
 
+let lastTickAt = 0
+function runTickIfVisible(): void {
+  if (!document.hidden) {
+    lastTickAt = Date.now()
+    void tick()
+  }
+}
 // A few seconds after load, so the first screen's own requests go first.
-setTimeout(() => { if (!document.hidden) void tick() }, 8000)
-setInterval(() => { if (!document.hidden) void tick() }, TICK_MS)
+setTimeout(runTickIfVisible, 8000)
+setInterval(runTickIfVisible, TICK_MS)
 // Coming back to the window after a while is when a stale answer shows.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) void tick()
+  if (!document.hidden && Date.now() - lastTickAt >= 5 * 60_000)
+    runTickIfVisible()
 })

@@ -87,16 +87,24 @@ function syncActive(): void {
  * screen. The sidebar outlives navigation, so it is the one place that can say
  * so from anywhere in the app.
  */
-function syncScanning(): void {
+let lastScanPollAt = 0
+let anyScanActive = false
+
+function syncScanning(force = false): void {
   // Nobody can see the dot while the window is hidden; ask again when it is
   // shown rather than every two seconds in the dark.
   if (document.hidden)
     return
+  const now = Date.now()
+  if (!force && !anyScanActive && now - lastScanPollAt < 10_000)
+    return
+  lastScanPollAt = now
   fetch('/api/scan-state', { method: 'POST', cache: 'no-store' })
     .then(r => r.json())
     .then((d: { scans?: { kind: string, status: string }[] }) => {
       const busy = new Set((d.scans || []).filter(scan => ['queued', 'running', 'cancelling'].includes(scan.status))
         .map(scan => scan.kind))
+      anyScanActive = busy.size > 0
       for (const item of Array.from(document.querySelectorAll<HTMLElement>('[data-rail-item]'))) {
         const kinds = (item.getAttribute('data-rail-scans') || '').split(' ').filter(Boolean)
         item.toggleAttribute('data-scanning', kinds.some(kind => busy.has(kind)))
@@ -105,15 +113,15 @@ function syncScanning(): void {
     .catch(() => {})
 }
 
-useEventListener('stx:navigate', syncActive)
+useEventListener('stx:navigate', () => { syncActive(); syncScanning(true) })
 useEventListener('stx:load', syncActive)
 // The runtime's document overload does not attach (its first argument is
 // read as the event name), and visibilitychange bubbles to the window anyway.
-useEventListener('visibilitychange' as keyof WindowEventMap, syncScanning)
+useEventListener('visibilitychange' as keyof WindowEventMap, () => { syncScanning(true) })
 
-// Two seconds: fast enough that the dot appears while you are still deciding
-// where to click, slow enough to be invisible next to a scan's own work.
-useIntervalFn(syncScanning, 2000, { immediate: true })
+// Two seconds while a scan is active; backs off to 10s when idle so the sidebar
+// stays quiet without sacrificing responsiveness.
+useIntervalFn(() => { syncScanning(false) }, 2000, { immediate: true })
 </script>
 
 <nav class="rail" id="app-sidebar" aria-label="SystemCleaner sections">

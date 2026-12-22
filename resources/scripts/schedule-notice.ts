@@ -95,9 +95,17 @@ declare global {
 
 window.rememberScheduledRun = rememberScheduledRun
 
+let lastTickAt = 0
+function runTickIfVisible(): void {
+  if (!document.hidden) {
+    lastTickAt = Date.now()
+    void tick()
+  }
+}
 // After the first screen's own requests, like the update check.
-setTimeout(() => { if (!document.hidden) void tick() }, 10_000)
-setInterval(() => { if (!document.hidden) void tick() }, TICK_MS)
+setTimeout(runTickIfVisible, 10_000)
+setInterval(runTickIfVisible, TICK_MS)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) void tick()
+  if (!document.hidden && Date.now() - lastTickAt >= 60_000)
+    runTickIfVisible()
 })
