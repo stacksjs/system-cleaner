@@ -8,13 +8,7 @@
   var PAL = ['#4F86E8','#2BB3A3','#EE9B3A','#E25D5D','#8E6BD8','#3FAE72','#E57FA8','#3BA7D3','#C9A12A','#6E7FE6','#E0743B','#4DB89A','#B46CD9','#D2587F','#62A845','#2F93C9','#E2AE43','#7F6FC2','#DB6670','#3C9E9E'];
   var CFG = { centerR: 60, maxR: 280, maxDepth: 4, padAngle: 0.004, minAngle: 0.005, maxSegs: 400 };
 
-  function fmtBytes(b) {
-    if (b >= 1e12) return (b/1e12).toFixed(1)+' TB';
-    if (b >= 1e9) return (b/1e9).toFixed(1)+' GB';
-    if (b >= 1e6) return (b/1e6).toFixed(1)+' MB';
-    if (b >= 1e3) return (b/1e3).toFixed(1)+' KB';
-    return b+' B';
-  }
+  function fmtBytes(b) { return window.formatSize(b); }
   function lighten(hex, amt) {
     var r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16);
     r=Math.min(255,Math.round(r+(255-r)*amt));g=Math.min(255,Math.round(g+(255-g)*amt));b=Math.min(255,Math.round(b+(255-b)*amt));
@@ -169,7 +163,7 @@
     for (var key in fields) {
       if (!Object.prototype.hasOwnProperty.call(fields, key)) continue;
       var v = fields[key];
-      if (key === 'topItems' || key === 'scanInfo' || key === 'hovered' || key === 'suggestions' || key === 'protectedPaths') {
+      if (key === 'topItems' || key === 'scanInfo' || key === 'hovered' || key === 'preview' || key === 'suggestions' || key === 'protectedPaths') {
         window['__diskPatch_' + key] = v;
         parts.push(key + ' = window.__diskPatch_' + key);
       } else if (typeof v === 'string') {
@@ -207,9 +201,7 @@
     var cb = document.getElementById('center-back');
     if (cb) cb.style.opacity = viewStack.length > 0 ? '0.6' : '0';
 
-    window.__diskHovered = window.__diskHovered
-      ? segs.find(segment => segment.fullPath === window.__diskHovered.fullPath && segment.aggregate === window.__diskHovered.aggregate) || null
-      : null;
+    repin();
 
     var top = segs.filter(function(s){ return s.depth === 1; })
                   .sort(function(a,b){ return b.size - a.size; })
@@ -254,20 +246,16 @@
       if (seg) {
         var idx = parseInt(seg.getAttribute('data-idx'));
         var s = segs[idx];
-        if (s) { window.__diskHovered = s; patchDiskScope({ hovered: s }); }
+        if (s) patchDiskScope({ preview: s });
       }
     });
-    // Deliberately no mouseout handler.
+    // Pointing only changes the reading in the middle of the chart.
     //
-    // Clearing on mouseout made the inspector's own buttons unreachable: they
-    // live on the far side of the window, so the trip to click Reveal in Finder
-    // leaves the segment, empties the panel, and the click lands on nothing.
-    // Every press of that button did exactly nothing, which is not a thing a
-    // user can be expected to diagnose.
-    //
-    // The inspector now holds the last segment until another is hovered. That
-    // is also what a details pane is for — you look away from the chart to read
-    // it, and it should still be there when you do.
+    // The inspector used to follow the pointer too, and its buttons sit on the
+    // far side of the window: the trip to Move to Trash crosses other rings,
+    // so the button could name one folder when you set off and another when
+    // you arrived. What it acts on now changes only on a click.
+    diskLayout.addEventListener('mouseleave', function() { patchDiskScope({ preview: null }); });
     // Right-click acts on whatever is under the pointer, the way a Finder
     // window does — not on whatever happened to be selected last.
     diskLayout.addEventListener('contextmenu', function(e) {
@@ -281,8 +269,7 @@
       var seg = e.target.closest('.segment');
       if (seg) {
         var idx = parseInt(seg.getAttribute('data-idx'));
-        var s = segs[idx];
-        drillInto(s);
+        activate(segs[idx]);
       }
       if (e.target.closest('.center-bg')) {
         if (viewStack.length > 0) renderSegments(viewStack.pop());
@@ -431,7 +418,7 @@
         currentRoot = null;
         window.__diskHovered = null;
         branchColors.clear();
-        patchDiskScope({ hasResults: false, topItems: [], hovered: null, scanInfo: null, scanTotalLabel: 'Measuring…' });
+        patchDiskScope({ hasResults: false, topItems: [], hovered: null, preview: null, scanInfo: null, scanTotalLabel: 'Measuring…' });
       }
     }
     if (session.id) {
@@ -611,6 +598,39 @@
   };
   window.addEventListener('craft:contextmenu:action', window._diskMenuAction);
 
+  // What the inspector shows and its buttons act on. The folder it was picked
+  // from is recorded with it, because clicking a folder also opens it and the
+  // view it was a share of is no longer the one on screen.
+  function pin(s) {
+    var isRoot = !!(s && currentRoot && s.fullPath === currentRoot.p);
+    window.__diskHovered = s
+      ? Object.assign({}, s, {
+          within: isRoot ? s.within : currentRoot.n,
+          withinSize: isRoot ? s.withinSize : fmtBytes(currentRoot.s),
+          openable: !isRoot && !!s.isDir && s.childCount > 0,
+        })
+      : null;
+    return window.__diskHovered;
+  }
+
+  function repin() {
+    var held = window.__diskHovered;
+    if (!held) return null;
+    var match = segs.find(function(s) { return s.fullPath === held.fullPath && s.aggregate === held.aggregate; });
+    if (match) return pin(match);
+    if (currentRoot && currentRoot.p === held.fullPath)
+      return pin(Object.assign({}, held, { size: currentRoot.s, formattedSize: fmtBytes(currentRoot.s), childCount: currentRoot.c.length }));
+    window.__diskHovered = null;
+    return null;
+  }
+
+  // A click picks the item, and opens it when it is a folder with contents.
+  function activate(s) {
+    if (!s) return;
+    patchDiskScope({ hovered: pin(s), preview: null });
+    drillInto(s);
+  }
+
   function drillInto(s) {
     if (!s || !s.isDir || !s._node || !s._node.c || !s._node.c.length) return;
     var chain = findAncestorChain(currentRoot, s._node);
@@ -625,16 +645,11 @@
 
   // Open a folder from the inspector or the Largest items list, by the
   // segment index both of them carry.
-  window.diskOpen = function(idx) { drillInto(segs[idx]); };
+  window.diskOpen = function(idx) { activate(segs[idx]); };
 
-  // Select a segment from the Largest items list. It goes through the same
-  // global the chart uses, so a re-render during a live scan keeps it rather
-  // than clearing the inspector on the next progress tick.
+  // Preview a segment from the Largest items list, in the middle of the chart.
   window.diskHover = function(idx) {
-    var s = segs[idx];
-    if (!s) return;
-    window.__diskHovered = s;
-    patchDiskScope({ hovered: s });
+    if (segs[idx]) patchDiskScope({ preview: segs[idx] });
   };
 
   // Go back up to a breadcrumb: level 0 is the scan root.
@@ -651,7 +666,7 @@
   };
 
   // Escape / Backspace / Cmd+ArrowUp goes up one folder, Space previews the
-  // hovered segment in Quick Look, and Cmd+Backspace moves it to Trash.
+  // selected item in Quick Look, and Cmd+Backspace moves it to Trash.
   if (window._diskKey) window.removeEventListener('keydown', window._diskKey);
   window._diskKey = function(e) {
     if (e.defaultPrevented || menuEl || !document.querySelector('.disk-layout')) return;

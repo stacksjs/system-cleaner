@@ -142,6 +142,7 @@
     return this.protectedPaths.includes(this.hovered.fullPath);
   },
   hovered: null,
+  preview: null,
   scanState: 'idle',
   scanId: '',
   scanStatus: '',
@@ -153,8 +154,8 @@
   scanProgressPath: '',
   scanProgressFullPath: '',
   scanStalled: false,
-  centerSize() { return this.hovered ? this.hovered.formattedSize : this.defaultSize; },
-  centerName() { return this.hovered ? this.hovered.name : this.defaultName; },
+  centerSize() { return this.preview ? this.preview.formattedSize : this.defaultSize; },
+  centerName() { return this.preview ? this.preview.name : this.defaultName; },
   metaText() {
     if (this.scanState === 'scanning' && !this.backgroundRefresh) return this.scanProgress || 'Scanning disk…';
     if (this.scanState === 'cancelled') return 'Scan cancelled · ' + this.scanProgress;
@@ -541,7 +542,7 @@
     <div class='inspector-body'>
       <div class='inspector-placeholder' x-show="!hovered">
         <span class='inspector-placeholder-mark' aria-hidden='true'><span class='i-f7-chart-pie-fill'></span></span>
-        <div>Point at a ring or a folder in the list to see what it holds.</div>
+        <div>Click a ring or a folder in the list to see its details and what you can do with it.</div>
       </div>
       <template x-if="hovered">
         <div class="info-card" :data-native-path="hovered.fullPath" data-native-quicklook="1">
@@ -551,21 +552,21 @@
             </div>
             <div class="min-w-0">
               <div class="info-type-name">{{ hovered.name }}</div>
-              <div class="info-type-kind">{{ (hovered.isDir ? 'Folder' : 'File') + ' in ' + rootName }}</div>
+              <div class="info-type-kind">{{ (hovered.isDir ? 'Folder' : 'File') + ' in ' + hovered.within }}</div>
             </div>
           </div>
           <div class="info-row"><span class="info-label">Size</span><span class="info-value">{{ hovered.formattedSize }}</span></div>
-          <div class="info-row"><span class="info-label">{{ 'Share of ' + rootName }}</span><span class="info-value">{{ hovered.percent + '%' }}</span></div>
+          <div class="info-row"><span class="info-label">{{ 'Share of ' + hovered.within }}</span><span class="info-value">{{ hovered.percent + '%' }}</span></div>
           <template x-if="hovered.isDir">
             <div class="info-row"><span class="info-label">Items inside</span><span class="info-value">{{ hovered.childCount }}</span></div>
           </template>
           <div class="info-bar">
             <div class="info-bar-track"><div class="info-bar-fill" :style="'width:' + hovered.percent + '%;background:' + hovered.color"></div></div>
-            <div class="info-bar-text">{{ hovered.formattedSize + ' of ' + defaultSize }}</div>
+            <div class="info-bar-text">{{ hovered.formattedSize + ' of ' + hovered.withinSize }}</div>
           </div>
           <div class="info-path" x-show="hovered.fullPath">{{ hovered.fullPath }}</div>
           <div class="info-actions" x-show="hovered.fullPath && !hovered.aggregate">
-            <button type='button' class="btn btn-accent btn-sm" x-show="hovered.isDir && hovered.childCount > 0" @click="diskOpen(hovered.idx)">Open folder</button>
+            <button type='button' class="btn btn-accent btn-sm" x-show="hovered.openable" @click="diskOpen(hovered.idx)">Open folder</button>
             <button type='button' class="btn btn-sm" @click="diskQuickLook(hovered.fullPath)">Quick Look</button>
             <button type='button' class="btn btn-sm" @click="diskRevealInFinder(hovered.fullPath)">Reveal in Finder</button>
             <button type='button' class="btn btn-sm" @click="diskOpenExternal(hovered.fullPath)">Open</button>
