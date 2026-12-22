@@ -20,6 +20,7 @@ import {
 } from '@system-cleaner/clean'
 import { getCleanScheduleRow, listKeptCookieRows, saveCleanScheduleRow, updateCleanScheduleRun } from '../Database/store'
 import type { CleanScheduleRow as ScheduleRow } from '../Database/store'
+import { readRecoveryNotice } from '../Database/recovery'
 import { protectedPathSet } from './bulk-delete'
 import { overlapsProtectedPath } from './disk-worktrees'
 import { recordRemoval } from './history'
@@ -53,6 +54,17 @@ export interface SchedulePayload {
 
 async function currentRow(): Promise<ScheduleRow | undefined> {
   return getCleanScheduleRow()
+}
+
+/**
+ * The targets a run nobody is watching may touch.
+ *
+ * The screen never offers a `caution` target. A schedule saved before a target
+ * was marked that way still names it, though, so the rule has to hold here:
+ * iPhone backups were `safe` once, and launchd would have kept deleting them.
+ */
+export function unattendedTargetIds(ids: string[]): string[] {
+  return ids.filter(id => CLEAN_TARGETS.some(target => target.id === id && target.risk !== 'caution'))
 }
 
 function parseTargetIds(raw: string | null): string[] {
@@ -125,7 +137,7 @@ export async function readSchedule(): Promise<SchedulePayload> {
 
   return {
     spec,
-    targetIds: parseTargetIds(row?.target_ids ?? null),
+    targetIds: unattendedTargetIds(parseTargetIds(row?.target_ids ?? null)),
     includePrivacy: Boolean(row?.include_privacy),
     emptyTrash: Boolean(row?.empty_trash),
     description: describeSchedule(spec),
@@ -156,7 +168,7 @@ export interface SaveScheduleInput {
  */
 export async function saveSchedule(input: SaveScheduleInput): Promise<SchedulePayload & { error?: string }> {
   const spec = normalizeSchedule(input.spec)
-  const targetIds = input.targetIds.filter(id => CLEAN_TARGETS.some(target => target.id === id))
+  const targetIds = unattendedTargetIds(input.targetIds)
   const hasWork = targetIds.length > 0 || input.includePrivacy || input.emptyTrash
 
   saveCleanScheduleRow({
@@ -201,6 +213,10 @@ export interface ScheduledRunOutcome {
  * by hand is a scheduled clean nobody trusts.
  */
 export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
+  const recovery = readRecoveryNotice()
+  if (recovery)
+    throw new Error(`Paused: ${recovery.lostLabels.join(', ')} could not be recovered from a damaged database. Open SystemCleaner to review them.`)
+
   const config = await readSchedule()
   const protectedPaths = await protectedPathSet()
   const errors: string[] = []
