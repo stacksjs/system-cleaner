@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
+import * as os from 'node:os'
 import * as path from 'node:path'
-import { HOME, appleScriptEscape, pathExists, safeReadDir, parsePlist, execFile, isWindows, shellEscape } from '@system-cleaner/core'
+import { HOME, appleScriptEscape, pathExists, safeReadDir, parsePlist, execFile, isMacOS, isWindows, shellEscape } from '@system-cleaner/core'
 import { readBundleInfoAsync } from './bundle'
 import { discoverWindowsPrograms, toAppInfo } from './apps-windows'
 import { discoverWindowsStartup, toggleWindowsStartupItem } from './startup-windows'
@@ -116,18 +117,6 @@ export async function getAppInfo(appPath: string): Promise<AppInfo | null> {
   }
 }
 
-/**
- * Search for apps matching a name query
- */
-export async function searchApps(query: string, includeSystemApps = false): Promise<AppInfo[]> {
-  const all = await discoverApps(includeSystemApps)
-  const lowerQuery = query.toLowerCase()
-  return all.filter(app =>
-    app.name.toLowerCase().includes(lowerQuery)
-    || app.bundleId.toLowerCase().includes(lowerQuery),
-  )
-}
-
 // ── Startup Items ────────────────────────────────────────────
 
 const AGENT_DIRS = [
@@ -180,8 +169,8 @@ function categorizeAgent(label: string): { vendor: string, category: StartupItem
  * Everything that starts at login.
  *
  * Asynchronous because Windows keeps half of this in the registry, and reading
- * it means spawning `reg.exe`. The macOS path below awaits nothing — it reads
- * plists off disk exactly as before — but a function that blocks the agent on
+ * it means spawning `reg.exe`, and because launchd has to be asked which
+ * entries are switched off. A function that blocks the agent on
  * one platform and not the other is the kind of difference that only shows up
  * as a frozen UI on the platform nobody is testing on.
  */
@@ -207,11 +196,44 @@ export function isTargetMissing(program: string): boolean {
   return !pathExists(program)
 }
 
-export async function discoverStartupItems(): Promise<StartupItem[]> {
+/**
+ * What `launchctl print-disabled <domain>` says, by label: true is disabled.
+ *
+ * Turning an agent off records it here and leaves its plist alone, so the
+ * plist's own `Disabled` key goes on saying "enabled". An entry wins over the
+ * plist in both directions. Older systems print `true` and `false`, newer ones
+ * `disabled` and `enabled`. Other sections list labels too, but with other
+ * values, so they do not match.
+ */
+export function parseDisabledServices(stdout: string): Map<string, boolean> {
+  const services = new Map<string, boolean>()
+  for (const line of stdout.split('\n')) {
+    const entry = /^\s*"(.+)"\s*=>\s*(true|false|disabled|enabled)\s*$/.exec(line)
+    if (entry)
+      services.set(entry[1], entry[2] === 'true' || entry[2] === 'disabled')
+  }
+  return services
+}
+
+/** Read-only. An empty map when launchd cannot be asked, which leaves the plist's answer standing. */
+async function readDisabledServices(domain: string): Promise<Map<string, boolean>> {
+  if (!isMacOS)
+    return new Map()
+  const result = await execFile(['/bin/launchctl', 'print-disabled', domain], { timeout: 3000 })
+  return parseDisabledServices(result.ok ? result.stdout : '')
+}
+
+export async function discoverStartupItems(readDisabled: (domain: string) => Promise<Map<string, boolean>> = readDisabledServices): Promise<StartupItem[]> {
   if (isWindows)
     return discoverWindowsStartup()
 
   const items: StartupItem[] = []
+  // Agents run in the login session, daemons in the system domain, and each
+  // keeps its own list.
+  const [agents, daemons] = await Promise.all([
+    readDisabled(`gui/${os.userInfo().uid}`),
+    readDisabled('system'),
+  ])
 
   for (const dir of AGENT_DIRS) {
     const files = safeReadDir(dir.path).filter(f => f.endsWith('.plist'))
@@ -230,7 +252,7 @@ export async function discoverStartupItems(): Promise<StartupItem[]> {
         type: dir.type,
         runAtLoad: info.runAtLoad,
         keepAlive: info.keepAlive,
-        disabled: info.disabled,
+        disabled: (dir.type === 'daemon' ? daemons : agents).get(info.label) ?? info.disabled,
         filepath,
         program: info.program,
         targetMissing: isTargetMissing(info.program),

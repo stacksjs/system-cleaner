@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { isTargetMissing, removeStartupItems } from '../packages/uninstall/src/discover'
+import { isTargetMissing, parseDisabledServices, removeStartupItems } from '../packages/uninstall/src/discover'
 
 /**
  * A launch agent whose program is gone.
@@ -74,6 +74,32 @@ describe('detecting a startup entry whose program is gone', () => {
     // Resolved through launchd's own PATH, which this cannot reconstruct.
     expect(isTargetMissing('php-fpm')).toBe(false)
     expect(isTargetMissing('./relative/thing')).toBe(false)
+  })
+})
+
+describe('which agents launchd has switched off', () => {
+  it('reads both spellings, and only the services section', () => {
+    const services = parseDisabledServices(`
+\tdisabled services = {
+\t\t"com.example.off" => disabled
+\t\t"com.example.on" => enabled
+\t\t"com.example.old-off" => true
+\t\t"com.example.old-on" => false
+\t}
+\tlogin item associations = {
+\t\t"com.example.login" => "com.example.app"
+\t}
+`)
+    expect(Object.fromEntries(services)).toEqual({
+      'com.example.off': true,
+      'com.example.on': false,
+      'com.example.old-off': true,
+      'com.example.old-on': false,
+    })
+  })
+
+  it('knows nothing when launchd printed nothing', () => {
+    expect(parseDisabledServices('').size).toBe(0)
   })
 })
 
