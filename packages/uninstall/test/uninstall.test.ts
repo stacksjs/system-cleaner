@@ -9,6 +9,8 @@ import process from 'node:process'
  * process of its own with a throwaway one. Nothing here can see the real home.
  */
 let home = ''
+// The leftovers searched for are in a Mac's Library folder, by POSIX path.
+const windows = process.platform === 'win32'
 
 beforeAll(() => {
   home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sc-uninstall-')))
@@ -30,12 +32,12 @@ function run(body: string): any {
     const app = (name, bundleId) => ({ name, bundleId, path: home + '/Applications/' + name + '.app', sizeBytes: 0 })
     const short = list => list.map(entry => entry.path ?? entry).filter(p => p.startsWith(home)).map(p => p.replace(home + '/', '')).sort()
     console.log(JSON.stringify(await (async () => { ${body} })()))
-  `], { env: { ...process.env, HOME: home }, stderr: 'pipe' })
+  `], { env: { ...process.env, HOME: home, USERPROFILE: home }, stderr: 'pipe' })
   if (!proc.success) throw new Error(proc.stderr.toString())
   return JSON.parse(proc.stdout.toString().trim().split('\n').at(-1)!)
 }
 
-describe('findRemnants', () => {
+describe.skipIf(windows)('findRemnants', () => {
   it('does not take a command-line tool\'s folders for the app that shares its name', () => {
     expect(run(`return short(await findRemnants(app('Claude', 'com.anthropic.claudefordesktop')))`)).toEqual([
       'Library/Application Support/Claude',
@@ -85,7 +87,7 @@ describe('uninstallApp', () => {
     expect(result.removedPaths).toEqual([])
   })
 
-  it('goes app first, to the Trash, and keeps user data unless told otherwise', () => {
+  it.skipIf(windows)('goes app first, to the Trash, and keeps user data unless told otherwise', () => {
     const body = (options: string) => `
       const calls = []
       await uninstallApp(${docker}, { ${options} removePath: async (p, mode) => { calls.push([p.replace(home + '/', ''), mode]); return { success: true } } })
