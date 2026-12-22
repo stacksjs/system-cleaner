@@ -1,6 +1,7 @@
 import type { CLI } from '@stacksjs/clapp'
 import { collectSnapshot, createCollectorState, startMonitoring } from '@system-cleaner/monitor'
 import { formatBytes, formatRate, formatPercent, formatUptime, getSystemInfo } from '@system-cleaner/core'
+import { createUi } from '../support/ui'
 
 export function registerMonitorCommand(app: CLI): void {
   app.command('monitor', 'Live system monitoring — CPU, GPU, memory, disk, network stats')
@@ -16,7 +17,8 @@ export function registerMonitorCommand(app: CLI): void {
     .option('--json', 'Output as JSON (single snapshot)')
     .option('--once', 'Collect a single snapshot and exit')
     .action(async (options: any) => {
-      const { log, intro, outro, spinner } = await import('@stacksjs/clapp')
+      const ui = await createUi(options)
+      const { log, intro, outro, spinner } = ui
 
       const state = createCollectorState()
 
@@ -32,8 +34,7 @@ export function registerMonitorCommand(app: CLI): void {
         s.stop('Done')
 
         if (options.json) {
-          // eslint-disable-next-line no-console
-          console.log(JSON.stringify(snapshot, null, 2))
+          ui.result(snapshot)
           return
         }
 

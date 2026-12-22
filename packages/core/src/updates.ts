@@ -47,6 +47,8 @@ export interface ClToolsInfo {
 }
 
 export interface SoftwareUpdateResult {
+  /** False when Apple's tool failed or timed out, so an empty list means nothing. */
+  checked: boolean
   updates: SoftwareUpdate[]
   clToolsInfo: ClToolsInfo
   macosVersion: string | null
@@ -257,6 +259,7 @@ export async function checkSoftwareUpdates(options: CheckSoftwareUpdatesOptions 
   const macosBuild = macosInfo.build
 
   return {
+    checked: updateResult.ok,
     updates,
     clToolsInfo,
     macosVersion,

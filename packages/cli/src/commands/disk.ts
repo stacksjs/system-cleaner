@@ -1,6 +1,8 @@
 import type { CLI } from '@stacksjs/clapp'
 import { scanDirectory, getTopItems, analyzeByCategory, findProjectArtifacts } from '@system-cleaner/disk'
-import { formatBytes, HOME } from '@system-cleaner/core'
+import { formatBytes } from '@system-cleaner/core'
+import { requireFolder, shortPath } from '../support/folder'
+import { createUi } from '../support/ui'
 
 export function registerDiskCommand(app: CLI): void {
   app.command('disk [path]', 'Analyze disk usage, find large files, and discover reclaimable space')
@@ -10,17 +12,24 @@ export function registerDiskCommand(app: CLI): void {
     .option('--artifacts', 'Find project build artifacts (node_modules, target, etc.)')
     .option('--json', 'Output results as JSON')
     .action(async (targetPath: string | undefined, options: any) => {
-      const { spinner, log, intro, outro } = await import('@stacksjs/clapp')
+      const ui = await createUi(options)
+      const { spinner, log, intro, outro } = ui
+      const scanPath = requireFolder(targetPath)
 
       intro('System Cleaner — Disk Analyzer')
-
-      const scanPath = targetPath || HOME
 
       if (options.artifacts) {
         const s = spinner()
         s.start('Scanning for project build artifacts...')
-        const artifacts = await findProjectArtifacts()
+        const artifacts = await findProjectArtifacts(targetPath ? [scanPath] : undefined)
         s.stop(`Found ${artifacts.length} artifact(s)`)
+
+        const totalSize = artifacts.reduce((sum, a) => sum + a.sizeBytes, 0)
+
+        if (options.json) {
+          ui.result({ artifacts, totalSize })
+          return
+        }
 
         if (artifacts.length === 0) {
           log.info('No project artifacts found.')
@@ -28,19 +37,11 @@ export function registerDiskCommand(app: CLI): void {
           return
         }
 
-        const totalSize = artifacts.reduce((sum, a) => sum + a.sizeBytes, 0)
-
-        if (options.json) {
-          // eslint-disable-next-line no-console
-          console.log(JSON.stringify({ artifacts, totalSize }, null, 2))
-          return
-        }
-
         log.info(`Total reclaimable: ${formatBytes(totalSize)}`)
         log.info('')
 
         for (const artifact of artifacts) {
-          const sizeStr = formatBytes(artifact.sizeBytes).padStart(10)
+          const sizeStr = artifact.sizeFormatted.padStart(10)
           const typeStr = artifact.type.padEnd(14)
           log.info(`  ${sizeStr}  ${typeStr}  ${artifact.projectName}/${artifact.path.split('/').pop()}`)
         }
@@ -74,8 +75,7 @@ export function registerDiskCommand(app: CLI): void {
         log.warn(`${result.unreadableFolders} folder(s) could not be read. Grant Full Disk Access for the whole picture.`)
 
       if (options.json) {
-        // eslint-disable-next-line no-console
-        console.log(JSON.stringify({
+        ui.result({
           path: scanPath,
           totalSize: result.tree.sizeBytes,
           totalSizeFormatted: formatBytes(result.tree.sizeBytes),
@@ -91,7 +91,7 @@ export function registerDiskCommand(app: CLI): void {
             sizeBytes: item.sizeBytes,
             sizeFormatted: formatBytes(item.sizeBytes),
           })),
-        }, null, 2))
+        })
         return
       }
 
@@ -117,12 +117,12 @@ export function registerDiskCommand(app: CLI): void {
         const categories = analyzeByCategory(result.tree)
         for (const cat of categories.slice(0, 12)) {
           const sizeStr = formatBytes(cat.sizeBytes).padStart(10)
-          log.info(`  ${sizeStr} ${cat.percentage}%  ${cat.icon} ${cat.label} (${cat.fileCount} files)`)
+          log.info(`  ${sizeStr} ${cat.percentage}%  ${cat.label} (${cat.fileCount} files)`)
         }
       }
 
       // Largest items rather than largest files: sizes below the walk's own
-      // depth come from `du`, which reports directories. `disk:large-files`
+      // depth come from `du`, which reports directories. `large-files`
       // is the command that ranks individual files.
       log.info('')
       log.info(`Top ${topCount} largest items:`)
@@ -130,7 +130,7 @@ export function registerDiskCommand(app: CLI): void {
         if (item.aggregate) continue
         const sizeStr = formatBytes(item.sizeBytes).padStart(10)
         const icon = item.isDirectory ? '📁' : '📄'
-        log.info(`  ${sizeStr}  ${icon} ${item.path.replace(HOME, '~')}`)
+        log.info(`  ${sizeStr}  ${icon} ${shortPath(item.path)}`)
       }
 
       outro(`Scan complete — ${formatBytes(result.tree.sizeBytes)} analyzed`)

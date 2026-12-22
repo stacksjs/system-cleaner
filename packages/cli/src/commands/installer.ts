@@ -1,8 +1,10 @@
 import type { CLI } from '@stacksjs/clapp'
 import { formatBytes, HOME, exec, shellEscape } from '@system-cleaner/core'
-import { moveManyToTrash } from '@system-cleaner/disk'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { removePaths } from '../support/remove'
+import { reportRemoval } from '../support/report'
+import { createUi } from '../support/ui'
 
 // eslint-disable-next-line pickier/no-unused-vars
 const INSTALLER_EXTENSIONS = new Set(['.dmg', '.pkg', '.mpkg', '.iso', '.xip'])
@@ -28,10 +30,11 @@ interface InstallerFile {
 export function registerInstallerCommand(app: CLI): void {
   app.command('installer', 'Find and remove installer files (.dmg, .pkg, .iso, .xip)')
     .option('--dry-run', 'Preview what would be removed')
-    .option('--json', 'Output as JSON')
+    .option('--json', 'List what was found as JSON, removing nothing')
     .option('-a, --all', 'Remove all found installers without prompting')
     .action(async (options: any) => {
-      const { multiselect, confirm, spinner, log, intro, outro } = await import('@stacksjs/clapp')
+      const ui = await createUi(options)
+      const { spinner, log, intro, outro } = ui
 
       intro('System Cleaner — Installer File Finder')
 
@@ -72,55 +75,47 @@ export function registerInstallerCommand(app: CLI): void {
 
       s.stop(`Found ${installers.length} installer file(s)`)
 
+      // Sort by size descending
+      installers.sort((a, b) => b.sizeBytes - a.sizeBytes)
+      const totalSize = installers.reduce((sum, f) => sum + f.sizeBytes, 0)
+
+      if (options.json) {
+        ui.result({ files: installers, totalSize, totalSizeFormatted: formatBytes(totalSize) })
+        return
+      }
+
       if (installers.length === 0) {
         log.info('No installer files found.')
         outro('Done')
         return
       }
 
-      // Sort by size descending
-      installers.sort((a, b) => b.sizeBytes - a.sizeBytes)
-      const totalSize = installers.reduce((sum, f) => sum + f.sizeBytes, 0)
-
-      if (options.json) {
-        // eslint-disable-next-line no-console
-        console.log(JSON.stringify({ files: installers, totalSize, totalSizeFormatted: formatBytes(totalSize) }, null, 2))
-        return
-      }
-
       log.info(`Total: ${formatBytes(totalSize)}`)
       log.info('')
 
-      let selected: string[]
+      let selected: InstallerFile[]
 
       if (options.all) {
-        selected = installers.map(f => f.path)
+        selected = installers
       }
       else {
-        const result = await multiselect({
-          message: 'Select installer files to remove:',
-          options: installers.map(f => ({
-            value: f.path,
-            label: f.name,
-            hint: `${formatBytes(f.sizeBytes).padStart(10)} — ${f.source}`,
-          })),
-          required: true,
-        })
+        const chosen = await ui.choose('Select installer files to remove:', installers.map(f => ({
+          item: f,
+          value: f.path,
+          label: f.name,
+          hint: `${formatBytes(f.sizeBytes).padStart(10)} — ${f.source}`,
+        })))
 
-        if (!Array.isArray(result) || result.length === 0) {
+        if (!chosen) {
           outro('Cancelled')
           return
         }
-        selected = result as string[]
+        selected = chosen
       }
 
-      const selectedFiles = installers.filter(f => selected.includes(f.path))
-      const selectedSize = selectedFiles.reduce((sum, f) => sum + f.sizeBytes, 0)
-
       if (!options.all) {
-        const ok = (await confirm({
-          message: `Remove ${selectedFiles.length} file(s) (${formatBytes(selectedSize)})?`,
-        })) as unknown as boolean
+        const selectedSize = selected.reduce((sum, f) => sum + f.sizeBytes, 0)
+        const ok = await ui.confirm(`Move ${selected.length} file(s) (${formatBytes(selectedSize)}) to the Trash?`)
         if (!ok) {
           outro('Cancelled')
           return
@@ -129,35 +124,14 @@ export function registerInstallerCommand(app: CLI): void {
 
       // Move to trash (safer than rm)
       s.start('Moving to Trash...')
-      let freed = 0
-      let moved = 0
-      let failedCount = 0
-
-      if (options.dryRun) {
-        freed = selectedFiles.reduce((sum, f) => sum + f.sizeBytes, 0)
-        moved = selectedFiles.length
-      }
-      else {
-        const sizeByPath = new Map(selectedFiles.map(f => [f.path, f.sizeBytes]))
-        const outcome = await moveManyToTrash(selectedFiles.map(f => f.path))
-        moved = outcome.succeeded.length
-        failedCount = outcome.failed.length
-        for (const p of outcome.succeeded)
-          freed += sizeByPath.get(p) ?? 0
-        for (const f of outcome.failed)
-          log.warn(`Could not trash ${path.basename(f.path)}: ${f.error}`)
-      }
+      const outcome = await removePaths(selected, {
+        mode: 'trash',
+        source: 'installer',
+        action: 'bulk-delete',
+        dryRun: options.dryRun,
+      })
       s.stop('Done')
-
-      if (options.dryRun) {
-        log.info(`[DRY RUN] Would free: ${formatBytes(freed)}`)
-      }
-      else {
-        log.success(`Moved ${moved} file(s) to Trash — freed ${formatBytes(freed)}`)
-        if (failedCount > 0)
-          log.warn(`${failedCount} file(s) could not be moved to Trash`)
-      }
-
+      reportRemoval(ui, outcome, { mode: 'trash', dryRun: options.dryRun })
       outro('Done')
     })
 }

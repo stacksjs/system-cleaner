@@ -3,12 +3,14 @@ import { scanExistingTargets, CLEAN_TARGETS } from '@system-cleaner/clean'
 import { collectSnapshot, createCollectorState } from '@system-cleaner/monitor'
 import { discoverStartupItems } from '@system-cleaner/uninstall'
 import { formatBytes, formatPercent, getSystemInfo } from '@system-cleaner/core'
+import { createUi } from '../support/ui'
 
 export function registerScanCommand(app: CLI): void {
   app.command('scan', 'Quick system health scan and cleanup recommendations')
     .option('--json', 'Output as JSON')
     .action(async (options: any) => {
-      const { spinner, log, intro, outro } = await import('@stacksjs/clapp')
+      const ui = await createUi(options)
+      const { spinner, log, intro, outro } = ui
 
       intro('System Cleaner — System Scan')
 
@@ -39,8 +41,7 @@ export function registerScanCommand(app: CLI): void {
       s.stop(`${enabledStartup.length} startup items (${thirdPartyStartup.length} third-party)`)
 
       if (options.json) {
-        // eslint-disable-next-line no-console
-        console.log(JSON.stringify({
+        ui.result({
           systemInfo: sysInfo,
           health: snapshot.health,
           metrics: {
@@ -57,7 +58,7 @@ export function registerScanCommand(app: CLI): void {
             category: r.target.category,
             sizeBytes: r.sizeBytes,
           })),
-        }, null, 2))
+        })
         return
       }
 
@@ -116,7 +117,7 @@ export function registerScanCommand(app: CLI): void {
         log.info('──── Top Reclaimable ─────────────────')
         log.info('')
         for (const r of cleanResults.slice(0, 8)) {
-          log.info(`  ${r.sizeFormatted.padStart(10)}  ${r.target.icon} ${r.target.name}`)
+          log.info(`  ${r.sizeFormatted.padStart(10)}  ${r.target.name}`)
         }
       }
 

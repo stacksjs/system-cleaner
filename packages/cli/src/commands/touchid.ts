@@ -52,7 +52,8 @@ export function registerTouchIdCommand(app: CLI): void {
           return
         }
 
-        const ok = (await confirm({ message: 'Enable Touch ID for sudo? (requires admin password)' })) as unknown as boolean
+        // Ctrl+C answers with a symbol, which is truthy.
+        const ok = await confirm({ message: 'Enable Touch ID for sudo? (requires admin password)' }) === true
         if (!ok) {
           outro('Cancelled')
           return
@@ -95,7 +96,8 @@ export function registerTouchIdCommand(app: CLI): void {
           return
         }
 
-        const ok = (await confirm({ message: 'Disable Touch ID for sudo? (requires admin password)' })) as unknown as boolean
+        // Ctrl+C answers with a symbol, which is truthy.
+        const ok = await confirm({ message: 'Disable Touch ID for sudo? (requires admin password)' }) === true
         if (!ok) {
           outro('Cancelled')
           return

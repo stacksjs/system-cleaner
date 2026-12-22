@@ -1,18 +1,24 @@
 import type { CLI } from '@stacksjs/clapp'
-import { exec, formatBytes, formatPercent, checkSoftwareUpdates } from '@system-cleaner/core'
+import * as fs from 'node:fs'
+import { exec, formatBytes, formatPercent, checkSoftwareUpdates, shellEscape } from '@system-cleaner/core'
 import { getMemoryMetrics } from '@system-cleaner/monitor'
+import { createUi } from '../support/ui'
 
-interface CheckResult {
+export interface CheckResult {
   name: string
   status: 'pass' | 'warn' | 'fail' | 'info'
   message: string
 }
 
+/** Runs a shell command. Replaced in tests. */
+export type Run = typeof exec
+
 export function registerCheckCommand(app: CLI): void {
   app.command('check', 'System health and security checks (FileVault, Firewall, SIP, disk, memory, updates)')
     .option('--json', 'Output as JSON')
     .action(async (options: any) => {
-      const { spinner, log, intro, outro } = await import('@stacksjs/clapp')
+      const ui = await createUi(options)
+      const { spinner, log, intro, outro } = ui
 
       intro('System Cleaner — System Check')
 
@@ -50,8 +56,7 @@ export function registerCheckCommand(app: CLI): void {
       s.stop(`Completed ${checks.length} checks`)
 
       if (options.json) {
-        // eslint-disable-next-line no-console
-        console.log(JSON.stringify({ checks }, null, 2))
+        ui.result({ checks })
         return
       }
 
@@ -101,35 +106,57 @@ export function registerCheckCommand(app: CLI): void {
     })
 }
 
-async function checkFileVault(): Promise<CheckResult> {
-  const r = await exec('fdesetup status 2>/dev/null', { timeout: 5000 })
-  const on = r.ok && r.stdout.includes('FileVault is On')
-  return { name: 'FileVault', status: on ? 'pass' : 'warn', message: on ? 'Encryption enabled' : 'Disk encryption is OFF' }
+/**
+ * Turn a status command's output into a result.
+ *
+ * A command that fails or says something unexpected is reported as unknown. It
+ * used to count as "off", which tells someone with a working firewall that
+ * they have none.
+ */
+function fromOutput(
+  name: string,
+  output: string,
+  on: { match: RegExp, message: string },
+  off: { match: RegExp, message: string, status: 'warn' | 'fail' },
+): CheckResult {
+  if (on.match.test(output))
+    return { name, status: 'pass', message: on.message }
+  if (off.match.test(output))
+    return { name, status: off.status, message: off.message }
+  return { name, status: 'info', message: 'Unknown: macOS did not report a state' }
 }
 
-async function checkFirewall(): Promise<CheckResult> {
+export async function checkFileVault(run: Run = exec): Promise<CheckResult> {
+  const r = await run('fdesetup status 2>/dev/null', { timeout: 5000 })
+  return fromOutput('FileVault', r.stdout, { match: /FileVault is On/, message: 'Encryption enabled' }, { match: /FileVault is Off/, message: 'Disk encryption is OFF', status: 'warn' })
+}
+
+export async function checkFirewall(run: Run = exec): Promise<CheckResult> {
   // Check for third-party firewalls first (ERE alternation uses | not \|)
-  const thirdParty = await exec('pgrep -x "LuLu|Little Snitch Agent|Radio Silence" 2>/dev/null', { timeout: 2000 })
+  const thirdParty = await run('pgrep -x "LuLu|Little Snitch Agent|Radio Silence" 2>/dev/null', { timeout: 2000 })
   if (thirdParty.ok)
     return { name: 'Firewall', status: 'pass', message: 'Third-party firewall detected' }
 
-  const r = await exec('defaults read /Library/Preferences/com.apple.alf globalstate 2>/dev/null', { timeout: 3000 })
-  const state = Number.parseInt(r.stdout) || 0
-  if (state >= 1)
-    return { name: 'Firewall', status: 'pass', message: 'macOS firewall enabled' }
-  return { name: 'Firewall', status: 'warn', message: 'macOS firewall is OFF' }
+  // Asked of the firewall itself. macOS 15 stopped keeping the state in
+  // com.apple.alf, so reading that file answers nothing on a current Mac. It
+  // is still the fallback for a Mac where the tool does not answer.
+  const tool = await run('/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate 2>/dev/null', { timeout: 3000 })
+  let state = tool.stdout.match(/State = (\d)/)?.[1]
+  if (state === undefined) {
+    const legacy = await run('defaults read /Library/Preferences/com.apple.alf globalstate 2>/dev/null', { timeout: 3000 })
+    state = legacy.ok ? legacy.stdout.match(/^\d$/)?.[0] : undefined
+  }
+  return fromOutput('Firewall', state ?? '', { match: /[12]/, message: 'macOS firewall enabled' }, { match: /0/, message: 'macOS firewall is OFF', status: 'warn' })
 }
 
-async function checkSip(): Promise<CheckResult> {
-  const r = await exec('csrutil status 2>/dev/null', { timeout: 3000 })
-  const enabled = r.ok && r.stdout.includes('enabled')
-  return { name: 'SIP', status: enabled ? 'pass' : 'fail', message: enabled ? 'System Integrity Protection enabled' : 'SIP is DISABLED' }
+export async function checkSip(run: Run = exec): Promise<CheckResult> {
+  const r = await run('csrutil status 2>/dev/null', { timeout: 3000 })
+  return fromOutput('SIP', r.stdout, { match: /status: enabled/, message: 'System Integrity Protection enabled' }, { match: /status: disabled/, message: 'SIP is DISABLED', status: 'fail' })
 }
 
-async function checkGatekeeper(): Promise<CheckResult> {
-  const r = await exec('spctl --status 2>/dev/null', { timeout: 3000 })
-  const enabled = r.ok && r.stdout.includes('assessments enabled')
-  return { name: 'Gatekeeper', status: enabled ? 'pass' : 'warn', message: enabled ? 'App notarization enabled' : 'Gatekeeper is disabled' }
+export async function checkGatekeeper(run: Run = exec): Promise<CheckResult> {
+  const r = await run('spctl --status 2>/dev/null', { timeout: 3000 })
+  return fromOutput('Gatekeeper', r.stdout, { match: /assessments enabled/, message: 'App notarization enabled' }, { match: /assessments disabled/, message: 'Gatekeeper is disabled', status: 'warn' })
 }
 
 async function checkDiskSpace(): Promise<CheckResult> {
@@ -171,11 +198,20 @@ async function checkSwap(): Promise<CheckResult> {
   return { name: 'Swap', status: 'pass', message: 'No swap usage' }
 }
 
-async function checkHomebrewUpdates(): Promise<CheckResult> {
-  const r = await exec('brew outdated 2>/dev/null | wc -l', { timeout: 60_000 })
+const BREW_LOCATIONS = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew', '/home/linuxbrew/.linuxbrew/bin/brew']
+
+export async function checkHomebrewUpdates(run: Run = exec, locations: string[] = BREW_LOCATIONS): Promise<CheckResult> {
+  const onPath = await run('command -v brew', { timeout: 2000 })
+  const brew = onPath.ok && onPath.stdout ? onPath.stdout : locations.find(file => fs.existsSync(file))
+  if (!brew)
+    return { name: 'Homebrew Updates', status: 'info', message: 'Homebrew is not installed' }
+
+  // Not piped into `wc`: a pipeline reports the exit code of its last command,
+  // so a brew that failed or was missing counted as zero outdated packages.
+  const r = await run(`${shellEscape(brew)} outdated --quiet 2>/dev/null`, { timeout: 60_000 })
   if (!r.ok)
-    return { name: 'Homebrew Updates', status: 'info', message: 'Homebrew not installed or unavailable' }
-  const count = Number.parseInt(r.stdout.trim()) || 0
+    return { name: 'Homebrew Updates', status: 'info', message: 'Unknown: Homebrew could not list outdated packages' }
+  const count = r.stdout.split('\n').filter(Boolean).length
   if (count > 10)
     return { name: 'Homebrew Updates', status: 'warn', message: `${count} outdated packages` }
   if (count > 0)
