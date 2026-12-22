@@ -1,3 +1,4 @@
+import process from 'node:process'
 import { cli } from '@stacksjs/clapp'
 import { capabilities, supports, unsupportedReason } from '@system-cleaner/core'
 // The root manifest is the version `buddy release` bumps. Hardcoding it here
@@ -13,12 +14,19 @@ import { registerPurgeCommand } from './commands/purge'
 import { registerInstallerCommand } from './commands/installer'
 import { registerCheckCommand } from './commands/check'
 import { registerTouchIdCommand } from './commands/touchid'
+import { registerDuplicatesCommand } from './commands/duplicates'
+import { registerLargeFilesCommand } from './commands/large-files'
+import { registerLeftoversCommand } from './commands/leftovers'
+import { registerPrivacyCommand } from './commands/privacy'
+import { registerStartupCommand } from './commands/startup'
+import { registerSnapshotsCommand } from './commands/snapshots'
+import { CliError } from './support/ui'
 
 /**
  * Which capability each command needs to do anything useful.
  *
- * A command missing from this map runs anywhere - `check` and `touchid` either
- * carry their own platform handling or have nothing to scan.
+ * A command missing from this map runs anywhere - `check`, `snapshots` and `touchid`
+ * either carry their own platform handling or have nothing to scan.
  */
 const COMMAND_CAPABILITY: Record<string, keyof typeof capabilities> = {
   clean: 'cleanTargets',
@@ -36,13 +44,18 @@ const COMMAND_CAPABILITY: Record<string, keyof typeof capabilities> = {
   scan: 'processes',
   optimize: 'maintenance',
   purge: 'developerJunk',
+  duplicates: 'diskScan',
+  'large-files': 'diskScan',
+  leftovers: 'appUninstall',
+  privacy: 'privacy',
+  startup: 'startupItems',
 }
 
 /** Exposed for the test that pins each command to the feature it needs. */
 export { COMMAND_CAPABILITY }
 
 /**
- * Refuse a command this platform cannot carry out, before it runs.
+ * Why this platform cannot carry out a command, or null when it can.
  *
  * Without this, a Windows build compiles and then every command quietly finds
  * nothing: `launchctl`, `mdfind` and `df -k` are not there, exec swallows the
@@ -53,19 +66,14 @@ export { COMMAND_CAPABILITY }
  * The desktop app has carried this since 0fce3ad; the CLI shipped without it,
  * which is the thing that has to be true before a .exe is worth producing.
  */
-function refuseUnsupported(argv: string[]): boolean {
+function unsupportedCommand(argv: string[]): string | null {
   const command = argv.find(a => !a.startsWith('-'))
-  if (!command) return false
+  if (!command) return null
 
   const needs = COMMAND_CAPABILITY[command]
-  if (!needs || supports(needs)) return false
+  if (!needs || supports(needs)) return null
 
-  // stderr is the interface here. This runs before the CLI framework is built,
-  // so clapp's logger does not exist yet, and the refusal has to reach the user
-  // either way.
-  // eslint-disable-next-line no-console
-  console.error(`${unsupportedReason(needs)}\nSee https://github.com/stacksjs/system-cleaner/issues/23 for what is implemented where.`)
-  return true
+  return `${unsupportedReason(needs)}\nSee https://github.com/stacksjs/system-cleaner/issues/23 for what is implemented where.`
 }
 
 export function createCLI() {
@@ -84,11 +92,56 @@ export function createCLI() {
   registerInstallerCommand(app)
   registerCheckCommand(app)
   registerTouchIdCommand(app)
+  registerDuplicatesCommand(app)
+  registerLargeFilesCommand(app)
+  registerLeftoversCommand(app)
+  registerPrivacyCommand(app)
+  registerStartupCommand(app)
+  registerSnapshotsCommand(app)
 
   return app
 }
 
-export { refuseUnsupported }
+/**
+ * Run one command line and return its exit code.
+ *
+ * Every failure comes through here, so that it reaches stderr as a sentence
+ * and, under `--json`, stdout still holds exactly one document.
+ */
+export async function runCLI(argv: string[] = process.argv): Promise<number> {
+  const args = argv.slice(2)
+  const end = args.indexOf('--')
+  const json = (end < 0 ? args : args.slice(0, end)).includes('--json')
+
+  try {
+    // Before dispatch, not inside each command. A platform with no
+    // implementation makes every command find nothing, and in a binary there
+    // is no UI to explain that "nothing" meant "I cannot see".
+    const unsupported = unsupportedCommand(args)
+    if (unsupported)
+      throw new CliError(unsupported)
+
+    const app = createCLI()
+    if (json) {
+      app.on('command:*', () => {
+        throw new CliError(`Command "${app.args[0]}" not found. Run \`system-cleaner --help\` to see all commands.`)
+      })
+    }
+    await app.parse(argv)
+    if (json && !app.matchedCommand && !app.options.help && !app.options.version)
+      throw new CliError('No command given. Put the command before --json.')
+    return Number(process.exitCode ?? 0)
+  }
+  catch (err) {
+    const usage = err instanceof Error && 'isUsageError' in err && err.isUsageError === true
+    const expected = usage || err instanceof CliError
+    const message = err instanceof Error ? err.message : String(err)
+    process.stderr.write(`${expected || !(err instanceof Error) ? message : err.stack ?? message}\n`)
+    if (json)
+      process.stdout.write(`${JSON.stringify({ error: message }, null, 2)}\n`)
+    return usage ? 2 : 1
+  }
+}
 
 export {
   registerCleanCommand,
@@ -101,4 +154,10 @@ export {
   registerInstallerCommand,
   registerCheckCommand,
   registerTouchIdCommand,
+  registerDuplicatesCommand,
+  registerLargeFilesCommand,
+  registerLeftoversCommand,
+  registerPrivacyCommand,
+  registerStartupCommand,
+  registerSnapshotsCommand,
 }

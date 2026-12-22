@@ -1,15 +1,15 @@
 #!/usr/bin/env bun
 import process from 'node:process'
-import { createCLI, refuseUnsupported } from '../src/index'
+import { runCLI } from '../src/index'
 
-// Before dispatch, not inside each command. A platform with no implementation
-// makes every command find nothing - exec cannot run `launchctl` or `df -k`,
-// the failure is swallowed, and `clean` reports 0 B reclaimable. In a binary
-// there is no UI to explain that "nothing" meant "I cannot see", so the
-// refusal has to come first and say which platform and which feature.
-if (refuseUnsupported(process.argv.slice(2)))
-  process.exit(1)
-
-const app = createCLI()
 // eslint-disable-next-line ts/no-top-level-await
-await app.parse()
+const code = await runCLI()
+
+// Only a failure is forced. A spinner that was running when a command threw
+// keeps the process alive, while a successful run may still be writing a large
+// JSON document that an exit would cut short.
+if (code !== 0) {
+  // eslint-disable-next-line ts/no-top-level-await
+  await new Promise<void>(resolve => process.stdout.write('', () => resolve()))
+  process.exit(code)
+}
