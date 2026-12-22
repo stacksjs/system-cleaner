@@ -49,7 +49,8 @@ import type { DiskEntry } from '@system-cleaner/core';
 import { diskChanges } from '../app/Support/Cleanup/disk-changes';
 import { diskSuggestions } from '../app/Support/Cleanup/disk-suggestions';
 import { DAY_MS, overlapsProtectedPath, removeAIWorktree, WORKTREE_BATCH } from '../app/Support/Cleanup/disk-worktrees';
-import { activityReport, recordScreenVisit } from '../app/Support/Activity/history';
+import { activityReport, recordScreenVisit, trimActivity } from '../app/Support/Activity/history';
+import { savePreference } from '../app/Support/Database/store';
 import { measurementStream } from '../app/Support/measurement-stream';
 import { oneAtATime } from '../app/Support/one-at-a-time';
 import { lastScanResult, runDiskScan, runDuplicateScan, runLargeFileScan, runSimilarScan, scanJobs, scanProgress } from '../app/Workers/scan-pool';
@@ -144,7 +145,7 @@ import {
   installUpdate,
   updateStatus,
 } from '../app/Support/Update/self-update';
-import { bugReportsEnabled, cleanupStats, historyEnabled, recordRemoval, setBugReportsEnabled, setHistoryEnabled } from '../app/Support/Cleanup/history';
+import { bugReportsEnabled, cleanupStats, HISTORY_DAYS, historyDays, historyEnabled, isRunId, recordRemoval, setBugReportsEnabled, setHistoryEnabled } from '../app/Support/Cleanup/history';
 import { bugHQStatus, captureBugHQError, startBugHQSession, submitBugHQReport } from '../app/Support/BugHQ/client';
 import { deleteKeptCookie, ensureKeptCookie, listKeptCookieRows } from '../app/Support/Database/store';
 
@@ -720,7 +721,7 @@ export default async function (router: Router) {
   });
 
   await router.post('/clean-dir', async (req: Request) => {
-    const body = await readJsonBody<{ path: string }>(req);
+    const body = await readJsonBody<{ path: string, run?: unknown, source?: unknown }>(req);
     if (body === null) return badJson();
     const { path: target } = body;
     if (typeof target !== 'string' || !target) return badRequest('No path provided');
@@ -743,12 +744,13 @@ export default async function (router: Router) {
     const result = await cleanDirectory(target);
     invalidateSizeCaches();
     const historyError = result.freedBytes > 0 ? await recordRemoval({
-      source: 'quick-clean',
+      source: body.source === 'developer' ? 'developer' : 'quick-clean',
       mode: 'permanent',
       itemCount: 1,
       failedCount: result.errors.length,
       freedBytes: result.freedBytes,
-    }) : undefined;
+      // Folders cleaned by one click share an id, and one line of history.
+    }, isRunId(body.run) ? body.run : undefined) : undefined;
     return Response.json({
       historyError,
       success: result.errors.length === 0,
@@ -1153,16 +1155,19 @@ export default async function (router: Router) {
       historyEnabled(),
       bugReportsEnabled(),
     ]);
-    return Response.json({ success: true, recordHistory, shareBugReports });
+    return Response.json({ success: true, recordHistory, shareBugReports, historyDays: historyDays() });
   });
 
   await router.post('/app-preferences-save', async (req: Request) => {
-    const body = await readJsonBody<{ recordHistory?: unknown, shareBugReports?: unknown }>(req);
+    const body = await readJsonBody<{ recordHistory?: unknown, shareBugReports?: unknown, historyDays?: unknown }>(req);
     if (body === null) return badJson();
     const hasHistory = body.recordHistory !== undefined;
     const hasBugReports = body.shareBugReports !== undefined;
-    if (!hasHistory && !hasBugReports)
-      return badRequest('Provide recordHistory or shareBugReports');
+    const hasDays = body.historyDays !== undefined;
+    if (!hasHistory && !hasBugReports && !hasDays)
+      return badRequest('Provide recordHistory, shareBugReports or historyDays');
+    if (hasDays && !HISTORY_DAYS.includes(body.historyDays as number))
+      return badRequest(`historyDays must be one of ${HISTORY_DAYS.join(', ')}`);
     if (hasHistory && typeof body.recordHistory !== 'boolean')
       return badRequest('recordHistory must be true or false');
     if (hasBugReports && typeof body.shareBugReports !== 'boolean')
@@ -1175,10 +1180,15 @@ export default async function (router: Router) {
       ? await setBugReportsEnabled(body.shareBugReports as boolean)
       : await bugReportsEnabled();
 
+    if (hasDays) {
+      savePreference({ historyDays: body.historyDays as number });
+      trimActivity();
+    }
+
     if (hasBugReports && shareBugReports)
       void startBugHQSession().catch(() => {});
 
-    return Response.json({ success: true, recordHistory, shareBugReports });
+    return Response.json({ success: true, recordHistory, shareBugReports, historyDays: historyDays() });
   });
 
   // ── BugHQ opt-in diagnostic & error reporting ────────────────

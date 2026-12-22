@@ -44,5 +44,15 @@ export default defineModel({
       },
       factory: () => false,
     },
+    /** Days of app activity to keep. 0 keeps it all. */
+    historyDays: {
+      order: 3,
+      fillable: true,
+      default: 0,
+      validation: {
+        rule: schema.number().min(0),
+      },
+      factory: () => 0,
+    },
   },
 } as const)

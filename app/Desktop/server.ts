@@ -23,7 +23,7 @@ import * as path from 'node:path'
 import process from 'node:process'
 import registerApiRoutes from '../../routes/api'
 import { cancelAllScans } from '../Workers/scan-pool'
-import { closeDesktopActivity, finishActivity, recoverInterruptedActivity, startDesktopActivity, startScheduledActivity, trackActivity } from '../Support/Activity/history'
+import { closeDesktopActivity, finishActivity, recoverInterruptedActivity, startDesktopActivity, startScheduledActivity, trackActivity, trimActivity } from '../Support/Activity/history'
 import { captureBugHQError, startBugHQSession } from '../Support/BugHQ/client'
 import { createAgentSession, isLoopbackHost } from '../Support/Runtime/agent-session'
 import type { AgentSessionValues } from '../Support/Runtime/agent-session'
@@ -162,6 +162,11 @@ function applyMigrations(databasePath: string, migrationsDir: string, files: str
       const cols = db.query('PRAGMA table_info("app_preferences")').all() as Array<{ name: string }>
       if (cols.length > 0 && !cols.some(c => c.name === 'share_bug_reports'))
         db.run('ALTER TABLE "app_preferences" ADD COLUMN "share_bug_reports" INTEGER default 0')
+      if (cols.length > 0 && !cols.some(c => c.name === 'history_days'))
+        db.run('ALTER TABLE "app_preferences" ADD COLUMN "history_days" INTEGER default 0')
+      // The timeline and the retention sweep both go by date.
+      if (db.query('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'activity_events\'').get())
+        db.run('CREATE INDEX IF NOT EXISTS "activity_events_started_at" ON "activity_events" ("started_at")')
     }
     catch { /* Best-effort upgrade for existing databases */ }
   }
@@ -528,6 +533,7 @@ export async function runAgent(): Promise<void> {
   })
 
   await recoverInterruptedActivity()
+  trimActivity()
   const activityId = process.env.SYSTEM_CLEANER_DESKTOP_SESSION === '1' ? await startDesktopActivity() : undefined
   let stopping = false
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {

@@ -1,4 +1,4 @@
-import { getPreferenceRow, insertCleanupRun, listAllCleanupRuns, savePreference } from '../Database/store'
+import { addToCleanupRun, getHistoryDays, getPreferenceRow, insertCleanupRun, listAllCleanupRuns, savePreference } from '../Database/store'
 import type { CleanupRunRow, PreferenceRow } from '../Database/store'
 
 /**
@@ -46,6 +46,14 @@ export async function historyEnabled(): Promise<boolean> {
 export async function setHistoryEnabled(on: boolean): Promise<boolean> {
   savePreference({ recordHistory: on })
   return historyEnabled()
+}
+
+/** How long Settings offers to keep activity, in days. 0 is forever, and the default. */
+export const HISTORY_DAYS = [0, 30, 90, 365]
+
+export function historyDays(): number {
+  try { return getHistoryDays() }
+  catch { return 0 }
 }
 
 /**
@@ -134,10 +142,32 @@ export async function cleanupStats() {
   }
 }
 
+/** The id a screen gives one click's worth of folders. */
+export function isRunId(value: unknown): value is string {
+  return typeof value === 'string' && /^[\w-]{8,64}$/.test(value)
+}
+
+const openRuns = new Map<string, Promise<number | undefined>>()
+const MAX_OPEN_RUNS = 32
+
+/** One row per run: the first folder writes it and the rest add to it. */
+async function recordPart(part: CleanupRunRecord, runId: string): Promise<void> {
+  const open = openRuns.get(runId)
+  if (open) {
+    const id = await open.catch(() => undefined)
+    if (id !== undefined && addToCleanupRun(id, part)) return
+  }
+  const written = historyEnabled().then(on => on ? insertCleanupRun(part) : undefined)
+  openRuns.set(runId, written)
+  if (openRuns.size > MAX_OPEN_RUNS) openRuns.delete(openRuns.keys().next().value!)
+  await written
+}
+
 /** A history error must not make a completed removal appear to have failed. */
-export async function recordRemoval(run: CleanupRunRecord): Promise<string | undefined> {
+export async function recordRemoval(run: CleanupRunRecord, runId?: string): Promise<string | undefined> {
   try {
-    await recordCleanupRun(run)
+    if (runId) await recordPart(run, runId)
+    else await recordCleanupRun(run)
   }
   catch {
     return 'The removal was completed, but its history could not be saved.'

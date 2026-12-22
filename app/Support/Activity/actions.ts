@@ -5,6 +5,8 @@ interface ActivityAction {
   category: string
   scan?: ScanKind
   manualFlag?: string
+  /** The answer names a package job; the outcome is the job's, not the request's. */
+  job?: boolean
 }
 
 /** Only deliberate operations belong here. Read models and polling stay out. */
@@ -18,6 +20,8 @@ export const activityActions: Record<string, ActivityAction> = {
   'disk-remove-worktrees': { label: 'Remove AI worktrees', category: 'Cleanup' },
   'delete-path': { label: 'Delete an item from Disk Usage', category: 'Cleanup' },
   'clean-dir': { label: 'Clean a folder', category: 'Cleanup' },
+  'clean-dirs': { label: 'Run Quick Clean', category: 'Cleanup' },
+  'clean-developer': { label: 'Clean developer junk', category: 'Cleanup' },
   'bulk-delete': { label: 'Remove selected items', category: 'Cleanup' },
   'delete-similar': { label: 'Remove similar images', category: 'Cleanup' },
   'clean-safe': { label: 'Run Quick Clean', category: 'Cleanup' },
@@ -39,10 +43,10 @@ export const activityActions: Record<string, ActivityAction> = {
   'app-uninstall': { label: 'Uninstall an app', category: 'Applications' },
   'remove-extensions': { label: 'Remove browser extensions', category: 'Applications' },
   'updates-check': { label: 'Check for updates', category: 'Updates', manualFlag: 'forceRefresh' },
-  'brew-update': { label: 'Update a Homebrew package', category: 'Updates' },
-  'brew-update-all': { label: 'Update all Homebrew packages', category: 'Updates' },
-  'pantry-update': { label: 'Update a Pantry package', category: 'Updates' },
-  'app-update': { label: 'Update an installed app', category: 'Updates' },
+  'brew-update': { label: 'Update a Homebrew package', category: 'Updates', job: true },
+  'brew-update-all': { label: 'Update all Homebrew packages', category: 'Updates', job: true },
+  'pantry-update': { label: 'Update a Pantry package', category: 'Updates', job: true },
+  'app-update': { label: 'Update an installed app', category: 'Updates', job: true },
   'self-update/download': { label: 'Download a SystemCleaner update', category: 'Updates' },
   'self-update/install': { label: 'Install a SystemCleaner update', category: 'Updates' },
   'privacy-clean': { label: 'Clear browser traces', category: 'Protection' },

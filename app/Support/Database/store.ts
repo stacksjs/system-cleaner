@@ -57,10 +57,20 @@ export function getPreferenceRow(): PreferenceRow | undefined {
   return sqlite().query('SELECT id, record_history, share_bug_reports FROM app_preferences ORDER BY id ASC LIMIT 1').get() as PreferenceRow | undefined
 }
 
-export function savePreference(patch: { recordHistory?: boolean, shareBugReports?: boolean }): void {
+/** Read apart from the switches, so a database without the column still answers for those. */
+export function getHistoryDays(): number {
+  const row = sqlite().query('SELECT history_days FROM app_preferences ORDER BY id ASC LIMIT 1').get() as { history_days: number | null } | undefined
+  return Number(row?.history_days) || 0
+}
+
+export function savePreference(patch: { recordHistory?: boolean, shareBugReports?: boolean, historyDays?: number }): void {
   const db = sqlite()
   const now = new Date().toISOString()
-  const existing = getPreferenceRow()
+  let existing = getPreferenceRow()
+  if (!existing && patch.historyDays !== undefined) {
+    db.query('INSERT INTO app_preferences (record_history, share_bug_reports, created_at, updated_at) VALUES (1, 0, ?, ?)').run(now, now)
+    existing = getPreferenceRow()
+  }
   if (existing) {
     const sets: string[] = ['updated_at = ?']
     const params: (string | number)[] = [now]
@@ -71,6 +81,10 @@ export function savePreference(patch: { recordHistory?: boolean, shareBugReports
     if (patch.shareBugReports !== undefined) {
       sets.push('share_bug_reports = ?')
       params.push(patch.shareBugReports ? 1 : 0)
+    }
+    if (patch.historyDays !== undefined) {
+      sets.push('history_days = ?')
+      params.push(patch.historyDays)
     }
     params.push(existing.id)
     db.query(`UPDATE app_preferences SET ${sets.join(', ')} WHERE id = ?`).run(...params)
@@ -102,11 +116,19 @@ export function insertCleanupRun(run: {
   itemCount: number
   failedCount: number
   freedBytes: number
-}): void {
+}): number {
   const now = new Date().toISOString()
-  sqlite().query(
+  const result = sqlite().query(
     'INSERT INTO cleanup_runs (source, mode, item_count, failed_count, freed_bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
   ).run(run.source, run.mode, run.itemCount, run.failedCount, run.freedBytes, now, now)
+  return Number(result.lastInsertRowid)
+}
+
+/** Add to a run already written. False when it is gone, as after a history reset. */
+export function addToCleanupRun(id: number, more: { itemCount: number, failedCount: number, freedBytes: number }): boolean {
+  return sqlite().query(
+    'UPDATE cleanup_runs SET item_count = item_count + ?, failed_count = failed_count + ?, freed_bytes = freed_bytes + ?, updated_at = ? WHERE id = ?',
+  ).run(more.itemCount, more.failedCount, more.freedBytes, new Date().toISOString(), id).changes > 0
 }
 
 export function listAllCleanupRuns(): CleanupRunRow[] {
@@ -119,9 +141,13 @@ export function listRecentCleanupRuns(limit: number): CleanupRunRow[] {
   ).all(limit) as CleanupRunRow[]
 }
 
+/**
+ * What has been reclaimed. Moving something to the Trash frees nothing, and
+ * emptying it records the same bytes again, so only the emptying counts.
+ */
 export function getCleanupRunTotals(): { lifetimeBytes: number, runCount: number } {
   const row = sqlite().query(
-    'SELECT COALESCE(SUM(freed_bytes), 0) AS total, COUNT(*) AS count FROM cleanup_runs',
+    'SELECT COALESCE(SUM(CASE WHEN mode = \'trash\' THEN 0 ELSE freed_bytes END), 0) AS total, COUNT(*) AS count FROM cleanup_runs',
   ).get() as { total: number, count: number } | undefined
   return {
     lifetimeBytes: Number(row?.total) || 0,

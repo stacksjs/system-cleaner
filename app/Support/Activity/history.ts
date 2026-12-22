@@ -1,7 +1,8 @@
 import process from 'node:process'
 import { insertActivityEvent, sqlite } from '../Database/store'
 import { scanJobs } from '../../Workers/scan-pool'
-import { cleanupStats, historyEnabled } from '../Cleanup/history'
+import { packageJobs } from '../Packages/jobs'
+import { cleanupStats, historyDays, historyEnabled, isRunId } from '../Cleanup/history'
 import { SECTIONS } from '../../../resources/lib/sections'
 import { activityActions } from './actions'
 
@@ -65,6 +66,22 @@ export async function recoverInterruptedActivity(): Promise<void> {
   catch { /* An unavailable history database must not delay startup. */ }
 }
 
+/**
+ * Forget activity older than Settings asks to keep. Cleanup totals live in
+ * their own table and are left alone, so "reclaimed so far" does not shrink.
+ */
+export function trimActivity(now = Date.now()): number {
+  const days = historyDays()
+  if (days <= 0) return 0
+  try {
+    return sqlite().query('DELETE FROM activity_events WHERE status != ? AND max(started_at, finished_at) < ?')
+      .run('running', now - days * 86_400_000).changes
+  }
+  catch {
+    return 0
+  }
+}
+
 export const startDesktopActivity = () => start('session', 'app', 'desktop')
 export const startScheduledActivity = () => start('action', 'schedule-run', 'scheduled')
 
@@ -113,6 +130,50 @@ async function outcome(response: Response, action: string): Promise<Status> {
   return 'completed'
 }
 
+/** The state of the job a response started, once it is over. */
+async function jobOutcome(response: Response): Promise<Status | undefined> {
+  if (!response.ok) return
+  const { job } = await response.clone().json() as { job?: { id?: string } }
+  const settled = job?.id ? await packageJobs.settled(job.id) : undefined
+  return settled && (settled.state === 'cancelled' ? 'cancelled' : settled.state === 'failed' ? 'failed' : 'completed')
+}
+
+/**
+ * Folders cleaned one request at a time, but asked for with one click.
+ *
+ * Each screen gives its run an id. The first folder opens an event under it and
+ * the rest join that one; otherwise a Quick Clean of forty folders filled the
+ * timeline with forty entries.
+ */
+const runs = new Map<string, { event: Promise<number | undefined>, worst: Status | undefined }>()
+const MAX_RUNS = 32
+
+async function trackRun(run: string, action: string, req: Request, handler: Handler): Promise<Response> {
+  let entry = runs.get(run)
+  if (!entry) {
+    entry = { event: start('action', action, 'user'), worst: undefined }
+    runs.set(run, entry)
+    if (runs.size > MAX_RUNS) runs.delete(runs.keys().next().value!)
+  }
+  const joined = entry
+  const settle = async (status: Status) => {
+    joined.worst = joined.worst === undefined || joined.worst === status ? status : 'partial'
+    const id = await joined.event
+    if (!id) return
+    try { sqlite().query('UPDATE activity_events SET status = ?, finished_at = ? WHERE id = ?').run(joined.worst, Date.now(), id) }
+    catch { /* History must never block the action. */ }
+  }
+  try {
+    const response = await handler(req)
+    await settle(await outcome(response, action))
+    return response
+  }
+  catch (error) {
+    await settle('failed')
+    throw error
+  }
+}
+
 export function trackActivity(action: string, handler: Handler): Handler {
   const details = activityActions[action]
   if (!details) return handler
@@ -125,9 +186,20 @@ export function trackActivity(action: string, handler: Handler): Handler {
       if (details.manualFlag && body?.[details.manualFlag] !== true) return handler(req)
       if (action === 'disk-scan' && body?.backgroundRefresh === true) source = 'automatic'
     }
+    if (action === 'clean-dir') {
+      const body = await req.clone().json().catch(() => ({})) as { run?: unknown, source?: unknown }
+      if (isRunId(body.run))
+        return trackRun(body.run, body.source === 'developer' ? 'clean-developer' : 'clean-dirs', req, handler)
+    }
     const id = await start('action', action, source)
     try {
       const response = await handler(req)
+      if (id && details.job) {
+        // Not awaited: the client needs the job id now to follow it.
+        void jobOutcome(response).catch(() => undefined)
+          .then(async status => finishActivity(id, status ?? await outcome(response, action)))
+        return response
+      }
       if (id) await finishActivity(id, await outcome(response, action))
       return response
     }
