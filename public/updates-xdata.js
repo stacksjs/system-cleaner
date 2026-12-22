@@ -1,6 +1,10 @@
 window.updatesXData = function (lazy = false) {
   return {
     loading: true,
+    checkingRemote: false,
+    hasPainted: false,
+    desktopChecked: false,
+    pantryChecked: true,
     fullScan: false,
     brewFormulae: [],
     brewCasks: [],
@@ -118,23 +122,65 @@ window.updatesXData = function (lazy = false) {
       return keys.every(function (k) { return self.isOn(k) })
     },
 
-    applyData(data) {
+    applyData(data, options) {
+      var opts = options || {}
+      var hasDesktop = data.desktopChecked === true || (Array.isArray(data.desktopApps) && data.desktopApps.length > 0)
+      var preserveDesktop = opts.preserveDesktop && !hasDesktop && this.desktopApps.length > 0
+      var preservePantry = opts.preservePantry && data.pantryChecked === false && this.pantryChecked && this.pantryOutdated.length > 0
+
       this.brewFormulae = data.brewFormulae || []
       this.brewCasks = data.brewCasks || []
-      this.pantryOutdated = data.pantryOutdated || []
+      if (!preservePantry) {
+        this.pantryOutdated = data.pantryOutdated || []
+        this.pantryChecked = data.pantryChecked !== false
+      }
       this.pantryPackages = data.pantryPackages || []
       this.pantryTrackedCount = data.pantryTrackedCount != null
         ? data.pantryTrackedCount
         : (data.pantryPackages || []).length
-      this.desktopApps = data.desktopApps || []
-      this.desktopOutdated = data.desktopOutdated || []
+      if (!preserveDesktop) {
+        this.desktopApps = data.desktopApps || []
+        this.desktopOutdated = data.desktopOutdated || []
+        this.desktopChecked = hasDesktop
+      }
       this.systemUpdates = data.systemUpdates || []
       this.clToolsInfo = data.clToolsInfo || { installed: false, version: null, installPath: null }
       this.macosVersion = data.macosVersion || null
       this.macosRelease = data.macosRelease || null
       this.updateScanCached = data.updateScanCached !== false
       this.updateScannedAt = data.updateScannedAt || null
+      this.hasPainted = true
       this.syncUpdatesBadge()
+    },
+
+    persistCache(cacheKey) {
+      try {
+        var self = this
+        localStorage.setItem(cacheKey, JSON.stringify({
+          at: Date.now(),
+          data: {
+            brewFormulae: this.remainingBrewFormulae(),
+            brewCasks: this.remainingBrewCasks(),
+            pantryOutdated: this.remainingPantryOutdated(),
+            pantryPackages: this.pantryPackages,
+            pantryTrackedCount: this.pantryTrackedCount,
+            pantryChecked: this.pantryChecked,
+            desktopApps: this.desktopApps.map(function (app) {
+              return self.isUpdated('app:' + app.name)
+                ? Object.assign({}, app, { updateAvailable: false, version: app.latestVersion || app.version })
+                : app
+            }),
+            desktopOutdated: this.remainingDesktopOutdated(),
+            desktopChecked: this.desktopChecked,
+            systemUpdates: this.systemUpdates,
+            clToolsInfo: this.clToolsInfo,
+            macosVersion: this.macosVersion,
+            macosRelease: this.macosRelease,
+            updateScanCached: this.updateScanCached,
+            updateScannedAt: this.updateScannedAt,
+          },
+        }))
+      } catch (e) {}
     },
 
     syncUpdatesBadge() {
@@ -156,72 +202,89 @@ window.updatesXData = function (lazy = false) {
       var useFullScan = !!fullScan
       var bustCache = !!forceRefresh
       var cacheKey = 'sc-updates-v2-' + (useFullScan ? 'full' : 'quick')
+      var liveDone = false
 
       if (!bustCache) {
         try {
-          var raw = localStorage.getItem(cacheKey)
+          var raw = localStorage.getItem(cacheKey) || localStorage.getItem('sc-updates-v2-full') || localStorage.getItem('sc-updates-v2-quick')
           if (raw) {
             var cached = JSON.parse(raw)
-            if (Date.now() - cached.at < 5 * 60 * 1000) {
+            // Show any snapshot from the past hour immediately while refreshing in the background.
+            if (cached && cached.data && Date.now() - cached.at < 60 * 60 * 1000) {
               self.applyData(cached.data)
               self.loading = false
             }
           }
         } catch (e) {}
-      } else {
+      } else if (!this.hasPainted) {
         this.loading = true
       }
 
       this.fullScan = useFullScan
-      fetch('/api/updates-check', {
+      this.checkingRemote = true
+
+      // Immediately hydrate from what the sidebar badge / overview already loaded
+      // so clicking through to Updates never blocks on a cold Pantry/App Store sweep.
+      if (!bustCache) {
+        fetch('/api/updates-check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tier: 'quick', localOnly: true }),
+        })
+          .then(function (r) { return r.json() })
+          .then(function (localData) {
+            if (seq !== self.loadSeq || liveDone || !localData || !localData.success) return
+            self.applyData(localData, { preserveDesktop: true, preservePantry: true })
+            self.loading = false
+          })
+          .catch(function () {})
+      }
+
+      // Run quick + full in parallel; the server single-flights shared brew/pantry/softwareupdate calls.
+      var quickReq = fetch('/api/updates-check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fullScan: useFullScan, forceRefresh: bustCache, tier: 'quick' }),
       })
         .then(function (r) { return r.json() })
         .then(function (data) {
-          if (seq !== self.loadSeq) return null
-          self.applyData(data)
+          if (seq !== self.loadSeq || !data) return
+          liveDone = true
+          self.applyData(data, { preserveDesktop: true })
           self.loading = false
-          try {
-            localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), data: data }))
-          } catch (e) {}
-          return fetch('/api/updates-check', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ fullScan: useFullScan, forceRefresh: false, tier: 'full' }),
-          })
+          self.persistCache(cacheKey)
         })
+        .catch(function () {
+          if (seq === self.loadSeq) self.loading = false
+        })
+
+      var fullReq = fetch('/api/updates-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fullScan: useFullScan, forceRefresh: bustCache, tier: 'full' }),
+      })
         .then(function (r) { return r && r.json ? r.json() : null })
         .then(function (fullData) {
           if (!fullData || seq !== self.loadSeq) return
+          liveDone = true
           self.applyData(Object.assign({}, fullData, {
             brewFormulae: fullData.brewFormulae || self.brewFormulae,
             brewCasks: fullData.brewCasks || self.brewCasks,
             pantryOutdated: fullData.pantryOutdated || self.pantryOutdated,
           }))
-          try {
-            localStorage.setItem(cacheKey, JSON.stringify({
-              at: Date.now(),
-              data: {
-                brewFormulae: self.brewFormulae,
-                brewCasks: self.brewCasks,
-                pantryOutdated: self.pantryOutdated,
-                pantryPackages: self.pantryPackages,
-                pantryTrackedCount: self.pantryTrackedCount,
-                desktopApps: self.desktopApps,
-                desktopOutdated: self.desktopOutdated,
-                systemUpdates: self.systemUpdates,
-                clToolsInfo: self.clToolsInfo,
-                macosVersion: self.macosVersion,
-                macosRelease: self.macosRelease,
-                updateScanCached: self.updateScanCached,
-                updateScannedAt: self.updateScannedAt,
-              },
-            }))
-          } catch (e) {}
+          self.loading = false
+          self.persistCache(cacheKey)
         })
-        .catch(function () { if (seq === self.loadSeq) self.loading = false })
+        .catch(function () {
+          if (seq === self.loadSeq) self.loading = false
+        })
+
+      Promise.all([quickReq, fullReq]).then(function () {
+        if (seq === self.loadSeq) {
+          self.checkingRemote = false
+          self.loading = false
+        }
+      })
     },
 
     refresh(fullScan) {
@@ -313,6 +376,7 @@ window.updatesXData = function (lazy = false) {
             self.updated = Object.assign({}, self.updated, Object.fromEntries([[key, true]]))
             self.selected = self.selected.filter(function (k) { return k !== key })
             self.syncUpdatesBadge()
+            self.persistCache('sc-updates-v2-quick')
             self.toast(name + ' updated to ' + (r.version || 'latest'), 'success')
             return true
           } else {
@@ -389,6 +453,7 @@ window.updatesXData = function (lazy = false) {
             if (self.appFilter === 'outdated' && self.remainingDesktopOutdated().length === 0)
               self.appFilter = 'all'
             self.syncUpdatesBadge()
+            self.persistCache('sc-updates-v2-quick')
             self.toast(name + ' updated', 'success')
           } else {
             self.toast('Failed: ' + ((r && r.error) || 'Unknown'), 'error')
@@ -418,6 +483,7 @@ window.updatesXData = function (lazy = false) {
             if (self.appFilter === 'outdated' && self.remainingDesktopOutdated().length === 0)
               self.appFilter = 'all'
             self.syncUpdatesBadge()
+            self.persistCache('sc-updates-v2-quick')
             self.toast(name + ' updated to ' + (r.version || 'latest'), 'success')
           } else {
             self.toast('Failed: ' + ((r && r.error) || 'Unknown'), 'error')

@@ -27,13 +27,13 @@
     <div>
       <div class='main-title'>Updates</div>
       <div class='main-subtitle'>
-        <span x-show='loading'>Checking for updates...</span>
-        <span x-show='!loading' x-cloak>{{ totalOutdated() + ' outdated item' + (totalOutdated() !== 1 ? 's' : '') + ' found' + (updateScannedAt ? ' \u00B7 checked ' + lastCheckedLabel() : '') }}</span>
+        <span x-show='loading'>Checking for updates…</span>
+        <span x-show='!loading' x-cloak>{{ totalOutdated() + ' outdated item' + (totalOutdated() !== 1 ? 's' : '') + (checkingRemote ? ' · checking for more…' : (updateScannedAt ? ' · checked ' + lastCheckedLabel() : '')) }}</span>
       </div>
     </div>
-    <div x-show='!loading' x-cloak style='display: flex; gap: var(--space-tight); flex-shrink: 0;'>
-      <button class='btn btn-icon btn-sm' data-rescan @click='refresh(false)'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Refresh</button>
-      <button class='btn btn-sm' @click='refresh(true)' title='Full Apple Software Update scan'>Deep Scan</button>
+    <div style='display: flex; gap: var(--space-tight); flex-shrink: 0;'>
+      <button class='btn btn-icon btn-sm' data-rescan @click='refresh(false)' :disabled='checkingRemote || loading' :aria-busy='checkingRemote || loading'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Refresh</button>
+      <button class='btn btn-sm' @click='refresh(true)' :disabled='checkingRemote || loading' title='Full Apple Software Update scan'>Deep Scan</button>
     </div>
   </div>
 </div>
@@ -60,10 +60,15 @@
 
 <div x-show='!loading' x-cloak>
 
+<div class='tbl-live-strip' role='status' x-show='checkingRemote' x-cloak style='margin-bottom: var(--space-3); border: .5px solid var(--line); border-radius: 8px;'>
+  <span class='tbl-live-dot' aria-hidden='true'></span>
+  <span class='tbl-live-title' x-text="!desktopChecked && !pantryChecked ? 'Checking Pantry & Desktop Apps…' : (!desktopChecked ? 'Checking Desktop Apps…' : 'Refreshing updates…')">Refreshing updates…</span>
+</div>
+
 <div class='card-row'>
   <div class='card'>
     <div class='card-label'>System</div>
-    <div class='card-value' :style="systemOutdatedCount() > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ systemOutdatedCount() }}</div>
+    <div class='card-value num-cell' :style="systemOutdatedCount() > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ systemOutdatedCount() }}</div>
     <div class='card-detail'>
       <span class='upd-installed' x-show='macosVersion'>
         <span class='i-f7-logo-apple' aria-hidden='true'></span>
@@ -75,18 +80,18 @@
   </div>
   <div class='card' data-sandbox-limit='homebrew' data-sandbox-note='none'>
     <div class='card-label'>Homebrew</div>
-    <div class='card-value' :style="brewTotal() > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ brewTotal() }}</div>
+    <div class='card-value num-cell' :style="brewTotal() > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ brewTotal() }}</div>
     <div class='card-detail'>{{ remainingBrewFormulae().length + ' formulae \u00B7 ' + remainingBrewCasks().length + ' casks' }}</div>
   </div>
   <div class='card' data-sandbox-limit='homebrew' data-sandbox-note='none'>
     <div class='card-label'>Pantry</div>
-    <div class='card-value' :style="remainingPantryOutdated().length > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ remainingPantryOutdated().length }}</div>
-    <div class='card-detail'>{{ pantryTrackedCount + ' package' + (pantryTrackedCount !== 1 ? 's' : '') + ' tracked' }}</div>
+    <div class='card-value num-cell' :style="remainingPantryOutdated().length > 0 ? 'color: var(--orange)' : (!pantryChecked && checkingRemote ? '' : 'color: var(--green)')" x-text="!pantryChecked && checkingRemote && remainingPantryOutdated().length === 0 ? '…' : remainingPantryOutdated().length">…</div>
+    <div class='card-detail' x-text="!pantryChecked && checkingRemote ? 'Checking registry…' : (pantryTrackedCount + ' package' + (pantryTrackedCount !== 1 ? 's' : '') + ' tracked')"></div>
   </div>
   <div class='card'>
     <div class='card-label'>Desktop apps</div>
-    <div class='card-value' :style="remainingDesktopOutdated().length > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ remainingDesktopOutdated().length }}</div>
-    <div class='card-detail'>{{ desktopApps.length + ' app' + (desktopApps.length !== 1 ? 's' : '') + ' scanned' }}</div>
+    <div class='card-value num-cell' :style="remainingDesktopOutdated().length > 0 ? 'color: var(--orange)' : (!desktopChecked && checkingRemote ? '' : 'color: var(--green)')" x-text="!desktopChecked && checkingRemote && desktopApps.length === 0 ? '…' : remainingDesktopOutdated().length">…</div>
+    <div class='card-detail' x-text="!desktopChecked && checkingRemote && desktopApps.length === 0 ? 'Checking apps…' : (desktopApps.length + ' app' + (desktopApps.length !== 1 ? 's' : '') + ' scanned')"></div>
   </div>
 </div>
 

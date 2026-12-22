@@ -28,7 +28,7 @@ import {
   sanitizeStringArray,
   TtlCache,
 } from '@system-cleaner/core';
-import { invalidateUpdatesCaches, getUpdatesSummary, runUpdatesCheck } from './updates-check';
+import { invalidateUpdatesCaches, getCachedUpdates, getUpdatesSummary, runUpdatesCheck } from './updates-check';
 import {
   getStartupItemsCached,
   getExtensionsCached,
@@ -333,6 +333,11 @@ const safeToCleanCache = new TtlCache<{ bytes: number, count: number }>(2 * 60_0
 
 /** Maintenance's junk scan: .DS_Store files and abandoned downloads. */
 const junkScanCache = new TtlCache<Record<string, unknown>>(2 * 60_000);
+
+/** App TCC permissions, browser privacy scan, and APFS local snapshots. */
+const permissionsCache = new TtlCache<Record<string, unknown>>(60_000);
+const privacyScanCache = new TtlCache<Record<string, unknown>>(45_000);
+const snapshotsCache = new TtlCache<Record<string, unknown>>(60_000);
 
 /**
  * One run of an expensive scan, however many callers ask during it.
@@ -1628,6 +1633,7 @@ export default async function (router: Router) {
     // here, and a rejected insert - locked database, unapplied migration, full
     // disk - must not take the invalidation down with it.
     invalidateSizeCaches();
+    privacyScanCache.clear();
 
     let historyError: string | undefined;
     if (outcome.removed.length > 0) {
@@ -2307,6 +2313,7 @@ export default async function (router: Router) {
     if (result.succeeded.length > 0) scanJobs.pruneDeletedPaths(result.succeeded);
     invalidateSizeCaches();
     dashboardStatsCache.clear();
+    snapshotsCache.clear();
 
     // The scan now describes files that are gone, and a thumbnail request
     // for one would 404 rather than explain itself.
@@ -2326,33 +2333,45 @@ export default async function (router: Router) {
    * outlive their apps. See #35 and the header of
    * `packages/clean/src/permissions.ts`.
    */
-  await router.post('/permissions', async () => {
-    const scan = await listAppPermissions();
+  await router.post('/permissions', async (req: Request) => {
+    const body = await readJsonBody<{ refresh?: unknown }>(req);
+    const refresh = body?.refresh === true;
+    if (refresh) permissionsCache.clear();
+    else {
+      const hit = permissionsCache.get('permissions');
+      if (hit) return Response.json({ ...hit, cached: true });
+    }
 
-    return Response.json({
-      success: !scan.unavailable,
-      unavailable: scan.unavailable,
-      reason: scan.reason,
-      systemStoreUnreadable: scan.systemStoreUnreadable,
-      apps: scan.apps.map(app => ({
-        client: app.client,
-        clientType: app.clientType,
-        name: app.name,
-        installed: app.installed,
-        appPath: app.appPath,
-        apple: app.apple,
-        resettable: app.resettable,
-        grants: app.grants.map(grant => ({
-          service: grant.service,
-          label: grant.label,
-          decision: grant.decision,
-          scope: grant.scope,
-          settingsAnchor: grant.settingsAnchor,
-          lastModified: grant.lastModified ? grant.lastModified.toISOString() : null,
+    const payload = await coalesce('permissions', async () => {
+      const scan = await listAppPermissions();
+      const result: Record<string, unknown> = {
+        success: !scan.unavailable,
+        unavailable: scan.unavailable,
+        reason: scan.reason,
+        systemStoreUnreadable: scan.systemStoreUnreadable,
+        apps: scan.apps.map(app => ({
+          client: app.client,
+          clientType: app.clientType,
+          name: app.name,
+          installed: app.installed,
+          appPath: app.appPath,
+          apple: app.apple,
+          resettable: app.resettable,
+          grants: app.grants.map(grant => ({
+            service: grant.service,
+            label: grant.label,
+            decision: grant.decision,
+            scope: grant.scope,
+            settingsAnchor: grant.settingsAnchor,
+            lastModified: grant.lastModified ? grant.lastModified.toISOString() : null,
+          })),
         })),
-      })),
-      missing: scan.apps.filter(app => app.installed === 'no').length,
+        missing: scan.apps.filter(app => app.installed === 'no').length,
+      };
+      if (!scan.unavailable) permissionsCache.set('permissions', result);
+      return result;
     });
+    return Response.json(payload);
   });
 
   /**
@@ -2390,6 +2409,7 @@ export default async function (router: Router) {
     }
 
     const result = await resetPermission(service, client);
+    if (result.success) permissionsCache.clear();
     return Response.json(result, { status: result.success ? 200 : 400 });
   });
 
@@ -2466,7 +2486,10 @@ export default async function (router: Router) {
   // ── Updates check (system, brew, pantry, desktop apps) ───────
 
   await router.post('/updates-check', async (req: Request) => {
-    const body = await readJsonBody<{ fullScan?: unknown, forceRefresh?: unknown, tier?: unknown }>(req);
+    const body = await readJsonBody<{ fullScan?: unknown, forceRefresh?: unknown, tier?: unknown, localOnly?: unknown, cachedOnly?: unknown }>(req);
+    if (body?.localOnly === true || body?.cachedOnly === true) {
+      return Response.json(await getCachedUpdates());
+    }
     const fullScan = body?.fullScan === true;
     const forceRefresh = body?.forceRefresh === true;
     const tier = body?.tier === 'quick' ? 'quick' : 'full';
@@ -2647,28 +2670,40 @@ export default async function (router: Router) {
 
   // ── Browser & system privacy ────────────────────────────────
 
-  await router.post('/privacy-scan', async () => {
+  await router.post('/privacy-scan', async (req: Request) => {
     const waiting = awaitHomeGrant();
     if (waiting) return waiting;
-    const [items, running] = await Promise.all([
-      scanPrivacyItemsAsync(),
-      runningBrowsers(),
-    ]);
-    const kept = listKeptCookieRows();
+    const body = await readJsonBody<{ refresh?: unknown }>(req);
+    const refresh = body?.refresh === true;
+    if (refresh) privacyScanCache.clear();
+    else {
+      const hit = privacyScanCache.get('privacy');
+      if (hit) return Response.json({ ...hit, cached: true });
+    }
+    const payload = await coalesce('privacy-scan', async () => {
+      const [items, running] = await Promise.all([
+        scanPrivacyItemsAsync(),
+        runningBrowsers(),
+      ]);
+      const kept = listKeptCookieRows();
 
-    const keepDomains = kept.map(row => row.domain);
+      const keepDomains = kept.map(row => row.domain);
 
-    return Response.json({
-      success: true,
-      items,
-      // The browsers that are open right now. Their rows are shown disabled
-      // rather than hidden: "quit Chrome to clear this" is information, and a
-      // row that vanishes because an app is open is a bug report.
-      running,
-      keptDomains: keepDomains,
-      keptCookieCount: previewKeptCookies(keepDomains),
-      totalBytes: items.reduce((sum, item) => sum + item.sizeBytes, 0),
+      const result: Record<string, unknown> = {
+        success: true,
+        items,
+        // The browsers that are open right now. Their rows are shown disabled
+        // rather than hidden: "quit Chrome to clear this" is information, and a
+        // row that vanishes because an app is open is a bug report.
+        running,
+        keptDomains: keepDomains,
+        keptCookieCount: previewKeptCookies(keepDomains),
+        totalBytes: items.reduce((sum, item) => sum + item.sizeBytes, 0),
+      };
+      privacyScanCache.set('privacy', result);
+      return result;
     });
+    return Response.json(payload);
   });
 
   await router.post('/privacy-clean', async (req: Request) => {
@@ -2685,6 +2720,7 @@ export default async function (router: Router) {
     // same paths as the chrome-cache, chrome-sw and safari-cache targets, so
     // the cleanup screen's figures are now wrong by whatever was freed.
     invalidateSizeCaches();
+    privacyScanCache.clear();
 
     let historyError: string | undefined;
     if (outcome.cleaned.length > 0) {
@@ -2725,6 +2761,7 @@ export default async function (router: Router) {
       return badRequest('That does not look like a domain');
 
     ensureKeptCookie(cleaned);
+    privacyScanCache.clear();
     return Response.json({ success: true, domain: cleaned });
   });
 
@@ -2734,6 +2771,7 @@ export default async function (router: Router) {
     if (typeof body.domain !== 'string' || !body.domain) return badRequest('No domain provided');
 
     const removed = deleteKeptCookie(body.domain.trim().toLowerCase());
+    privacyScanCache.clear();
 
     return Response.json({ success: true, removed });
   });
@@ -2921,6 +2959,7 @@ export default async function (router: Router) {
     const result = await cleanIncompleteDownloads();
 
     invalidateSizeCaches();
+    privacyScanCache.clear();
 
     let historyError: string | undefined;
     if (result.removed > 0) {
@@ -2948,29 +2987,41 @@ export default async function (router: Router) {
    * the number of bytes unstated. See the header of
    * `packages/clean/src/snapshots.ts`, and #33.
    */
-  await router.post('/snapshots', async () => {
-    const scan = await listLocalSnapshots();
+  await router.post('/snapshots', async (req: Request) => {
+    const body = await readJsonBody<{ refresh?: unknown }>(req);
+    const refresh = body?.refresh === true;
+    if (refresh) snapshotsCache.clear();
+    else {
+      const hit = snapshotsCache.get('snapshots');
+      if (hit) return Response.json({ ...hit, cached: true });
+    }
 
-    return Response.json({
-      success: !scan.unavailable,
-      unavailable: scan.unavailable,
-      reason: scan.reason,
-      volumes: scan.volumes,
-      snapshots: scan.snapshots.map(snapshot => ({
-        name: snapshot.name,
-        uuid: snapshot.uuid,
-        volume: snapshot.volume,
-        kind: snapshot.kind,
-        date: snapshot.date,
-        createdAt: snapshot.createdAt ? snapshot.createdAt.toISOString() : null,
-        purgeable: snapshot.purgeable,
-        limitingContainerShrink: snapshot.limitingContainerShrink,
-        rootTo: snapshot.rootTo,
-        revertTo: snapshot.revertTo,
-        timeMachineManaged: snapshot.timeMachineManaged,
-      })),
-      deletable: scan.snapshots.filter(snapshot => snapshot.timeMachineManaged).length,
+    const payload = await coalesce('snapshots', async () => {
+      const scan = await listLocalSnapshots();
+      const result: Record<string, unknown> = {
+        success: !scan.unavailable,
+        unavailable: scan.unavailable,
+        reason: scan.reason,
+        volumes: scan.volumes,
+        snapshots: scan.snapshots.map(snapshot => ({
+          name: snapshot.name,
+          uuid: snapshot.uuid,
+          volume: snapshot.volume,
+          kind: snapshot.kind,
+          date: snapshot.date,
+          createdAt: snapshot.createdAt ? snapshot.createdAt.toISOString() : null,
+          purgeable: snapshot.purgeable,
+          limitingContainerShrink: snapshot.limitingContainerShrink,
+          rootTo: snapshot.rootTo,
+          revertTo: snapshot.revertTo,
+          timeMachineManaged: snapshot.timeMachineManaged,
+        })),
+        deletable: scan.snapshots.filter(snapshot => snapshot.timeMachineManaged).length,
+      };
+      if (!scan.unavailable) snapshotsCache.set('snapshots', result);
+      return result;
     });
+    return Response.json(payload);
   });
 
   /**
@@ -3007,6 +3058,7 @@ export default async function (router: Router) {
     // cached size and the Disk Free figure are now wrong.
     invalidateSizeCaches();
     dashboardStatsCache.clear();
+    snapshotsCache.clear();
 
     return Response.json({ success: outcome.failed.length === 0, ...outcome });
   });
@@ -3163,6 +3215,7 @@ export default async function (router: Router) {
     // Same ordering as /remove-extensions: the bytes are overwritten and
     // unlinked by now, so the invalidation cannot sit behind a failable write.
     invalidateSizeCaches();
+    privacyScanCache.clear();
 
     let historyError: string | undefined;
     if (outcome.shredded.length > 0 || outcome.bytesOverwritten > 0) {

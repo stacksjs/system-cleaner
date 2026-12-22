@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import {
   exec,
   checkSoftwareUpdates,
+  clearClToolsCache,
   isNewerVersion,
   listApplicationEntries,
   readAppVersion,
@@ -36,6 +37,7 @@ export interface UpdatesCheckResult {
     autoUpdates: boolean
   }>
   desktopOutdated: UpdatesCheckResult['desktopApps']
+  desktopChecked?: boolean
   systemUpdates: import('@system-cleaner/core').SoftwareUpdate[]
   systemUpdateCount: number
   clToolsInfo: import('@system-cleaner/core').ClToolsInfo
@@ -64,6 +66,7 @@ const pantryAnswerCache = new TtlCache<{ ok: boolean, stdout: string, stderr: st
 const pantryRecentCache = new TtlCache<{ ok: boolean, stdout: string, stderr: string }>(60_000)
 const brewCaskListCache = new TtlCache<string>(60 * 60_000)
 const brewCaskInfoCache = new TtlCache<{ version: string, autoUpdates: boolean }>(30 * 60_000)
+const softwareUpdatesCache = new TtlCache<import('@system-cleaner/core').SoftwareUpdateResult>(2 * 60_000)
 const masAvailableCache = new TtlCache<boolean>(60 * 60_000)
 const SAFE_CASK_TOKEN = /^[a-z0-9@._+-]+$/i
 
@@ -258,6 +261,8 @@ export function invalidateUpdatesCaches(): void {
   pantryRecentCache.clear()
   brewCaskListCache.clear()
   brewCaskInfoCache.clear()
+  softwareUpdatesCache.clear()
+  clearClToolsCache()
 }
 
 /**
@@ -276,6 +281,49 @@ export function updatesCacheKey(fullScan: boolean, tier: UpdatesTier): string {
   return tier === 'quick' ? 'tier-quick' : 'quick'
 }
 
+function pickFreshest(entries: Array<UpdatesCheckResult | undefined>): UpdatesCheckResult | undefined {
+  let best: UpdatesCheckResult | undefined
+  let bestAt = -1
+  for (const entry of entries) {
+    if (!entry) continue
+    const at = Date.parse(entry.updateScannedAt) || 0
+    if (!best || at > bestAt || (at === bestAt && entry.desktopChecked && !best.desktopChecked)) {
+      best = entry
+      bestAt = at
+    }
+  }
+  return best
+}
+
+/**
+ * Return whatever the server already knows about updates immediately, without
+ * starting a network check. If nothing is cached yet, runs the local-only check
+ * (which matches what the sidebar badge and overview cards show).
+ */
+export async function getCachedUpdates(): Promise<UpdatesCheckResult> {
+  const best = pickFreshest([
+    fullScanCache.get('full'),
+    responseCache.get('quick'),
+    quickTierCache.get('tier-quick'),
+    fullScanCache.get('full-quick'),
+    localCheckCache.get('local'),
+  ])
+  if (best) {
+    const desktopHit = pickFreshest([fullScanCache.get('full'), responseCache.get('quick')])
+    if (!best.desktopChecked && desktopHit) {
+      return {
+        ...best,
+        desktopApps: desktopHit.desktopApps,
+        desktopOutdated: desktopHit.desktopOutdated,
+        desktopChecked: true,
+        cached: true,
+      }
+    }
+    return { ...best, cached: true }
+  }
+  return await runLocalUpdatesCheck()
+}
+
 export async function runUpdatesCheck(
   fullScan = false,
   forceRefresh = false,
@@ -286,17 +334,38 @@ export async function runUpdatesCheck(
 
   if (!forceRefresh) {
     const hit = cache.get(cacheKey)
+      || (!fullScan && tier === 'quick' ? pickFreshest([responseCache.get('quick'), fullScanCache.get('full')]) : undefined)
+      || (!fullScan && tier === 'full' ? fullScanCache.get('full') : undefined)
     if (hit) return { ...hit, cached: true }
   }
 
   return singleFlight(`updates-check:${cacheKey}:${forceRefresh}`, async () => {
     if (!forceRefresh) {
       const hit = cache.get(cacheKey)
+        || (!fullScan && tier === 'quick' ? pickFreshest([responseCache.get('quick'), fullScanCache.get('full')]) : undefined)
+        || (!fullScan && tier === 'full' ? fullScanCache.get('full') : undefined)
       if (hit) return { ...hit, cached: true }
     }
 
     const result = await performUpdatesCheck(fullScan, tier)
     cache.set(cacheKey, result)
+    return result
+  })
+}
+
+async function getSoftwareUpdatesShared(fullScan: boolean, forceRefresh = false): Promise<import('@system-cleaner/core').SoftwareUpdateResult> {
+  const key = fullScan ? 'full' : 'quick'
+  if (!forceRefresh) {
+    const hit = softwareUpdatesCache.get(key) || (!fullScan ? softwareUpdatesCache.get('full') : undefined)
+    if (hit) return hit
+  }
+  return singleFlight(`software-update:${key}`, async () => {
+    if (!forceRefresh) {
+      const hit = softwareUpdatesCache.get(key) || (!fullScan ? softwareUpdatesCache.get('full') : undefined)
+      if (hit) return hit
+    }
+    const result = await checkSoftwareUpdates({ fullScan })
+    softwareUpdatesCache.set(key, result)
     return result
   })
 }
@@ -323,7 +392,7 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
     getBrewOutdatedJson(),
     pantryAnswer,
     Promise.resolve(getPantryTrackedFromLock()),
-    checkSoftwareUpdates({ fullScan }),
+    getSoftwareUpdatesShared(fullScan),
     skipDesktop ? Promise.resolve('') : getBrewCaskList(),
     skipDesktop || SANDBOXED
       ? Promise.resolve({ ok: false, stdout: '', stderr: '' })
@@ -384,6 +453,7 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
       pantryChecked,
       desktopApps: [],
       desktopOutdated: [],
+      desktopChecked: false,
       systemUpdates: systemOutdated,
       systemUpdateCount: systemOutdated.length,
       clToolsInfo: systemUpdates.clToolsInfo,
@@ -524,6 +594,7 @@ async function performUpdatesCheck(fullScan: boolean, tier: UpdatesTier, network
     pantryChecked,
     desktopApps,
     desktopOutdated,
+    desktopChecked: true,
     systemUpdates: systemOutdated,
     systemUpdateCount: systemOutdated.length,
     clToolsInfo: systemUpdates.clToolsInfo,

@@ -191,8 +191,20 @@ export function normalizePkgVersion(raw: string): string {
   return semver.join('.') || raw.trim()
 }
 
+const CL_TOOLS_TTL_MS = 10 * 60_000
+let cachedMacosVersion: { value: string | null, build: string | null } | null = null
+let cachedClTools: { at: number, info: ClToolsInfo } | null = null
+
+/** Clear cached Command Line Tools info (called on manual update refresh). */
+export function clearClToolsCache(): void {
+  cachedClTools = null
+}
+
 /** Read installed Command Line Tools version and path. */
 export async function getClToolsInfo(): Promise<ClToolsInfo> {
+  if (cachedClTools && Date.now() - cachedClTools.at < CL_TOOLS_TTL_MS)
+    return cachedClTools.info
+
   const [pathResult, pkgResult] = await Promise.all([
     exec('xcode-select -p 2>/dev/null', { timeout: 3000 }),
     exec('pkgutil --pkg-info=com.apple.pkg.CLTools_Executables 2>/dev/null', { timeout: 3000 }),
@@ -205,7 +217,9 @@ export async function getClToolsInfo(): Promise<ClToolsInfo> {
     if (verMatch) version = normalizePkgVersion(verMatch[1])
   }
 
-  return { installed: !!installPath, version, installPath }
+  const info = { installed: !!installPath, version, installPath }
+  cachedClTools = { at: Date.now(), info }
+  return info
 }
 
 export interface CheckSoftwareUpdatesOptions {
@@ -218,19 +232,29 @@ export async function checkSoftwareUpdates(options: CheckSoftwareUpdatesOptions 
   const fullScan = options.fullScan ?? false
   const cmd = fullScan ? 'softwareupdate -l 2>&1' : 'softwareupdate -l --no-scan 2>&1'
 
-  const [updateResult, clToolsInfo, macosResult, buildResult] = await Promise.all([
+  const [updateResult, clToolsInfo, macosInfo] = await Promise.all([
     exec(cmd, { timeout: fullScan ? 120_000 : 15_000 }),
     getClToolsInfo(),
-    exec('sw_vers -productVersion 2>/dev/null', { timeout: 2000 }),
-    // The marketing version is the same for every beta of a release, so the
-    // build is what identifies which one is actually installed.
-    exec('sw_vers -buildVersion 2>/dev/null', { timeout: 2000 }),
+    cachedMacosVersion
+      ? Promise.resolve(cachedMacosVersion)
+      : Promise.all([
+          exec('sw_vers -productVersion 2>/dev/null', { timeout: 2000 }),
+          // The marketing version is the same for every beta of a release, so the
+          // build is what identifies which one is actually installed.
+          exec('sw_vers -buildVersion 2>/dev/null', { timeout: 2000 }),
+        ]).then(([ver, build]) => {
+          cachedMacosVersion = {
+            value: ver.ok ? ver.stdout.trim() : null,
+            build: build.ok && buildResultOk(build) ? build.stdout.trim() : null,
+          }
+          return cachedMacosVersion
+        }),
   ])
 
   const output = `${updateResult.stdout}\n${updateResult.stderr || ''}`
   const updates = parseSoftwareUpdateList(output)
-  const macosVersion = macosResult.ok ? macosResult.stdout.trim() : null
-  const macosBuild = buildResult.ok && buildResult.stdout.trim() ? buildResult.stdout.trim() : null
+  const macosVersion = macosInfo.value
+  const macosBuild = macosInfo.build
 
   return {
     updates,
@@ -240,4 +264,8 @@ export async function checkSoftwareUpdates(options: CheckSoftwareUpdatesOptions 
     scannedAt: new Date().toISOString(),
     cached: !fullScan,
   }
+}
+
+function buildResultOk(result: { ok: boolean, stdout: string }): boolean {
+  return result.ok && Boolean(result.stdout.trim())
 }
