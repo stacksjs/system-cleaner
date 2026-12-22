@@ -63,14 +63,14 @@
         <option value='name-asc'>Sort: Name (A–Z)</option>
       </select>
       <input type='search' class='search-box' style='width: 190px;' placeholder='Filter apps or grants…' x-model='searchQuery' aria-label='Filter app permissions' />
-      <button class='btn btn-sm' :class="filter === 'all' ? 'btn-active' : ''" @click="setFilter('all')">All</button>
-      <button class='btn btn-sm' :class="filter === 'missing' ? 'btn-active' : ''" @click="setFilter('missing')"
+      <button class='btn btn-sm' :class="filter === 'all' ? 'btn-active' : ''" :aria-pressed="filter === 'all'" @click="setFilter('all')">All</button>
+      <button class='btn btn-sm' :class="filter === 'missing' ? 'btn-active' : ''" :aria-pressed="filter === 'missing'" @click="setFilter('missing')"
         x-text="'App Is Gone (' + missing + ')'">Missing</button>
-      <button class='btn btn-sm' :class="filter === 'third-party' ? 'btn-active' : ''" @click="setFilter('third-party')">Not Apple</button>
+      <button class='btn btn-sm' :class="filter === 'third-party' ? 'btn-active' : ''" :aria-pressed="filter === 'third-party'" @click="setFilter('third-party')">Not Apple</button>
       <button class='btn btn-sm' x-show='visibleApps().length > 0' @click='toggleExpandAll()'
         x-text="allExpanded() ? 'Collapse All' : 'Expand All'">Expand All</button>
       <button class='btn btn-sm' x-show='visibleApps().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
-      <button class='btn btn-icon btn-sm' data-rescan @click='refresh()' :aria-busy='loading' :disabled='loading'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Rescan</button>
+      <button class='btn btn-icon btn-sm' data-rescan @click='refresh(true)' :aria-busy='loading' :disabled='loading'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Rescan</button>
     </div>
   </div>
 

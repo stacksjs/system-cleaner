@@ -209,7 +209,7 @@ const SOURCES: Source[] = [
     path: 'safe-to-clean',
     provides: ['junk'],
     // `needsHome`: the App Store edition before the home folder is granted.
-    derive: (d): Values => (d.success && typeof d.bytes === 'number' ? { junk: formatBytes(d.bytes) } : d.needsHome ? { junk: 'Needs access' } : {}),
+    derive: (d): Values => (d.success && typeof d.bytes === 'number' ? { junk: (d.partial ? 'Over ' : '') + formatBytes(d.bytes) } : d.needsHome ? { junk: 'Needs access' } : {}),
   },
   {
     path: 'updates-summary',
@@ -218,7 +218,7 @@ const SOURCES: Source[] = [
     // the app runs on its own stays off the network, so until someone opens
     // Updates it has not asked about app or Pantry updates and says so.
     derive: (d): Values => (d.success && typeof d.total === 'number'
-      ? { updates: d.total > 0 ? plural(d.total, 'update') : (d.complete === false ? 'Not checked yet' : 'Up to date') }
+      ? { updates: d.total > 0 ? plural(d.total, 'update') : (d.complete === true ? 'Up to date' : Object.values(d.sources || {}).includes('failed') ? 'Could not check' : 'Not checked yet') }
       : {}),
   },
   {
@@ -429,10 +429,16 @@ const SOURCE_LABELS: Record<string, { label: string, icon: string }> = {
   'large-files': { label: 'Large Files', icon: 'i-f7-doc-on-doc-fill' },
   'duplicates': { label: 'Duplicates', icon: 'i-f7-square-on-square' },
   'similar': { label: 'Similar Images', icon: 'i-f7-photo-on-rectangle' },
+  'similar-images': { label: 'Similar Images', icon: 'i-f7-photo-on-rectangle' },
   'orphans': { label: 'Leftover Data', icon: 'i-f7-tray-fill' },
   'extensions': { label: 'Extensions', icon: 'i-f7-square-stack-3d-up-fill' },
   'privacy': { label: 'Privacy', icon: 'i-f7-eye-slash-fill' },
   'apps': { label: 'Installed Apps', icon: 'i-f7-xmark-square-fill' },
+  'uninstall': { label: 'Installed Apps', icon: 'i-f7-xmark-square-fill' },
+  'installer': { label: 'Installer files', icon: 'i-f7-cube-box-fill' },
+  'junk': { label: 'Maintenance', icon: 'i-f7-wrench-fill' },
+  'malware': { label: 'Security scan', icon: 'i-f7-shield-lefthalf-fill' },
+  'shred': { label: 'Secure Erase', icon: 'i-f7-wrench-fill' },
   'ai-worktrees': { label: 'AI Worktrees', icon: 'i-f7-folder-fill' },
   'disk': { label: 'Disk Usage', icon: 'i-f7-chart-pie-fill' },
   'trash': { label: 'Trash', icon: 'i-f7-trash-fill' },
@@ -511,7 +517,7 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
       value.textContent = text
       settleIn(value)
     }
-    void api('safe-to-clean').then(d => settle(junk, d?.success ? formatBytes(d.bytes) : '-'))
+    void api('safe-to-clean').then(d => settle(junk, d?.success ? (d.partial ? 'Over ' : '') + formatBytes(d.bytes) : '-'))
     void api('privacy-scan').then(d => settle(traces, d?.success ? formatBytes(d.totalBytes) : '-'))
     return { body: [junk, traces, leftovers] }
   },
@@ -558,15 +564,17 @@ const PANELS: Record<string, () => Promise<PanelResult>> = {
     // Apps and Pantry are asked only by a check someone starts (they reach the
     // App Store and Pantry's registry), so until then they say so instead of
     // claiming to be up to date.
+    const states = (d.sources || {}) as Record<string, string>
+    const said: Record<string, string> = { ok: 'Up to date', empty: 'Nothing to check', missing: 'Not installed', failed: 'Could not check', unavailable: 'Not available' }
     const sources = [
-      { title: 'macOS', icon: 'i-f7-desktopcomputer', count: d.macosCount || d.systemCount || 0, checked: true },
-      { title: 'Apps', icon: 'i-f7-app-fill', count: d.desktopCount || 0, checked: d.desktopChecked !== false },
-      { title: 'Homebrew', icon: 'i-f7-cube-box-fill', count: d.brewCount || 0, checked: true },
-      { title: 'Pantry', icon: 'i-f7-cube-fill', count: d.pantryCount || 0, checked: d.pantryChecked !== false },
-      { title: 'Command Line Tools', icon: 'i-f7-chevron-left-slash-chevron-right', count: d.clToolsCount || 0, checked: true },
+      { title: 'macOS', icon: 'i-f7-desktopcomputer', count: Math.max(0, (d.systemCount || 0) - (d.clToolsCount || 0)), state: states.system },
+      { title: 'Apps', icon: 'i-f7-app-fill', count: d.desktopCount || 0, state: states.apps === 'missing' ? 'unchecked' : states.apps },
+      { title: 'Homebrew', icon: 'i-f7-cube-box-fill', count: d.brewCount || 0, state: states.brew },
+      { title: 'Pantry', icon: 'i-f7-cube-fill', count: d.pantryCount || 0, state: states.pantry },
+      { title: 'Command Line Tools', icon: 'i-f7-chevron-left-slash-chevron-right', count: d.clToolsCount || 0, state: states.system },
     ]
-    const complete = d.complete !== false
-    const rows = sources.map(source => row({ icon: source.icon, title: source.title, value: source.count ? String(source.count) : (source.checked ? 'Up to date' : 'Not checked') }))
+    const complete = d.complete === true
+    const rows = sources.map(source => row({ icon: source.icon, title: source.title, value: source.count ? String(source.count) : (said[source.state] || 'Not checked') }))
     if (!complete) {
       rows.push(row({ icon: 'i-f7-arrow-down-circle-fill', title: 'Check Apps & Pantry', sub: 'Run a full update sweep across all sources', href: '/app/updates' }))
     }

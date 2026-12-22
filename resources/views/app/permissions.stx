@@ -53,10 +53,10 @@
     });
   },
 
-  refresh() {
+  refresh(isRescan) {
     var self = this;
     this.loading = true;
-    this.post('/api/permissions').then(function(r) {
+    this.post('/api/permissions', { refresh: isRescan === true }).then(function(r) {
       self.loading = false;
       self.unavailable = r.unavailable === true;
       self.reason = r.reason || '';

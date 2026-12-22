@@ -80,10 +80,10 @@
     }).catch(function() { self.junkLoading = false; });
   },
 
-  refreshSnapshots() {
+  refreshSnapshots(isRescan) {
     var self = this;
     this.snapLoading = true;
-    this.post('/api/snapshots').then(function(r) {
+    this.post('/api/snapshots', { refresh: isRescan === true }).then(function(r) {
       self.snapLoading = false;
       self.snapUnavailable = r.unavailable === true;
       self.snapReason = r.reason || '';
@@ -293,21 +293,9 @@
     }).catch(function() { self.shredding = false; });
   },
 
-  shortPath(p) {
-    if (!p || p.indexOf('/Users/') !== 0) return p;
-    var rest = p.slice(7);
-    var slash = rest.indexOf('/');
-    return '~' + (slash >= 0 ? rest.slice(slash) : '');
-  },
+  shortPath(p) { return homePath(p); },
 
-  fmtBytes(b) {
-    if (!b) return '0 B';
-    if (b >= 1e12) return (b/1e12).toFixed(1)+' TB';
-    if (b >= 1e9) return (b/1e9).toFixed(1)+' GB';
-    if (b >= 1e6) return (b/1e6).toFixed(1)+' MB';
-    if (b >= 1e3) return (b/1e3).toFixed(1)+' KB';
-    return b+' B';
-  },
+  fmtBytes(b) { return formatSize(b); },
 
   toast(msg, type) {
     if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Maintenance' });

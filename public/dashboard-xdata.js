@@ -102,7 +102,7 @@ window.dashboardXData = function () {
     // getters when it wires an x-data object into its reactive scope, so the
     // ring rendered the fallback 75 forever instead of the scored value.
     healthScore() { return this.stats ? this.stats.healthScore : null },
-    healthScoreText() { return this.stats ? String(this.stats.healthScore) : '…' },
+    healthScoreText() { return this.stats ? String(this.stats.healthScore) : this.statsError ? '-' : '…' },
     healthLabel() {
       if (!this.stats) return this.statsError ? 'Unavailable' : 'Loading'
       var s = this.stats.healthScore
