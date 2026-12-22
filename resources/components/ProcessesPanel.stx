@@ -52,16 +52,16 @@
   <!-- Filled with the reason only in the App Store edition, where the Kill
        buttons below are hidden by platform-gate.ts. -->
   <p class='sandbox-note' data-sandbox-explain='processControl' hidden></p>
-  <table>
+  <table style='table-layout: fixed;'>
     <thead>
       <tr>
-        <th style='width: 28px;'><input type='checkbox' class='check' data-native-select-all :checked='allUserSelected()' @click='toggleAllUser()' aria-label='Select all user processes' /></th>
+        <th style='width: 36px;'><input type='checkbox' class='check' data-native-select-all :checked='allUserSelected()' @click='toggleAllUser()' aria-label='Select all user processes' /></th>
         <th>Process</th>
-        <th>PID</th>
-        <th>CPU</th>
-        <th>Memory</th>
-        <th>User</th>
-        <th>Actions</th>
+        <th style='width: 68px;'>PID</th>
+        <th style='width: 120px;'>CPU</th>
+        <th style='width: 88px;'>Memory</th>
+        <th style='width: 88px;'>User</th>
+        <th style='width: 88px;'>Actions</th>
       </tr>
     </thead>
     <tbody>
@@ -69,7 +69,37 @@
         <tr><td colspan="7" class="empty-state">Could not read running processes. <button class='btn btn-sm' style='margin-left: var(--space-2);' @click='if (window.__procRefreshNow) window.__procRefreshNow()'>Try Again</button></td></tr>
       </template>
       <template x-if="!feedConnected && feedLabel !== 'Unavailable'">
-        <tr><td colspan="7" class="empty-state is-loading">Loading processes&hellip;</td></tr>
+        <tr aria-hidden="true">
+          <td><span class="tbl-skel-bar" style="width: 14px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 44%;"></span><span class="tbl-skel-sub" style="width: 62%;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 42px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 76px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 52px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 48px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 48px;"></span></td>
+        </tr>
+      </template>
+      <template x-if="!feedConnected && feedLabel !== 'Unavailable'">
+        <tr aria-hidden="true">
+          <td><span class="tbl-skel-bar" style="width: 14px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 36%;"></span><span class="tbl-skel-sub" style="width: 50%;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 42px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 76px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 52px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 48px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 48px;"></span></td>
+        </tr>
+      </template>
+      <template x-if="!feedConnected && feedLabel !== 'Unavailable'">
+        <tr aria-hidden="true">
+          <td><span class="tbl-skel-bar" style="width: 14px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 52%;"></span><span class="tbl-skel-sub" style="width: 40%;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 42px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 76px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 52px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 48px;"></span></td>
+          <td><span class="tbl-skel-bar" style="width: 48px;"></span></td>
+        </tr>
       </template>
       <template x-if="feedConnected && processes.length === 0">
         <tr><td colspan="7" class="empty-state">Nothing is using a noticeable share of the CPU or memory right now.</td></tr>
@@ -89,7 +119,7 @@
             <div class="item-name">{{ p.name }}</div>
             <div class="item-path" :title="p.fullCommand">{{ p.fullCommand }}</div>
           </td>
-          <td class="dim mono" style="font-size: 11px;">{{ p.pid }}</td>
+          <td class="dim mono num-cell" style="font-size: 11px;">{{ p.pid }}</td>
           <td>
             <div class="cpu-bar">
               <span
@@ -100,7 +130,7 @@
               </div>
             </div>
           </td>
-          <td style="font-size: 11px;">{{ p.memMB + ' MB' }}</td>
+          <td class="num-cell" style="font-size: 11px;">{{ p.memMB + ' MB' }}</td>
           <td>
             <span :class="'badge ' + (p.isSystem ? 'badge-orange' : 'badge-green')">{{ p.user }}</span>
           </td>

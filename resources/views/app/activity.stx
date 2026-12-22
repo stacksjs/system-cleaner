@@ -139,7 +139,15 @@
     </div>
   </header>
 
-  <p class='activity-note' role='status' x-show='loading && !history'>Loading activity…</p>
+  <section aria-hidden='true' class='activity-lifetime' x-show='loading && !history'>
+    <h2>Lifetime</h2>
+    <div class='activity-stats'>
+      <div class='activity-stat'><span>App launches</span><span class='tbl-skel-bar' style='width: 52px; height: 22px; margin-top: 6px;'></span></div>
+      <div class='activity-stat'><span>App exits</span><span class='tbl-skel-bar' style='width: 52px; height: 22px; margin-top: 6px;'></span></div>
+      <div class='activity-stat'><span>Actions triggered</span><span class='tbl-skel-bar' style='width: 52px; height: 22px; margin-top: 6px;'></span></div>
+      <div class='activity-stat'><span>Permanently removed</span><span class='tbl-skel-bar' style='width: 78px; height: 22px; margin-top: 6px;'></span></div>
+    </div>
+  </section>
   <p class='activity-error' role='alert' x-show='error' x-text='error'></p>
   <p class='activity-note' x-show='history && !history.recording' x-cloak>Recording is paused in Settings. Your saved history is shown below.</p>
 
