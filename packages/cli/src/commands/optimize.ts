@@ -2,17 +2,40 @@ import type { CLI } from '@stacksjs/clapp'
 import type { MaintenanceTask } from '@system-cleaner/clean'
 import { MAINTENANCE_TASKS } from '@system-cleaner/clean'
 import { exec } from '@system-cleaner/core'
+import { createUi } from '../support/ui'
+
+const SPOTLIGHT = 'spotlight'
+
+/**
+ * Drop the Spotlight rebuild unless somebody agreed to it on its own.
+ *
+ * Every other task restarts a process or drops a cache. This one erases the
+ * search index, and search then misses files for hours while it is rebuilt.
+ * `ask` is absent when there is nobody to answer.
+ */
+export async function withSpotlightConsent(
+  tasks: MaintenanceTask[],
+  consent: { flagged?: boolean, ask?: () => Promise<boolean> },
+): Promise<MaintenanceTask[]> {
+  if (consent.flagged || !tasks.some(task => task.id === SPOTLIGHT))
+    return tasks
+  if (consent.ask && await consent.ask())
+    return tasks
+  return tasks.filter(task => task.id !== SPOTLIGHT)
+}
 
 export function registerOptimizeCommand(app: CLI): void {
   app.command('optimize', 'System optimization — rebuild caches, fix services, tune performance')
-    .option('-a, --all', 'Run all optimization tasks')
+    .option('-a, --all', 'Run all optimization tasks (asks before erasing the Spotlight index)')
     .option('--dns', 'Flush DNS cache only')
     .option('--spotlight', 'Rebuild Spotlight index only')
+    .option('--rebuild-spotlight', 'Agree to erase the Spotlight index, without being asked')
     .option('--finder', 'Restart Finder only')
     .option('--dock', 'Restart Dock only')
     .option('--dry-run', 'Show commands without executing')
     .action(async (options: any) => {
-      const { multiselect, confirm, spinner, log, intro, outro } = await import('@stacksjs/clapp')
+      const ui = await createUi({})
+      const { spinner, log, intro, outro } = ui
 
       intro('System Cleaner — System Optimizer')
 
@@ -27,22 +50,31 @@ export function registerOptimizeCommand(app: CLI): void {
         selectedTasks = MAINTENANCE_TASKS
       }
       else {
-        const selected = await multiselect({
-          message: 'Select optimizations to run:',
-          options: MAINTENANCE_TASKS.map(task => ({
-            value: task.id,
-            label: task.name,
-            hint: `${task.description}${task.requiresSudo ? ' (requires sudo)' : ''}`,
-          })),
-          required: true,
-        })
+        const selected = await ui.choose('Select optimizations to run:', MAINTENANCE_TASKS.map(task => ({
+          item: task,
+          value: task.id,
+          label: task.name,
+          hint: `${task.description}${task.requiresSudo ? ' (requires sudo)' : ''}`,
+        })))
 
-        if (!Array.isArray(selected) || selected.length === 0) {
+        if (!selected) {
           outro('Cancelled')
           return
         }
 
-        selectedTasks = MAINTENANCE_TASKS.filter(t => selected.includes(t.id))
+        selectedTasks = selected
+      }
+
+      if (!options.dryRun) {
+        const agreed = await withSpotlightConsent(selectedTasks, {
+          flagged: options.rebuildSpotlight,
+          ask: ui.interactive
+            ? () => ui.confirm('Erase the Spotlight index on every volume? Search will miss files for hours while it is rebuilt.', false)
+            : undefined,
+        })
+        if (agreed.length < selectedTasks.length)
+          log.info('Left out: Rebuild Spotlight Index. Pass --rebuild-spotlight to include it.')
+        selectedTasks = agreed
       }
 
       if (selectedTasks.length === 0) {
@@ -57,10 +89,8 @@ export function registerOptimizeCommand(app: CLI): void {
         log.warn('Some tasks require elevated privileges (sudo)')
       }
 
-      if (!options.all) {
-        const ok = (await confirm({
-          message: `Run ${selectedTasks.length} optimization task(s)?`,
-        })) as unknown as boolean
+      if (!options.all && !options.dryRun) {
+        const ok = await ui.confirm(`Run ${selectedTasks.length} optimization task(s)?`)
         if (!ok) {
           outro('Cancelled')
           return
@@ -75,7 +105,7 @@ export function registerOptimizeCommand(app: CLI): void {
 
       for (const task of selectedTasks) {
         if (options.dryRun) {
-          log.info(`[DRY RUN] ${task.name}: ${task.command}`)
+          log.info(`[DRY RUN] ${task.name}: ${task.command}${task.id === SPOTLIGHT && !options.rebuildSpotlight ? ' (asks first)' : ''}`)
           succeeded++
           continue
         }

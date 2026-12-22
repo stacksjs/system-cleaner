@@ -1,6 +1,51 @@
 import type { CLI } from '@stacksjs/clapp'
-import { cleanTargets, getCleanTargets, scanExistingTargets } from '@system-cleaner/clean'
+import type { CleanResult, CleanTarget } from '@system-cleaner/clean'
+import { cleanTargets, dedupeNestedPaths, getCleanTargets, scanExistingTargets } from '@system-cleaner/clean'
 import { formatBytes } from '@system-cleaner/core'
+import { databasePath, loadProtection, recordHistory } from '../support/app-data'
+import { createUi } from '../support/ui'
+
+export interface CleanRun {
+  results: CleanResult[]
+  totalFreed: number
+  /** Targets left alone because they overlap a protected path. */
+  shielded: CleanTarget[]
+  historyError?: string
+}
+
+/**
+ * Clean the targets that do not touch a protected path, and record the run.
+ *
+ * The filter runs before `cleanTargets` drops nested targets. A protected
+ * folder inside `~/Library/Caches` rules that whole target out, and the other
+ * caches listed beneath it still have to be cleaned in their own right.
+ */
+export async function cleanUnprotected(
+  targets: CleanTarget[],
+  options: { dryRun?: boolean, onProgress?: (id: string) => void, databaseFile?: string, clean?: typeof cleanTargets } = {},
+): Promise<CleanRun> {
+  const startedAt = Date.now()
+  const databaseFile = options.databaseFile ?? databasePath()
+  const isProtected = loadProtection(databaseFile)
+  const shielded = targets.filter(target => isProtected(target.path))
+  const { results, totalFreed } = await (options.clean ?? cleanTargets)(targets.filter(target => !shielded.includes(target)), {
+    dryRun: options.dryRun,
+    onProgress: options.onProgress,
+  })
+
+  const run: CleanRun = { results, totalFreed, shielded }
+  if (!options.dryRun && totalFreed > 0) {
+    const done = results.filter(result => result.success).length
+    run.historyError = recordHistory({
+      action: 'clean-dir',
+      startedAt,
+      done: Math.max(1, done),
+      failed: results.length - done,
+      cleanup: { source: 'quick-clean', mode: 'permanent', freedBytes: totalFreed },
+    }, databaseFile)
+  }
+  return run
+}
 
 export function registerCleanCommand(app: CLI): void {
   app.command('clean', 'Deep clean caches, logs, browser data, and temporary files')
@@ -11,7 +56,8 @@ export function registerCleanCommand(app: CLI): void {
     .option('--developer', 'Clean developer tool caches only')
     .option('--system', 'Clean system logs and caches only')
     .action(async (options: any) => {
-      const { multiselect, confirm, spinner, log, intro, outro } = await import('@stacksjs/clapp')
+      const ui = await createUi({})
+      const { spinner, log, intro, outro } = ui
 
       intro('System Cleaner — Deep Clean')
 
@@ -28,8 +74,13 @@ export function registerCleanCommand(app: CLI): void {
       // Scan for existing targets with sizes
       const s = spinner()
       s.start('Scanning for cleanable items...')
-      const scanResults = await scanExistingTargets(targets)
+      const isProtected = loadProtection()
+      const found = await scanExistingTargets(targets)
+      const scanResults = found.filter(r => !isProtected(r.target.path))
       s.stop(`Found ${scanResults.length} cleanable items`)
+
+      if (scanResults.length < found.length)
+        log.info(`Left out (protected in SystemCleaner): ${found.filter(r => !scanResults.includes(r)).map(r => r.target.name).join(', ')}`)
 
       if (scanResults.length === 0) {
         log.info('Nothing to clean!')
@@ -38,7 +89,7 @@ export function registerCleanCommand(app: CLI): void {
       }
 
       // Show total reclaimable
-      const totalBytes = scanResults.reduce((sum, r) => sum + r.sizeBytes, 0)
+      const totalBytes = sizeOnce(scanResults)
       log.info(`Total reclaimable: ${formatBytes(totalBytes)}`)
       log.info('')
 
@@ -51,36 +102,27 @@ export function registerCleanCommand(app: CLI): void {
         log.info(`Left out (not rebuilt, pick them without --all): ${leftOut.map(r => r.target.name).join(', ')}`)
 
       if (!options.all) {
-        const selected = await multiselect({
-          message: 'Select items to clean:',
-          options: scanResults.map(r => ({
-            value: r.target.id,
-            label: `${r.target.icon} ${r.target.name}${r.target.risk === 'caution' ? ' (not rebuilt)' : ''}`,
-            hint: `${r.sizeFormatted} — ${r.target.description}`,
-          })),
-          required: true,
-        })
+        const selected = await ui.choose('Select items to clean:', scanResults.map(r => ({
+          item: r.target,
+          value: r.target.id,
+          label: `${r.target.name}${r.target.risk === 'caution' ? ' (not rebuilt)' : ''}`,
+          hint: `${r.sizeFormatted} — ${r.target.description}`,
+        })))
 
-        if (!Array.isArray(selected) || selected.length === 0) {
+        if (!selected) {
           outro('Cancelled')
           return
         }
 
-        selectedTargets = scanResults
-          .filter(r => selected.includes(r.target.id))
-          .map(r => r.target)
+        selectedTargets = selected
       }
 
       // Confirm
-      const selectedBytes = scanResults
-        .filter(r => selectedTargets.some(t => t.id === r.target.id))
-        .reduce((sum, r) => sum + r.sizeBytes, 0)
+      const selectedBytes = sizeOnce(scanResults.filter(r => selectedTargets.some(t => t.id === r.target.id)))
 
       if (!options.all) {
         const caution = selectedTargets.filter(t => t.risk === 'caution').map(t => t.name)
-        const ok = (await confirm({
-          message: `Clean ${selectedTargets.length} items (${formatBytes(selectedBytes)})?${caution.length > 0 ? ` ${caution.join(', ')} ${caution.length === 1 ? 'holds' : 'hold'} content nothing rebuilds.` : ''}`,
-        })) as unknown as boolean
+        const ok = await ui.confirm(`Clean ${selectedTargets.length} items (${formatBytes(selectedBytes)})?${caution.length > 0 ? ` ${caution.join(', ')} ${caution.length === 1 ? 'holds' : 'hold'} content nothing rebuilds.` : ''}`)
         if (!ok) {
           outro('Cancelled')
           return
@@ -89,16 +131,16 @@ export function registerCleanCommand(app: CLI): void {
 
       // Execute cleaning
       s.start('Cleaning...')
-      const result = await cleanTargets(selectedTargets, {
+      const result = await cleanUnprotected(selectedTargets, {
         dryRun: options.dryRun,
-        onProgress: (id, status) => s.message(`Cleaning ${id}...`),
+        onProgress: id => s.message(`Cleaning ${id}...`),
       })
-      s.stop(`Cleaned ${result.results.length} items`)
+      s.stop(`${options.dryRun ? 'Checked' : 'Cleaned'} ${result.results.length} items`)
 
       // Report results
       for (const r of result.results) {
         if (r.success && r.freedBytes > 0) {
-          log.success(`${r.targetName}: freed ${r.freedFormatted}`)
+          log.success(`${r.targetName}: ${options.dryRun ? 'would free' : 'freed'} ${r.freedFormatted}`)
         }
         else if (r.errors.length > 0) {
           log.warn(`${r.targetName}: ${r.errors[0]}`)
@@ -107,12 +149,19 @@ export function registerCleanCommand(app: CLI): void {
 
       log.info('')
       if (options.dryRun) {
-        log.info(`[DRY RUN] Would free: ${result.totalFreedFormatted}`)
+        log.info(`[DRY RUN] Would free: ${formatBytes(result.totalFreed)}`)
       }
       else {
-        log.success(`Total freed: ${result.totalFreedFormatted}`)
+        log.success(`Total freed: ${formatBytes(result.totalFreed)}`)
+        if (result.historyError)
+          log.warn(result.historyError)
       }
 
       outro('Clean complete')
     })
+}
+
+/** Add up sizes, counting a folder inside another target once. */
+function sizeOnce(results: Awaited<ReturnType<typeof scanExistingTargets>>): number {
+  return dedupeNestedPaths(results, r => r.target.path).roots.reduce((sum, r) => sum + r.sizeBytes, 0)
 }
