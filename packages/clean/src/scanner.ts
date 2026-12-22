@@ -1,5 +1,5 @@
 import * as fs from 'node:fs'
-import { formatBytes, getDirSize, isPermissionGated, pathExists, safeStat } from '@system-cleaner/core'
+import { formatMeasured, isPermissionGated, measureDirSize, pathExists, safeStat } from '@system-cleaner/core'
 import type { CleanTarget, CleanScanResult } from './types'
 
 /**
@@ -60,7 +60,7 @@ export async function scanTarget(target: CleanTarget): Promise<CleanScanResult> 
     }
   }
 
-  const sizeBytes = await getDirSize(target.path)
+  const { bytes: sizeBytes, measured } = await measureDirSize(target.path)
   let itemCount = 0
 
   try {
@@ -73,7 +73,8 @@ export async function scanTarget(target: CleanTarget): Promise<CleanScanResult> 
   return {
     target,
     sizeBytes,
-    sizeFormatted: formatBytes(sizeBytes),
+    sizeFormatted: formatMeasured(sizeBytes, measured),
+    ...(measured ? {} : { unmeasured: true }),
     exists: true,
     itemCount,
   }
@@ -118,12 +119,4 @@ export async function scanExistingTargets(
 ): Promise<CleanScanResult[]> {
   const all = await scanTargets(targets, onProgress)
   return all.filter(r => r.exists && r.sizeBytes > 0)
-}
-
-/**
- * Get total reclaimable space from scan results
- */
-export function getTotalReclaimable(results: CleanScanResult[]): { bytes: number, formatted: string } {
-  const bytes = results.reduce((sum, r) => sum + r.sizeBytes, 0)
-  return { bytes, formatted: formatBytes(bytes) }
 }

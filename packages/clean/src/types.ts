@@ -29,6 +29,8 @@ export interface CleanScanResult {
   target: CleanTarget
   sizeBytes: number
   sizeFormatted: string
+  /** The folder took too long to measure, so `sizeBytes` is a floor. */
+  unmeasured?: boolean
   exists: boolean
   itemCount: number
 }
@@ -39,6 +41,8 @@ export interface CleanResult {
   /** Bytes whose directory entries went away. */
   freedBytes: number
   freedFormatted: string
+  /** False when the size was not known in time. The clean happened; its size is what is missing. */
+  measured?: boolean
   /**
    * Bytes the filesystem actually gave back, or null if it could not be read.
    *

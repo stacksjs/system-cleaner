@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import process from 'node:process'
-import { buildLinuxPaths, formatBytes, freeSpaceOf, getDirSize, isCleanable, isLinux, isPathSafe, isWithin } from '@system-cleaner/core'
+import { buildLinuxPaths, formatBytes, freeSpaceOf, isCleanable, isLinux, isPathSafe, isWithin, measureDirSize } from '@system-cleaner/core'
 import type { CleanOptions, CleanResult, CleanTarget } from './types'
 import { CLEAN_TARGETS } from './categories'
 import type { PreserveRule } from './preserve'
@@ -76,7 +76,9 @@ export async function cleanTarget(target: CleanTarget, options: CleanOptions = {
   }
 
   // Measure size before cleaning
-  const sizeBefore = await getDirSize(target.path)
+  const before = await sizeWithin(target.path)
+  const sizeBefore = before ?? 0
+  result.measured = before !== null
   // The PARENT, not the target. A contentsOnly:false target removes its own
   // directory, so statfs on it answers ENOENT afterwards, reclaimedBytes came
   // back null and the detection could never fire for exactly the targets that
@@ -153,12 +155,10 @@ export async function cleanTarget(target: CleanTarget, options: CleanOptions = {
     : null
   let sizeAfter = fastAfter ?? 0
   if (fastAfter === null) {
-    try {
-      sizeAfter = await getDirSize(target.path)
-    }
-    catch {
-      sizeAfter = 0
-    }
+    // What is left could not be sized, so neither can what went.
+    const after = await sizeWithin(target.path)
+    if (after === null) result.measured = false
+    sizeAfter = after ?? sizeBefore
   }
   result.freedBytes = Math.max(0, sizeBefore - sizeAfter)
   result.freedFormatted = formatBytes(result.freedBytes)
@@ -190,10 +190,15 @@ export async function cleanTargets(
   let totalFreed = 0
 
   if (options.dryRun) {
+    // Each row still shows its own size, but a folder inside another target is
+    // added once: a real run frees it once.
+    const { roots } = dedupeNestedPaths(targets, t => t.path)
+    const counted = new Set(roots.map(t => t.id))
     for (const target of targets) {
       const result = await cleanTarget(target, options)
       results.push(result)
-      totalFreed += result.freedBytes
+      if (counted.has(target.id))
+        totalFreed += result.freedBytes
     }
     return {
       results,
@@ -284,10 +289,6 @@ export async function cleanAll(options: CleanOptions = {}): Promise<{
       })
     }
   }
-
-  // Recalculate totals to include all results
-  result.totalFreed = result.results.reduce((sum, r) => sum + r.freedBytes, 0)
-  result.totalFreedFormatted = formatBytes(result.totalFreed)
 
   return result
 }
@@ -398,7 +399,6 @@ export async function cleanDirectory(dirPath: string, rules: PreserveRule[] = PR
   // the clean never happened at all — the button did nothing, silently, on the
   // largest category the app offers. Nothing may block the delete.
   const sizeBefore = await sizeWithin(resolvedPath)
-  const measured = sizeBefore !== null
   const errors: string[] = []
 
   // What the filesystem says before we touch anything. Compared afterwards,
@@ -439,8 +439,11 @@ export async function cleanDirectory(dirPath: string, rules: PreserveRule[] = PR
   const fastAfter = (errors.length === 0 && kept.length === 0 && protectedSkipped.length === 0)
     ? await emptyOrGoneSize(resolvedPath)
     : null
-  const sizeAfter = fastAfter ?? (await sizeWithin(resolvedPath) ?? 0)
-  const removed = measured ? Math.max(0, (sizeBefore ?? 0) - sizeAfter) : 0
+  // Something is left and could not be sized: what went is unknown, and
+  // counting the leftovers as freed would overstate it.
+  const sizeAfter = fastAfter ?? await sizeWithin(resolvedPath)
+  const measured = sizeBefore !== null && sizeAfter !== null
+  const removed = measured ? Math.max(0, sizeBefore - sizeAfter) : 0
 
   const freeAfter = freeSpaceOf(resolvedPath)
   const reclaimed = freeBefore !== null && freeAfter !== null ? freeAfter - freeBefore : null
@@ -515,12 +518,12 @@ async function emptyOrGoneSize(dirPath: string): Promise<number | null> {
   }
 }
 
-/** `getDirSize`, or null if it does not answer in time. */
+/** The size of a folder, or null if it could not be measured in time. */
 async function sizeWithin(dirPath: string): Promise<number | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
-      getDirSize(dirPath),
+      measureDirSize(dirPath).then(size => size.reason === 'timeout' ? null : size.bytes),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), SIZE_TIMEOUT_MS)
       }),
