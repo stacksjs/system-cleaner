@@ -16,24 +16,24 @@
 <div class='card-row'>
   <div class='card'>
     <div class='card-label'>Selected</div>
-    <div class='card-value' :style="selected.length ? 'color: var(--accent);' : ''"
+    <div class='card-value num-cell' :style="selected.length ? 'color: var(--accent);' : ''"
          x-text="scanned ? fmtBytes(selectedBytes()) : '-'">-</div>
-    <div class='card-detail' x-text="scanned ? (selected.length + ' of ' + visible().length + ' shown') : 'Nothing selected'">Nothing selected</div>
+    <div class='card-detail num-cell' x-text="scanned ? (selected.length + ' of ' + visible().length + ' shown') : 'Nothing selected'">Nothing selected</div>
   </div>
   <div class='card'>
     <div class='card-label'>Found</div>
-    <div class='card-value' x-text="scanned ? fmtBytes(totalBytes) : '-'">-</div>
+    <div class='card-value num-cell' x-text="scanned ? fmtBytes(totalBytes) : '-'">-</div>
     <div class='card-detail'>
       <span x-show='!scanned' x-text="scanning ? 'Looking for large files…' : 'No scan yet'">No scan yet</span>
       <span x-show='scanned' x-cloak>
-        <span x-text='matched'>0</span> items over <span x-text='minSizeMB'>100</span> MB
+        <span class='num-cell' x-text='matched'>0</span> items over <span x-text='minSizeMB'>100</span> MB
       </span>
       <span x-show='truncated' class='badge badge-orange' style='margin-left: var(--space-tight);'>partial scan</span>
     </div>
   </div>
   <div class='card'>
     <div class='card-label'>Reclaimed all time</div>
-    <div class='card-value' :style="runCount ? 'color: var(--green);' : ''" x-text="runCount ? lifetimeFreed : '-'">-</div>
+    <div class='card-value num-cell' :style="runCount ? 'color: var(--green);' : ''" x-text="runCount ? lifetimeFreed : '-'">-</div>
     <div class='card-detail' x-text="runCount ? ('across ' + runCount + ' cleanup' + (runCount === 1 ? '' : 's')) : 'No cleanups yet'">No cleanups yet</div>
   </div>
 </div>
@@ -159,22 +159,28 @@
   Grant Full Disk Access in <a href='/app/permissions'>Permissions</a> to inspect every protected location.
 </div>
 
-<div class='lf-live-status' role='status' x-show='scanning && files.length > 0' x-cloak>
-  <strong>Updating largest items as they are found.</strong><span aria-hidden='true'> · </span>
-  <span x-text='scanProgress'></span>
-  <div class='lf-scan-path' x-text='scanProgressPath'></div>
-</div>
 <div class='tbl-wrap' x-show='scanned || scanning' x-cloak>
   <div class='tbl-bar'>
     <div>
       <span class='tbl-title'>Largest Items</span>
-      <span class='tbl-count' x-text='tableCaption()'>scanning…</span>
+      <span class='num-cell tbl-count' x-text='tableCaption()'>scanning…</span>
     </div>
     <div style='display: flex; gap: var(--space-tight); align-items: center;'>
       <button class='btn btn-sm' x-show='visible().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
       <button class='btn btn-sm' data-native-select-all x-show='visible().length > 0' @click='toggleAllVisible()'
         x-text="allVisibleSelected() ? 'Deselect All' : 'Select All'">Select All</button>
     </div>
+  </div>
+
+  <div class='tbl-live-strip' role='status' x-show='scanning' x-cloak>
+    <span class='tbl-live-dot' aria-hidden='true'></span>
+    <span class='tbl-live-title' x-text="files.length > 0 ? 'Updating largest items as they are found' : 'Walking the disk…'">Walking the disk…</span>
+    <span class='num-cell tbl-live-meta' x-show='scanProgress' x-text='scanProgress'></span>
+    <span class='tbl-live-path' x-show='scanProgressPath' x-text='scanProgressPath'></span>
+  </div>
+
+  <div class='lf-blocked' x-show='scanning && scanStalled' x-cloak style='margin: var(--space-2) var(--space-4); max-width: none;'>
+    <strong>Still measuring this folder.</strong> Large folders can take longer. If macOS shows a permission prompt, answer it to continue.
   </div>
 
   <table style='table-layout: fixed;'>
@@ -191,6 +197,18 @@
       </tr>
     </thead>
     <tbody>
+      <template x-for='n in [1, 2, 3, 4]' :key="'lf-skel-' + n">
+        <tr x-show='scanning && files.length === 0'>
+          <td><div class='tbl-skel-sub' style='width: 14px; height: 14px;'></div></td>
+          <td>
+            <div class='tbl-skel-bar' :style="'width: ' + (36 + n * 11) + '%'"></div>
+            <div class='tbl-skel-sub' :style="'width: ' + (54 + n * 6) + '%'"></div>
+          </td>
+          <td><div class='tbl-skel-sub' style='width: 58px;'></div></td>
+          <td><div class='tbl-skel-sub' style='width: 72px;'></div></td>
+          <td><div class='tbl-skel-sub' style='width: 112px;'></div></td>
+        </tr>
+      </template>
       <template x-for='file in visible()' :key='file.path'>
         <tr :class="isOn(file.path) ? 'lf-row-on' : ''" :data-native-path='file.path' :data-native-protected="file.protected ? 'true' : 'false'" data-native-quicklook='1' data-native-draggable='1' draggable='true'>
           <td>
@@ -218,16 +236,6 @@
     </tbody>
   </table>
 
-  <div class='empty-state is-loading' x-show='scanning && files.length === 0'>
-    <div>Walking the disk&hellip;</div>
-    <div style='margin-top: var(--space-2); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink);'
-         x-show='scanProgress' x-text='scanProgress'></div>
-    <div class='lf-scan-path' x-show='scanProgressPath' x-text='scanProgressPath'></div>
-    <!-- A quiet counter alone cannot identify a permission failure. -->
-    <div class='lf-blocked' x-show='scanStalled' x-cloak>
-      <strong>Still measuring this folder.</strong> Large folders can take longer. If macOS shows a permission prompt, answer it to continue.
-    </div>
-  </div>
   <div class='empty-state' x-show='scanned && !scanning && files.length === 0'>
       <span class='empty-mark'><span class='i-f7-doc-on-doc-fill' aria-hidden='true'></span></span>
       <strong class='empty-title'>No files over <span x-text='minSizeMB'>100</span> MB</strong>

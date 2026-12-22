@@ -11,18 +11,18 @@
 <div class='card-row'>
   <div class='card'>
     <div class='card-label'>Groups</div>
-    <div class='card-value' x-text="scanning ? '…' : (scanned ? groups.length : '-')">-</div>
-    <div class='card-detail' x-text="scanned ? grouped + ' images across them' : 'Not scanned yet'"></div>
+    <div class='card-value num-cell' x-text="scanning ? '…' : (scanned ? groups.length : '-')">-</div>
+    <div class='card-detail num-cell' x-text="scanned ? grouped + ' images across them' : 'Not scanned yet'"></div>
   </div>
   <div class='card'>
     <div class='card-label'>Recoverable</div>
-    <div class='card-value' x-text="scanning ? '…' : (scanned ? wasted : '-')">-</div>
+    <div class='card-value num-cell' x-text="scanning ? '…' : (scanned ? wasted : '-')">-</div>
     <div class='card-detail'>Keeping the best copy of each</div>
   </div>
   <div class='card'>
     <div class='card-label'>Selected</div>
-    <div class='card-value' :style="selected.length ? 'color: var(--orange);' : ''" x-text="selected.length ? fmtBytes(selectedBytes()) : '0'">0</div>
-    <div class='card-detail' x-text="selected.length ? (selected.length + (selected.length === 1 ? ' image' : ' images') + ' ready for Trash') : 'Nothing is ever pre-selected'">Nothing is ever pre-selected</div>
+    <div class='card-value num-cell' :style="selected.length ? 'color: var(--orange);' : ''" x-text="selected.length ? fmtBytes(selectedBytes()) : '0'">0</div>
+    <div class='card-detail num-cell' x-text="selected.length ? (selected.length + (selected.length === 1 ? ' image' : ' images') + ' ready for Trash') : 'Nothing is ever pre-selected'">Nothing is ever pre-selected</div>
   </div>
 </div>
 
@@ -101,11 +101,11 @@
 
 <div class='si-note' role='status' x-show='cancelled' x-cloak>Scan cancelled. Results found so far are kept. <span x-text='scanProgress'></span></div>
 
-  <div class='si-note' role='status' x-show='scanning'>
-    <div x-text='scanProgress'></div>
-    <div class='scan-path' x-text='scanProgressPath'></div>
-    Resampling every image to a 9&times;8 grid and comparing them. A large
-    photo library takes a few minutes.
+  <div class='tbl-live-strip' role='status' x-show='scanning' x-cloak>
+    <span class='tbl-live-dot' aria-hidden='true'></span>
+    <span class='tbl-live-title'>Comparing visual fingerprints…</span>
+    <span class='num-cell tbl-live-meta' x-show='scanProgress' x-text='scanProgress'></span>
+    <span class='tbl-live-path' x-show='scanProgressPath' x-text='scanProgressPath'></span>
   </div>
 
   <!-- `sips` is Apple's, and the decode has no other implementation here.
@@ -223,7 +223,7 @@
 .si-group-waste { color: var(--secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
 .si-shots { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3); }
 .si-shot { width: 168px; margin: 0; cursor: pointer; }
-.si-frame { position: relative; overflow: hidden; height: 126px; border: 1.5px solid transparent; border-radius: 7px; background: var(--surface); }
+.si-frame { position: relative; overflow: hidden; height: 126px; border: 1.5px solid transparent; border-radius: 7px; background: var(--surface-soft); }
 .si-img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .si-shot.is-keeper { cursor: default; }
 .si-shot.is-keeper .si-frame { border-color: color-mix(in srgb, var(--green) 65%, transparent); }

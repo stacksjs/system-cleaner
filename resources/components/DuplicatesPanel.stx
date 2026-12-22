@@ -12,25 +12,25 @@
 <div class='card-row'>
   <div class='card'>
     <div class='card-label'>Selected</div>
-    <div class='card-value' :style="selected.length ? 'color: var(--accent);' : ''"
+    <div class='card-value num-cell' :style="selected.length ? 'color: var(--accent);' : ''"
          x-text="scanned ? fmtBytes(selectedBytes()) : '-'">-</div>
-    <div class='card-detail' x-text="scanned ? (selected.length + (selected.length === 1 ? ' copy' : ' copies') + ' marked for removal') : 'Nothing selected'">Nothing selected</div>
+    <div class='card-detail num-cell' x-text="scanned ? (selected.length + (selected.length === 1 ? ' copy' : ' copies') + ' marked for removal') : 'Nothing selected'">Nothing selected</div>
   </div>
   <div class='card'>
     <div class='card-label'>Reclaimable</div>
-    <div class='card-value' :style="wastedBytes ? 'color: var(--green);' : ''"
+    <div class='card-value num-cell' :style="wastedBytes ? 'color: var(--green);' : ''"
          x-text="scanned ? wastedFormatted : '-'">-</div>
     <div class='card-detail'>
       <span x-show='!scanned'>No scan yet</span>
       <span x-show='scanned' x-cloak>
-        <span x-text='duplicateCount'>0</span> redundant copies in
-        <span x-text='groupCount'>0</span> groups
+        <span class='num-cell' x-text='duplicateCount'>0</span> redundant copies in
+        <span class='num-cell' x-text='groupCount'>0</span> groups
       </span>
     </div>
   </div>
   <div class='card'>
     <div class='card-label'>Minimum size</div>
-    <div class='card-value' x-text="minSizeMB >= 1024 ? (minSizeMB / 1024) + ' GB' : minSizeMB + ' MB'">1 MB</div>
+    <div class='card-value num-cell' x-text="minSizeMB >= 1024 ? (minSizeMB / 1024) + ' GB' : minSizeMB + ' MB'">1 MB</div>
     <div class='card-detail'>Smaller files are noise, not findings</div>
   </div>
 </div>
@@ -140,19 +140,32 @@
 </div>
 
 <div class='tbl-wrap' x-show='scanning' x-cloak>
-  <div :class="groups.length ? 'dp-hint' : 'empty-state'" role='status'>
-    <div>Comparing files&hellip;</div>
-    <div style='margin-top: var(--space-2); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink);'
-         x-show='scanProgress' x-text='scanProgress'></div>
-    <div class='dp-scan-path' x-show='scanProgressPath' x-text='scanProgressPath'></div>
-    <div class='dp-blocked' x-show='scanStalled' x-cloak>
-      <strong>Still measuring this folder.</strong> Large folders can take longer. If macOS shows a permission prompt, answer it to continue.
-    </div>
-    <div class='dp-hint' x-show='!scanStalled'>
-      Same size, then same head and tail, then a full hash of whatever survives
-      both. Only the last pass decides, so nothing is called a duplicate on a
-      guess.
-    </div>
+  <div class='tbl-live-strip' role='status'>
+    <span class='tbl-live-dot' aria-hidden='true'></span>
+    <span class='tbl-live-title'>Comparing files…</span>
+    <span class='num-cell tbl-live-meta' x-show='scanProgress' x-text='scanProgress'></span>
+    <span class='tbl-live-path' x-show='scanProgressPath' x-text='scanProgressPath'></span>
+  </div>
+  <div class='dp-blocked' x-show='scanStalled' x-cloak style='margin: var(--space-2) var(--space-4); max-width: none;'>
+    <strong>Still measuring this folder.</strong> Large folders can take longer. If macOS shows a permission prompt, answer it to continue.
+  </div>
+  <table x-show='groups.length === 0' style='table-layout: fixed; width: 100%;'>
+    <tbody>
+      <template x-for='n in [1, 2, 3]' :key="'dp-skel-' + n">
+        <tr>
+          <td style='width: 36px;'><div class='tbl-skel-sub' style='width: 14px; height: 14px;'></div></td>
+          <td>
+            <div class='tbl-skel-bar' :style="'width: ' + (40 + n * 12) + '%'"></div>
+            <div class='tbl-skel-sub' :style="'width: ' + (56 + n * 6) + '%'"></div>
+          </td>
+          <td style='width: 116px;'><div class='tbl-skel-sub' style='width: 72px;'></div></td>
+          <td style='width: 92px;'><div class='tbl-skel-sub' style='width: 54px;'></div></td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  <div class='dp-hint' x-show='groups.length === 0 && !scanStalled' style='padding: 0 var(--space-4) var(--space-3); margin: 0; max-width: none;'>
+    Same size, then same head and tail, then a full hash of whatever survives both. Only the last pass decides.
   </div>
 </div>
 
@@ -199,7 +212,7 @@
                 </div>
                 <div class='item-path' :title='file.path' x-text='shortPath(file.directory)'></div>
               </td>
-              <td class='dim' x-text='fmtDate(file.modifiedAt)'></td>
+              <td class='dim num-cell' x-text='fmtDate(file.modifiedAt)'></td>
               <td class='action-cell'>
                 <button class='btn btn-sm' @click='reveal(file.path)'>Reveal</button>
               </td>
