@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import process from 'node:process'
-import { bootMountPoint, listDisks, usageOf } from '../src/disks'
+import { bootMountPoint, listDisks, parseMacMounts, readMountTable, usageOf } from '../src/disks'
 
 /**
  * Mounted volumes, and how full they are.
@@ -97,6 +97,54 @@ describe('listDisks', () => {
   it('leaves out volumes too small to be storage', async () => {
     for (const disk of await listDisks())
       expect(disk.totalBytes).toBeGreaterThanOrEqual(1024 ** 3)
+  })
+})
+
+/**
+ * Recovery and every simulator runtime were listed as disks. They are images
+ * the OS mounts for itself, built full, so each one read as a volume that had
+ * run out of space and dragged the health score down with it.
+ */
+describe('parseMacMounts', () => {
+  const table = [
+    '/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)',
+    'devfs on /dev (devfs, local, nobrowse)',
+    '/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled, nobrowse, protect, root data)',
+    '/dev/disk3s3 on /Volumes/Recovery (apfs, local, journaled, nobrowse)',
+    '/dev/disk5s1 on /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.3SwKDv (apfs, sealed, local, read-only, journaled, nobrowse)',
+    '/dev/disk7s1 on /Library/Developer/CoreSimulator/Volumes/iOS_22A3351 (apfs, local, nodev, nosuid, read-only, journaled, noowners, noatime)',
+    'map auto_home on /System/Volumes/Data/home (autofs, automounted, nobrowse)',
+    '/dev/disk8s1 on /Volumes/Photos on tour (2024) (apfs, local, nodev, nosuid, journaled, noowners)',
+    '//ada@nas.local/media on /Volumes/media (smbfs, nodev, nosuid, mounted by ada)',
+  ].join('\n')
+
+  it('keeps the boot volume and drives a person attached, and nothing else', () => {
+    expect(parseMacMounts(table)).toEqual([
+      { mountPoint: '/', filesystem: '/dev/disk3s1s1' },
+      { mountPoint: '/Volumes/Photos on tour (2024)', filesystem: '/dev/disk8s1' },
+      { mountPoint: '/Volumes/media', filesystem: '//ada@nas.local/media' },
+    ])
+  })
+
+  it.skipIf(process.platform !== 'darwin')('leaves out what this Mac marks as its own', async () => {
+    const own = spawnSync('/sbin/mount', { encoding: 'utf8' }).stdout.split('\n')
+      .filter(line => /[(,] ?nobrowse[,)]/.test(line))
+    for (const disk of await listDisks())
+      expect(own.some(line => line.includes(` on ${disk.mountPoint} (`)), disk.mountPoint).toBe(false)
+  })
+})
+
+/** A network drive that has gone away blocks `df` until it answers. */
+describe.skipIf(!POSIX)('readMountTable', () => {
+  it('gives up on a command that never answers', async () => {
+    const started = Date.now()
+    expect(await readMountTable(['sh', '-c', 'echo partial; sleep 5'], 150)).toBeNull()
+    expect(Date.now() - started).toBeLessThan(2000)
+  })
+
+  it('returns the output of one that does, and null for one that is missing', async () => {
+    expect(await readMountTable(['echo', 'hello'])).toBe('hello\n')
+    expect(await readMountTable(['system-cleaner-no-such-command-9f3a'])).toBeNull()
   })
 })
 

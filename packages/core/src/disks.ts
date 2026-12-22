@@ -1,7 +1,7 @@
 import type { DiskInfo } from './types'
 import * as fs from 'node:fs'
 import process from 'node:process'
-import { isWindows } from './platform'
+import { isMacOS, isWindows } from './platform'
 
 /**
  * Mounted volumes and how full they are, without a shell.
@@ -30,9 +30,8 @@ import { isWindows } from './platform'
  * its own reason to exist.
  *
  * So the sizes come from `statfs`, which answers about one filesystem and
- * cannot mix scopes, and `df` — where it is used at all — is reduced to
- * enumerating mount points and naming devices, which is the part `statfs`
- * cannot do.
+ * cannot mix scopes, and `df` or `mount` is reduced to enumerating mount
+ * points and naming devices, which is the part `statfs` cannot do.
  */
 
 /** Below this a volume is a recovery or boot partition, not storage. */
@@ -43,6 +42,11 @@ function isUninteresting(mountPoint: string): boolean {
   return mountPoint.startsWith('/System/Volumes/')
     || mountPoint === '/dev'
     || mountPoint.startsWith('/private/var/vm')
+    // Simulator runtimes and other sealed images the OS mounts for itself.
+    // They are read-only and built to be full, so each one read as a disk
+    // that had run out of space.
+    || mountPoint.startsWith('/private/var/run/com.apple.security.cryptexd/')
+    || mountPoint.startsWith('/Library/Developer/CoreSimulator/')
 }
 
 /**
@@ -54,6 +58,9 @@ function isUninteresting(mountPoint: string): boolean {
  * `statfsSync` would have held the whole agent.
  */
 const PROBE_TIMEOUT_MS = 2000
+
+/** How long the mount table itself may take. See {@link readMountTable}. */
+const MOUNT_TABLE_TIMEOUT_MS = 3000
 
 export interface VolumeUsage {
   totalBytes: number
@@ -115,30 +122,96 @@ interface Mount {
 }
 
 /**
- * The POSIX mount table, from `df` spawned directly.
+ * Run a command that lists mounts, for no longer than `timeoutMs`.
+ *
+ * `df` asks every filesystem for its sizes before it prints, so one network
+ * drive that has gone away blocks it, and with it every screen that shows a
+ * disk. The kill may not land while the process is stuck in the kernel, so the
+ * deadline is raced rather than trusted to end the read.
+ *
+ * Null when the command failed or ran out of time.
+ */
+export async function readMountTable(argv: string[], timeoutMs: number = MOUNT_TABLE_TIMEOUT_MS): Promise<string | null> {
+  try {
+    const proc = Bun.spawn(argv, { env: { ...process.env }, stdout: 'pipe', stderr: 'ignore' })
+    try {
+      return await withTimeout(
+        new Response(proc.stdout).text().then(async (stdout) => {
+          await proc.exited
+          return stdout
+        }),
+        timeoutMs,
+      )
+    }
+    catch {
+      try { proc.kill('SIGKILL') }
+      catch { /* Already gone. */ }
+      return null
+    }
+  }
+  catch {
+    return null
+  }
+}
+
+/**
+ * Interpret macOS `mount`, one `<device> on <path> (<type>, <flags>)` a line.
+ *
+ * `nobrowse` is the OS saying a volume is its own and should not be shown to
+ * people, which is how Recovery is told apart from a drive someone plugged in:
+ * both sit under `/Volumes`. The boot volume never carries it. Being read-only
+ * is not the test, because the sealed boot volume is read-only as well.
+ */
+export function parseMacMounts(stdout: string): Array<{ mountPoint: string, filesystem: string }> {
+  const mounts: Mount[] = []
+  const seen = new Set<string>()
+
+  for (const line of stdout.split('\n')) {
+    const match = /^(.+?) on (\/.*) \(([^()]*)\)$/.exec(line.trim())
+    if (!match)
+      continue
+    const [, filesystem, mountPoint, flags] = match
+    if (flags.split(', ').includes('nobrowse') || isUninteresting(mountPoint) || seen.has(filesystem))
+      continue
+
+    seen.add(filesystem)
+    mounts.push({ mountPoint, filesystem })
+  }
+
+  return mounts
+}
+
+/**
+ * The POSIX mount table, spawned directly.
  *
  * Directly, not through `exec`: the shell was the portability problem, not
- * `df`. And only the device and mount-point columns are read — the size
- * columns are the ones that disagree with themselves on APFS.
+ * the command. On macOS it is `mount`, which carries the flags that separate
+ * the OS's own volumes from storage and never waits for a network drive to
+ * answer. Elsewhere it is `df`, and only the device and mount-point columns
+ * are read — the size columns are the ones that disagree with themselves on
+ * APFS.
  *
- * `-P` is the whole reason this parses at all. The previous version ran plain
- * `df -k` while reading the mount point as the sixth column, which is the
- * POSIX layout `-P` produces. Without it macOS prints three inode columns
- * first, so every mount point came back as the string
+ * `-P` is the whole reason the `df` form parses at all. The previous version
+ * ran plain `df -k` while reading the mount point as the sixth column, which
+ * is the POSIX layout `-P` produces. Without it macOS prints three inode
+ * columns first, so every mount point came back as the string
  * `455008 702793320 0% /` — which matched none of the skip rules, was never
  * equal to `/`, and left `getPrimaryDiskInfo` silently falling back to
  * whichever volume happened to be listed first.
  */
 async function posixMounts(): Promise<Mount[]> {
-  let stdout: string
-  try {
-    const proc = Bun.spawn(['df', '-P', '-k'], { stdout: 'pipe', stderr: 'ignore' })
-    stdout = await new Response(proc.stdout).text()
-    await proc.exited
+  // The boot volume is there whatever the table says, and `usageOf` can size
+  // it without one.
+  const bootOnly: Mount[] = [{ mountPoint: '/', filesystem: '/' }]
+
+  if (isMacOS) {
+    const mounts = parseMacMounts(await readMountTable(['/sbin/mount']) ?? '')
+    return mounts.length > 0 ? mounts : bootOnly
   }
-  catch {
-    return []
-  }
+
+  const stdout = await readMountTable(['df', '-P', '-k'])
+  if (stdout === null)
+    return bootOnly
 
   const mounts: Mount[] = []
   const seen = new Set<string>()
