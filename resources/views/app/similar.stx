@@ -34,6 +34,8 @@
   scanStatus: '',
   scanProgress: '',
   scanProgressPath: '',
+  scanError: '',
+  scanNotice: '',
   scanned: false,
   supported: true,
   root: '',
@@ -49,17 +51,6 @@
   busy: false,
 
   init() { attachScanPage(this, 'similar'); },
-
-  post(endpoint, data) {
-    return fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data || {}),
-    }).then(function(r) {
-      if (!r.ok && r.status !== 400 && r.status !== 403 && r.status !== 409) throw new Error('HTTP ' + r.status);
-      return r.json();
-    });
-  },
 
   async pickRoot() {
     var picked = await window.nativeChooseFolder('Choose a folder to scan for similar images');
@@ -218,29 +209,18 @@
 
   dimensions(file) { return file.width + ' x ' + file.height; },
 
-  fmtBytes(b) {
-    if (!b || b <= 0) return '0 B';
-    if (b >= 1e12) return (b / 1e12).toFixed(2) + ' TB';
-    if (b >= 1e9) return (b / 1e9).toFixed(2) + ' GB';
-    if (b >= 1e6) return (b / 1e6).toFixed(1) + ' MB';
-    if (b >= 1e3) return (b / 1e3).toFixed(1) + ' KB';
-    return b + ' B';
-  },
+  fmtBytes(b) { return formatSize(b, 2); },
 
-  shortPath(p) {
-    if (!p || p.indexOf('/Users/') !== 0) return p;
-    var rest = p.slice(7);
-    var slash = rest.indexOf('/');
-    return '~' + (slash >= 0 ? rest.slice(slash) : '');
-  },
+  shortPath(p) { return homePath(p); },
 
   async deletePicked() {
     if (this.busy || this.selected.length === 0) return;
     var paths = this.selected.slice();
     var n = paths.length;
+    var hidden = filterNote(paths, this.extraPaths());
     if (!await window.nativeConfirm({
       title: 'Move ' + n + (n === 1 ? ' image' : ' images') + ' to the Trash?',
-      message: 'These are copies this scan judged similar to one it is keeping. They go to the Trash, so you can look before emptying it.',
+      message: 'These are copies this scan judged similar to one it is keeping. They take up ' + this.fmtBytes(this.selectedBytes()) + ' and go to the Trash, so you can look before emptying it.' + hidden,
       confirmLabel: 'Move to Trash',
       destructive: true,
       recoverable: true,
@@ -253,7 +233,7 @@
       finished: 'Similar images moved to the Trash',
       target: 'Similar Images',
       trash: true,
-    }, () => self.post('/api/delete-similar', { paths: paths })).then(function(r) {
+    }, () => postJson('/api/delete-similar', { paths: paths })).then(function(r) {
       self.busy = false;
       var gone = {};
       var removed = r.succeeded || [];

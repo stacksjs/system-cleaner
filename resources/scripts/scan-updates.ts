@@ -1,7 +1,14 @@
 import type { ScanKind } from '../../app/Workers/scan-jobs'
-import { activeScan, ScanSessions } from '../lib/scan-sessions'
+import { errorText } from '../lib/page-helpers'
+import { activeScan, foundAnything, ScanSessions } from '../lib/scan-sessions'
 
 const STREAM_IDLE_TIMEOUT_MS = 60_000
+
+/** The server's own reason for refusing, when it gave one. */
+async function refusal(response: Response): Promise<string> {
+  const body = await response.json().catch(() => null) as { error?: unknown } | null
+  return typeof body?.error === 'string' && body.error ? body.error : `HTTP ${response.status}`
+}
 
 /** Consume complete NDJSON records, including records split across network chunks. */
 async function streamMeasurements(endpoint: string, data: Record<string, unknown>, onUpdate: (sizes: Record<string, number>) => void) {
@@ -28,17 +35,17 @@ async function streamMeasurements(endpoint: string, data: Record<string, unknown
   }
   if (!response.ok || !response.body) {
     if (idleTimer) clearTimeout(idleTimer)
-    throw new Error(`Measurement failed (HTTP ${response.status})`)
+    throw new Error(await refusal(response))
   }
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let pending = ''
-  let result: { success?: boolean, complete?: boolean, sizes?: Record<string, number>, stale?: boolean, error?: string } | undefined
+  let result: { success?: boolean, complete?: boolean, sizes?: Record<string, number>, unmeasured?: string[], stale?: boolean, error?: string } | undefined
   const sizes: Record<string, number> = {}
   const handleLine = (line: string) => {
     const trimmed = line.trim()
     if (!trimmed) return
-    let record: { success?: boolean, complete?: boolean, sizes?: Record<string, number>, stale?: boolean, error?: string }
+    let record: { success?: boolean, complete?: boolean, sizes?: Record<string, number>, unmeasured?: string[], stale?: boolean, error?: string }
     try {
       record = JSON.parse(trimmed)
     }
@@ -86,9 +93,10 @@ const scanSessions = new ScanSessions(undefined, (session) => {
   if (session.parameters.backgroundRefresh) return
   const names = { tree: 'Disk Usage', 'large-files': 'Large Files', duplicates: 'Duplicates', similar: 'Similar Images' }
   const routes = { tree: '/app/disk', 'large-files': '/app/large-files', duplicates: '/app/duplicates', similar: '/app/similar' }
+  const failed = session.status === 'failed'
   void window.notifyIfAway({
-    title: `${names[session.kind]} scan finished`,
-    body: 'Your results are ready.',
+    title: `${names[session.kind]} scan ${failed ? 'could not finish' : 'finished'}`,
+    body: failed ? 'Open SystemCleaner to see why and try again.' : 'Your results are ready.',
     route: routes[session.kind],
     elapsedMs: (session.finishedAt ?? Date.now()) - (session.startedAt ?? Date.now()),
   })
@@ -97,7 +105,9 @@ type ScanPage = {
   $el: HTMLElement,
   scanning: boolean, cancelling: boolean, cancelled: boolean, scanId: string, scanStatus: string,
   scanProgress: string, scanProgressPath: string, scanStalled?: boolean,
-  scanRoot?: string, root?: string, customRoot?: string, minSizeMB?: number,
+  /** Why the last scan failed, or what a cancelled one left behind. */
+  scanError: string, scanNotice: string,
+  scanRoot?: string, root?: string, customRoot?: string, minSizeMB?: number, resultMinSizeMB?: number,
   threshold?: number, includeDependencies?: boolean, sortBy?: string, keeperRule?: string,
   selected?: string[], filter?: string, activeCategory?: string,
   scanned: boolean, applyResult: (result: Record<string, unknown>) => void,
@@ -106,7 +116,6 @@ type ScanPage = {
 const PRESET_ROOTS = new Set(['', 'Downloads', 'Desktop', 'Documents', 'Movies', 'Music', 'Pictures', 'Library'])
 const pageState = new Map<ScanKind, Record<string, unknown>>()
 const bindings = new Map<ScanKind, { owner: HTMLElement, detach: () => void }>()
-const failedToastShown = new Map<ScanKind, string>()
 window.addEventListener('stx:navigate', () => {
   for (const [kind, binding] of bindings) {
     if (binding.owner.isConnected) continue
@@ -146,12 +155,21 @@ function attachScanPage(page: ScanPage, kind: ScanKind): void {
     if (typeof session.parameters.minSizeMB === 'number') page.minSizeMB = session.parameters.minSizeMB
     if (typeof session.parameters.threshold === 'number') page.threshold = session.parameters.threshold
     if (typeof session.parameters.includeDependencies === 'boolean') page.includeDependencies = session.parameters.includeDependencies
-    const result = session.result ?? session.progress.snapshot
-    if (result) page.applyResult(result)
-    else if (page.scanning) {
-      page.applyResult({})
-      page.scanned = false
-    }
+    const failed = session.status === 'failed'
+    const before = failed || page.cancelled ? scanSessions.scanBefore(session) : undefined
+    const own = failed ? undefined : session.result ?? session.progress.snapshot
+    // A cancelled scan that found nothing is not a finding of nothing.
+    const result = before?.result ?? (page.cancelled && own && !foundAnything(own) ? undefined : own)
+    page.applyResult(result ?? {})
+    page.scanned = !!result
+    page.resultMinSizeMB = Number((before ?? session).parameters.minSizeMB) || page.minSizeMB
+    page.scanError = failed
+      ? `Could not finish scanning${before ? ', so these are the last results' : ''}. ${errorText(session.result?.error)}`
+      : ''
+    page.scanNotice = !page.cancelled ? ''
+      : before ? 'Scan cancelled, so these are the results from before.'
+        : result ? 'Scan cancelled. These are the results found before it stopped.'
+          : 'Scan cancelled before it found anything.'
     const elapsedMs = Math.max(0, (session.finishedAt ?? Date.now()) - (session.startedAt ?? Date.now()))
     const elapsed = Math.round(elapsedMs / 1000)
     const scannedCount = session.progress?.scanned ?? 0
@@ -176,13 +194,6 @@ function attachScanPage(page: ScanPage, kind: ScanKind): void {
       lastProgressAt = 0
       page.scanStalled = false
     }
-    if (session.status === 'failed' && typeof page.toast === 'function') {
-      const failKey = `${session.id || 'anon'}:${session.finishedAt ?? 0}`
-      if (failedToastShown.get(kind) !== failKey) {
-        failedToastShown.set(kind, failKey)
-        page.toast(String(session.result?.error || 'Scan failed'), 'error')
-      }
-    }
   })
   // STX's navigate event follows the content swap and precedes the next
   // route's setup. Detach that route's observer, never the shared scan itself.
@@ -193,10 +204,13 @@ function attachScanPage(page: ScanPage, kind: ScanKind): void {
   } })
 }
 function startScanPage(page: ScanPage, kind: ScanKind, parameters: Record<string, unknown>): void {
-  void scanSessions.start(kind, parameters).catch(error => page.toast(error.message || 'Could not start scan', 'error'))
+  void scanSessions.start(kind, parameters).catch((error) => {
+    // A scan that began and then failed has already said so.
+    if (!page.scanning && !page.scanError) page.scanError = `Could not start scanning. ${errorText(error)}`
+  })
 }
 function cancelScanPage(page: ScanPage, kind: ScanKind): void {
-  void scanSessions.cancel(kind).catch(error => page.toast(error.message || 'Could not cancel scan', 'error'))
+  void scanSessions.cancel(kind).catch(error => page.toast(`Could not cancel the scan. ${errorText(error)}`, 'error'))
 }
 
 /** Consume progressive NDJSON scan records (progress, batches, and completion). */
@@ -245,7 +259,7 @@ async function streamScanRecords(
   if (!response.ok) {
     if (idleTimer) clearTimeout(idleTimer)
     externalSignal?.removeEventListener('abort', onExternalAbort)
-    throw new Error(`HTTP ${response.status}`)
+    throw new Error(await refusal(response))
   }
 
   const contentType = response.headers.get('content-type') || ''

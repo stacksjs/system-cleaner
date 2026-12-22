@@ -12,6 +12,7 @@
   sortBy: 'size-desc',
   includeDependencies: false,
   minSizeMB: 100,
+  resultMinSizeMB: 100,
   scanRoot: '',
   customRoot: '',
   matched: 0,
@@ -27,6 +28,8 @@
   scanProgress: '',
   scanProgressPath: '',
   scanStalled: false,
+  scanError: '',
+  scanNotice: '',
   scanned: false,
   deleting: false,
   lifetimeFreed: '0 B',
@@ -37,21 +40,9 @@
     attachScanPage(this, 'large-files');
   },
 
-  post(endpoint, data) {
-    return fetch(endpoint, {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data || {}),
-    }).then(function(r) {
-      if (!r.ok && r.status !== 409 && r.status !== 403) throw new Error('HTTP ' + r.status);
-      return r.json();
-    });
-  },
-
   refreshHistory() {
     var self = this;
-    this.post('/api/cleanup-history').then(function(r) {
+    postJson('/api/cleanup-history').then(function(r) {
       if (!r.success) return;
       self.lifetimeFreed = r.lifetimeFreedFormatted;
       self.runCount = r.runCount;
@@ -182,14 +173,15 @@
     var paths = this.selected.slice();
     var count = paths.length;
     var size = this.fmtBytes(this.selectedBytes());
+    var hidden = filterNote(paths, this.visible().map(function(f) { return f.path; }));
     var permanent = mode === 'permanent';
     if (!await window.nativeConfirm({
       title: permanent
         ? 'Permanently delete ' + count + ' item' + (count === 1 ? '' : 's') + '?'
         : 'Move ' + count + ' item' + (count === 1 ? '' : 's') + ' to the Trash?',
-      message: permanent
+      message: (permanent
         ? size + ' is freed immediately and cannot be recovered.'
-        : size + ' moves to the Trash. You can put the items back from Finder.',
+        : size + ' moves to the Trash. You can put the items back from Finder.') + hidden,
       confirmLabel: permanent ? 'Delete' : 'Move to Trash',
       destructive: permanent,
       recoverable: !permanent,
@@ -202,7 +194,7 @@
       finished: permanent ? 'Large files deleted' : 'Large files moved to the Trash',
       target: 'Large Files',
       trash: !permanent,
-    }, () => self.post('/api/bulk-delete', { paths: paths, mode: mode, source: 'large-files' }))
+    }, () => postJson('/api/bulk-delete', { paths: paths, mode: mode, source: 'large-files' }))
       .then(function(r) {
         self.deleting = false;
         var gone = {};
@@ -223,15 +215,19 @@
   toggleProtect(file) {
     var self = this;
     var endpoint = file.protected ? '/api/unprotect-path' : '/api/protect-path';
-    this.post(endpoint, { path: file.path, reason: 'Marked from Large Files' }).then(function(r) {
-      if (!r.success) { self.toast('Could not update protection', 'error'); return; }
+    postJson(endpoint, { path: file.path, reason: 'Marked from Large Files' }).then(function() {
       var next = !file.protected;
-      self.files = self.files.map(function(f) {
-        return f.path === file.path ? Object.assign({}, f, { protected: next }) : f;
-      });
-      if (next) self.selected = self.selected.filter(function(p) { return p !== file.path; });
+      self.showProtected([file.path], next);
       self.toast(next ? 'Protected ' + file.name : 'Unprotected ' + file.name, 'success');
-    }).catch(function() { self.toast('Could not update protection', 'error'); });
+    }).catch(function(err) { self.toast('Could not update protection. ' + errorText(err), 'error'); });
+  },
+
+  showProtected(paths, isProtected) {
+    this.files = this.files.map(function(f) {
+      return paths.indexOf(f.path) !== -1 ? Object.assign({}, f, { protected: isProtected }) : f;
+    });
+    if (isProtected) this.selected = this.selected.filter(function(p) { return paths.indexOf(p) === -1; });
+    window.scanSessions.setProtected(paths, isProtected);
   },
 
   protectSelected() {
@@ -239,29 +235,19 @@
     var self = this;
     var paths = this.selected.slice();
     Promise.all(paths.map(function(p) {
-      return self.post('/api/protect-path', { path: p, reason: 'Marked from Large Files' })
-        .then(function(r) { return { path: p, ok: !!(r && r.success) }; })
-        .catch(function() { return { path: p, ok: false }; });
+      return postJson('/api/protect-path', { path: p, reason: 'Marked from Large Files' })
+        .then(function() { return { path: p }; })
+        .catch(function(err) { return { path: p, error: errorText(err) }; });
     })).then(function(results) {
-      var marked = {};
-      var okCount = 0;
-      var failCount = 0;
-      results.forEach(function(item) {
-        if (item.ok) { marked[item.path] = true; okCount++; }
-        else failCount++;
-      });
-      if (okCount > 0) {
-        self.files = self.files.map(function(f) {
-          return marked[f.path] ? Object.assign({}, f, { protected: true }) : f;
-        });
-        self.selected = self.selected.filter(function(p) { return !marked[p]; });
-      }
-      if (failCount === 0) {
-        self.toast('Protected ' + okCount + (okCount === 1 ? ' item' : ' items'), 'success');
-      } else if (okCount > 0) {
-        self.toast('Protected ' + okCount + ', failed on ' + failCount + (failCount === 1 ? ' item' : ' items'), 'error');
+      var marked = results.filter(function(item) { return !item.error; }).map(function(item) { return item.path; });
+      var failed = results.filter(function(item) { return item.error; });
+      if (marked.length > 0) self.showProtected(marked, true);
+      if (failed.length === 0) {
+        self.toast('Protected ' + marked.length + (marked.length === 1 ? ' item' : ' items'), 'success');
+      } else if (marked.length > 0) {
+        self.toast('Protected ' + marked.length + ', failed on ' + failed.length + (failed.length === 1 ? ' item' : ' items') + '. ' + failed[0].error, 'error');
       } else {
-        self.toast('Could not protect selected items', 'error');
+        self.toast('Could not protect the selected items. ' + failed[0].error, 'error');
       }
     });
   },
@@ -285,12 +271,7 @@
     });
   },
 
-  shortPath(p) {
-    if (!p || p.indexOf('/Users/') !== 0) return p;
-    var rest = p.slice(7);
-    var slash = rest.indexOf('/');
-    return '~' + (slash >= 0 ? rest.slice(slash) : '');
-  },
+  shortPath(p) { return homePath(p); },
 
   fmtDate(value) {
     if (!value) return '-';
@@ -299,14 +280,7 @@
     return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
   },
 
-  fmtBytes(b) {
-    if (!b) return '0 B';
-    if (b >= 1e12) return (b/1e12).toFixed(1)+' TB';
-    if (b >= 1e9) return (b/1e9).toFixed(1)+' GB';
-    if (b >= 1e6) return (b/1e6).toFixed(1)+' MB';
-    if (b >= 1e3) return (b/1e3).toFixed(1)+' KB';
-    return b+' B';
-  },
+  fmtBytes(b) { return formatSize(b); },
 
   toast(msg, type) {
     if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Large Files' });

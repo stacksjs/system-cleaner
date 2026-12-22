@@ -1,8 +1,84 @@
-import type { ScanKind, ScanSession } from '../../app/Workers/scan-jobs'
+import type { ScanKind, ScanResult, ScanSession } from '../../app/Workers/scan-jobs'
+import { extraCopyBytes } from './duplicate-totals'
+import { formatSize } from './page-helpers'
 
 const endpoints: Record<ScanKind, string> = { tree: '/api/disk-scan', 'large-files': '/api/large-files', duplicates: '/api/duplicates-scan', similar: '/api/similar-images-scan' }
 type ScanFetch = (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => ReturnType<typeof fetch>
+const MAX_POLL_FAILURES = 6
+export function foundAnything(result: ScanResult): boolean {
+  const rows = result.files ?? result.groups
+  return Array.isArray(rows) && rows.length > 0
+}
 export const activeScan = (session: ScanSession) => ['queued', 'running', 'cancelling'].includes(session.status)
+
+type Matcher = (path: string) => boolean
+
+/** `result` without the matching paths and with its totals recounted, or null when none of them are in it. */
+function withoutPaths(kind: ScanKind, result: ScanResult, matches: Matcher): ScanResult | null {
+  const res = { ...result }
+  let changed = false
+  if (kind === 'large-files' && Array.isArray(res.files)) {
+    const prev = res.files as Array<{ path: string, sizeBytes?: number }>
+    let removedBytes = 0
+    const kept = prev.filter((f) => {
+      if (matches(f.path)) {
+        removedBytes += Number(f.sizeBytes || 0)
+        changed = true
+        return false
+      }
+      return true
+    })
+    if (changed) {
+      res.files = kept
+      res.matched = Math.max(kept.length, Number(res.matched || 0) - (prev.length - kept.length))
+      res.totalBytes = Math.max(0, Number(res.totalBytes || 0) - removedBytes)
+    }
+  }
+  else if (kind === 'duplicates' && Array.isArray(res.groups)) {
+    const prev = res.groups as Array<{ sizeBytes?: number, count?: number, wastedBytes?: number, wastedFormatted?: string, wastedIsUpperBound?: boolean, files: Array<{ path: string, sizeBytes?: number, freeableBytes?: number, keep?: boolean }> }>
+    const nextGroups = prev.map((g) => {
+      const surviving = g.files.filter(f => !matches(f.path))
+      if (surviving.length !== g.files.length) changed = true
+      if (surviving.length < 2) return null
+      const fixedFiles = surviving.some(f => f.keep)
+        ? surviving
+        : surviving.map((f, idx) => (idx === 0 ? { ...f, keep: true } : f))
+      const wastedBytes = extraCopyBytes(fixedFiles, g.sizeBytes)
+      return { ...g, count: fixedFiles.length, wastedBytes, wastedFormatted: formatSize(wastedBytes), files: fixedFiles }
+    }).filter((g): g is NonNullable<typeof g> => g !== null)
+    if (changed) {
+      const duplicateCount = nextGroups.reduce((sum, g) => sum + Math.max(0, g.files.length - 1), 0)
+      const wastedBytes = nextGroups.reduce((sum, g) => sum + Number(g.wastedBytes || 0), 0)
+      res.groups = nextGroups
+      res.groupCount = nextGroups.length
+      res.duplicateCount = duplicateCount
+      res.wastedBytes = wastedBytes
+      res.wastedFormatted = formatSize(wastedBytes)
+      res.wastedIsUpperBound = nextGroups.some(g => g.wastedIsUpperBound)
+    }
+  }
+  else if (kind === 'similar' && Array.isArray(res.groups)) {
+    const prev = res.groups as Array<{ keeperPath?: string, count?: number, wastedBytes?: number, wastedFormatted?: string, files: Array<{ path: string, sizeBytes?: number }> }>
+    const nextGroups = prev.map((g) => {
+      const surviving = g.files.filter(f => !matches(f.path))
+      if (surviving.length !== g.files.length) changed = true
+      if (surviving.length < 2) return null
+      const keeper = surviving.find(f => f.path === g.keeperPath) ?? surviving[0]
+      const totalGroupBytes = surviving.reduce((sum, f) => sum + Number(f.sizeBytes || 0), 0)
+      const wastedBytes = Math.max(0, totalGroupBytes - Number(keeper?.sizeBytes || 0))
+      return { ...g, keeperPath: keeper?.path ?? g.keeperPath, count: surviving.length, wastedBytes, wastedFormatted: formatSize(wastedBytes), files: surviving }
+    }).filter((g): g is NonNullable<typeof g> => g !== null)
+    if (changed) {
+      const grouped = nextGroups.reduce((sum, g) => sum + g.files.length, 0)
+      const totalWastedBytes = nextGroups.reduce((sum, g) => sum + Number(g.wastedBytes || 0), 0)
+      res.groups = nextGroups
+      res.grouped = grouped
+      res.totalWastedBytes = totalWastedBytes
+      res.totalWastedFormatted = formatSize(totalWastedBytes)
+    }
+  }
+  return changed ? res : null
+}
 
 /** Agent sessions outlive routes; one client owns polling for every attached view. */
 export class ScanSessions {
@@ -14,20 +90,35 @@ export class ScanSessions {
   private cancelling = new Set<string>()
   private generation = 0
   private consecutivePollFailures = 0
+  /** The last list worth showing for each kind. A scan that fails or is cancelled must not take it away. */
+  private kept = new Map<ScanKind, Pick<ScanSession, 'id' | 'parameters'> & { result: ScanResult }>()
 
-  constructor(private request: ScanFetch = (input, init) => fetch(input, init), private onCompleted?: (session: ScanSession) => void) {}
+  constructor(private request: ScanFetch = (input, init) => fetch(input, init), private onFinished?: (session: ScanSession) => void) {}
 
   private emit(session: ScanSession): void {
     const previous = this.sessions.get(session.kind)
     this.sessions.set(session.kind, session)
-    if (previous?.id === session.id && activeScan(previous) && session.status === 'completed') {
-      try { this.onCompleted?.(session) }
+    const { kind, status, result } = session
+    if (kind !== 'tree' && result?.success && (status === 'completed' || (status === 'cancelled' && foundAnything(result) && (this.kept.get(kind)?.id ?? session.id) === session.id)))
+      this.kept.set(kind, { id: session.id, parameters: session.parameters, result })
+    if (previous?.id === session.id && activeScan(previous) && (status === 'completed' || status === 'failed')) {
+      try { this.onFinished?.(session) }
       catch {}
     }
     for (const listener of this.listeners.get(session.kind) ?? []) {
       try { listener(session) }
       catch {}
     }
+  }
+
+  /** An earlier scan than `session` whose results are still held, when there is one. */
+  scanBefore(session: ScanSession) {
+    const kept = this.kept.get(session.kind)
+    return kept && kept.id !== session.id ? kept : undefined
+  }
+
+  private fail(session: ScanSession, error: string): void {
+    this.emit({ ...session, status: 'failed', finishedAt: Date.now(), result: { success: false, error } })
   }
 
   subscribe(kind: ScanKind, listener: (session: ScanSession) => void): () => void {
@@ -46,7 +137,7 @@ export class ScanSessions {
     this.pending = (async () => {
       const knownResults: Record<string, string> = {}
       for (const [kind, existing] of this.sessions) {
-        if (!activeScan(existing) && existing.id && existing.result)
+        if (!activeScan(existing) && existing.id && existing.result?.success)
           knownResults[kind] = existing.resultVersion ? `${existing.id}:${existing.resultVersion}` : existing.id
       }
       const response = await this.post('/api/scan-state', Object.keys(knownResults).length ? { knownResults } : {}, 15_000)
@@ -68,8 +159,17 @@ export class ScanSessions {
         if (this.cancelling.has(session.id) && activeScan(session)) session.status = 'cancelling'
         this.emit(session)
       }
+      // The agent forgets its scans when it restarts, and would never report the end of this one.
+      for (const held of [...this.sessions.values()]) {
+        if (held.id && activeScan(held) && !scans.some(scan => scan.kind === held.kind))
+          this.fail(held, 'The scan stopped because SystemCleaner restarted.')
+      }
     })().catch((err) => {
-      this.consecutivePollFailures = Math.min(this.consecutivePollFailures + 1, 6)
+      this.consecutivePollFailures = Math.min(this.consecutivePollFailures + 1, MAX_POLL_FAILURES)
+      if (this.consecutivePollFailures === MAX_POLL_FAILURES) {
+        for (const held of [...this.sessions.values()].filter(activeScan))
+          this.fail(held, 'SystemCleaner stopped answering.')
+      }
       throw err
     }).finally(() => {
       this.pending = undefined
@@ -103,7 +203,7 @@ export class ScanSessions {
     catch (error) {
       this.awaitingStart.delete(kind)
       const session = this.sessions.get(kind)
-      if (session && !session.id) this.emit({ ...session, status: 'failed', finishedAt: Date.now(), result: { success: false, error: error instanceof Error ? error.message : 'Scan failed' } })
+      if (session && !session.id) this.fail(session, error instanceof Error ? error.message : 'Scan failed')
       throw error
     }
   }
@@ -133,82 +233,33 @@ export class ScanSessions {
       const norm = candidate.replace(/[\\/]+$/, '') || candidate
       return removed.some(target => norm === target || norm.startsWith(`${target}/`) || norm.startsWith(`${target}\\`))
     }
-    const fmt = (bytes: number) => {
-      if (!bytes) return '0 B'
-      if (bytes >= 1e12) return `${(bytes / 1e12).toFixed(1)} TB`
-      if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`
-      if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`
-      if (bytes >= 1e3) return `${(bytes / 1e3).toFixed(1)} KB`
-      return `${bytes} B`
-    }
+    // The agent drops the same paths and moves its version on too.
+    this.rewrite((kind, result) => withoutPaths(kind, result, matches), true)
+  }
 
+  /** Remember a protection change in the held results, so it is still there when the screen is reopened. */
+  setProtected(paths: string[], isProtected: boolean): void {
+    const changed = new Set(paths)
+    this.rewrite((_kind, result) => {
+      const files = result.files as Array<{ path: string, protected?: boolean }> | undefined
+      if (!Array.isArray(files) || !files.some(file => changed.has(file.path))) return null
+      return { ...result, files: files.map(file => changed.has(file.path) ? { ...file, protected: isProtected } : file) }
+    }, false)
+  }
+
+  private rewrite(change: (kind: ScanKind, result: ScanResult) => ScanResult | null, bumpVersion: boolean): void {
+    for (const [kind, kept] of this.kept) {
+      const result = change(kind, kept.result)
+      if (!result) continue
+      this.kept.set(kind, { ...kept, result })
+      const session = this.sessions.get(kind)
+      if (session && session.id !== kept.id && (session.status === 'failed' || session.status === 'cancelled')) this.emit(session)
+    }
     for (const [kind, session] of this.sessions) {
       if (activeScan(session) || !session.result) continue
-      const res = { ...session.result }
-      let changed = false
-      if (kind === 'large-files' && Array.isArray(res.files)) {
-        const prev = res.files as Array<{ path: string, sizeBytes?: number }>
-        let removedBytes = 0
-        const kept = prev.filter((f) => {
-          if (matches(f.path)) {
-            removedBytes += Number(f.sizeBytes || 0)
-            changed = true
-            return false
-          }
-          return true
-        })
-        if (changed) {
-          res.files = kept
-          res.matched = Math.max(kept.length, Number(res.matched || 0) - (prev.length - kept.length))
-          res.totalBytes = Math.max(0, Number(res.totalBytes || 0) - removedBytes)
-        }
-      }
-      else if (kind === 'duplicates' && Array.isArray(res.groups)) {
-        const prev = res.groups as Array<{ sizeBytes?: number, count?: number, wastedBytes?: number, wastedFormatted?: string, files: Array<{ path: string, sizeBytes?: number, keep?: boolean }> }>
-        const nextGroups = prev.map((g) => {
-          const surviving = g.files.filter(f => !matches(f.path))
-          if (surviving.length !== g.files.length) changed = true
-          if (surviving.length < 2) return null
-          const fixedFiles = surviving.some(f => f.keep)
-            ? surviving
-            : surviving.map((f, idx) => (idx === 0 ? { ...f, keep: true } : f))
-          const sizeBytes = Number(g.sizeBytes ?? surviving[0]?.sizeBytes ?? 0)
-          const wastedBytes = sizeBytes * (fixedFiles.length - 1)
-          return { ...g, count: fixedFiles.length, wastedBytes, wastedFormatted: fmt(wastedBytes), files: fixedFiles }
-        }).filter((g): g is NonNullable<typeof g> => g !== null)
-        if (changed) {
-          const duplicateCount = nextGroups.reduce((sum, g) => sum + Math.max(0, g.files.length - 1), 0)
-          const wastedBytes = nextGroups.reduce((sum, g) => sum + Number(g.wastedBytes || 0), 0)
-          res.groups = nextGroups
-          res.groupCount = nextGroups.length
-          res.duplicateCount = duplicateCount
-          res.wastedBytes = wastedBytes
-          res.wastedFormatted = fmt(wastedBytes)
-        }
-      }
-      else if (kind === 'similar' && Array.isArray(res.groups)) {
-        const prev = res.groups as Array<{ keeperPath?: string, count?: number, wastedBytes?: number, wastedFormatted?: string, files: Array<{ path: string, sizeBytes?: number }> }>
-        const nextGroups = prev.map((g) => {
-          const surviving = g.files.filter(f => !matches(f.path))
-          if (surviving.length !== g.files.length) changed = true
-          if (surviving.length < 2) return null
-          const keeper = surviving.find(f => f.path === g.keeperPath) ?? surviving[0]
-          const totalGroupBytes = surviving.reduce((sum, f) => sum + Number(f.sizeBytes || 0), 0)
-          const wastedBytes = Math.max(0, totalGroupBytes - Number(keeper?.sizeBytes || 0))
-          return { ...g, keeperPath: keeper?.path ?? g.keeperPath, count: surviving.length, wastedBytes, wastedFormatted: fmt(wastedBytes), files: surviving }
-        }).filter((g): g is NonNullable<typeof g> => g !== null)
-        if (changed) {
-          const grouped = nextGroups.reduce((sum, g) => sum + g.files.length, 0)
-          const totalWastedBytes = nextGroups.reduce((sum, g) => sum + Number(g.wastedBytes || 0), 0)
-          res.groups = nextGroups
-          res.grouped = grouped
-          res.totalWastedBytes = totalWastedBytes
-          res.totalWastedFormatted = fmt(totalWastedBytes)
-        }
-      }
-      if (changed) {
-        this.emit({ ...session, result: res, resultVersion: (session.resultVersion ?? 0) + 1 })
-      }
+      const result = change(kind, session.result)
+      if (!result) continue
+      this.emit({ ...session, result, ...(bumpVersion ? { resultVersion: (session.resultVersion ?? 0) + 1 } : {}) })
     }
   }
 
@@ -228,14 +279,10 @@ export class ScanSessions {
         body: JSON.stringify(data),
         ...(controller ? { signal: controller.signal } : {}),
       })
-      if (!response.ok && ![400, 403, 409].includes(response.status)) throw new Error(`HTTP ${response.status}`)
-      let body: Record<string, unknown>
-      try {
-        body = await response.json() as Record<string, unknown>
-      }
-      catch {
-        throw new Error(`Invalid response from ${endpoint} (HTTP ${response.status})`)
-      }
+      const body = await response.json().catch(() => null) as Record<string, unknown> | null
+      if (!response.ok && ![400, 403, 409].includes(response.status))
+        throw new Error(typeof body?.error === 'string' && body.error ? body.error : `HTTP ${response.status}`)
+      if (!body) throw new Error(`Invalid response from ${endpoint} (HTTP ${response.status})`)
       return { ...body, status: response.status } as Record<string, any>
     }
     finally {

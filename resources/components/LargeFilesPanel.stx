@@ -26,7 +26,7 @@
     <div class='card-detail'>
       <span x-show='!scanned' x-text="scanning ? 'Looking for large files…' : 'No scan yet'">No scan yet</span>
       <span x-show='scanned' x-cloak>
-        <span class='num-cell' x-text='matched'>0</span> items over <span x-text='minSizeMB'>100</span> MB
+        <span class='num-cell' x-text='matched'>0</span> items over <span x-text='resultMinSizeMB'>100</span> MB
       </span>
       <span x-show='truncated' class='badge badge-orange' style='margin-left: var(--space-tight);'>partial scan</span>
     </div>
@@ -112,15 +112,24 @@
     @click='cancelScan()' :disabled='cancelling || !scanId' x-text="cancelling ? 'Cancelling…' : 'Cancel Scan'">Cancel Scan</button>
 </div>
 
-<div class='lf-live-status' role='status' x-show='cancelled' x-cloak>Scan cancelled. Results found so far are kept. <span x-text='scanProgress'></span></div>
+<div class='sc-err' role='alert' x-show='scanError' x-cloak>
+  <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+  <span x-text='scanError'></span>
+  <button type='button' class='btn btn-sm' style='margin-left: auto;' :disabled='scanning' @click='scan()'>Try Again</button>
+</div>
+
+<div class='lf-live-status' role='status' x-show='cancelled' x-cloak>
+  <span x-text='scanNotice'></span>
+  <button type='button' class='btn btn-sm' @click='scan()'>Try Again</button>
+</div>
 
 <!-- Category chips -->
 <div class='lf-chips' x-show='files.length > 0' x-cloak>
-  <button class='tab' :class="activeCategory === '' ? 'btn-active' : ''" @click="activeCategory = ''">
+  <button class='tab' :class="activeCategory === '' ? 'btn-active' : ''" :aria-pressed="activeCategory === ''" @click="activeCategory = ''">
     All (<span x-text='files.length'>0</span>)
   </button>
   <template x-for='group in categoryGroups()' :key='group.category'>
-    <button class='tab' :class="activeCategory === group.category ? 'btn-active' : ''" @click='activeCategory = group.category'>
+    <button class='tab' :class="activeCategory === group.category ? 'btn-active' : ''" :aria-pressed="activeCategory === group.category" @click='activeCategory = group.category'>
       <span x-text='group.label'>Category</span> (<span x-text='group.count'>0</span>)
     </button>
   </template>
@@ -224,7 +233,12 @@
             </div>
             <div class='item-path' :title='file.path' x-text='shortPath(file.path)'></div>
           </td>
-          <td class='num-cell' style='font-weight: 600;' x-text='file.sizeFormatted'></td>
+          <td class='num-cell'>
+            <span style='font-weight: 600;' x-text='file.sizeFormatted'></span>
+            <!-- A sparse disk image is far longer than the space it takes up. -->
+            <div class='item-sub' x-show='file.logicalFormatted && file.logicalFormatted !== file.sizeFormatted' x-cloak
+              title='The file is this big, but takes up less space on the disk.' x-text="'Full size ' + file.logicalFormatted"></div>
+          </td>
           <td class='dim num-cell' x-text='fmtDate(file.modifiedAt)'></td>
           <td class='action-cell'>
             <button class='btn btn-sm' @click='reveal(file.path)'>Reveal</button>
@@ -236,9 +250,9 @@
     </tbody>
   </table>
 
-  <div class='empty-state' x-show='scanned && !scanning && files.length === 0'>
+  <div class='empty-state' x-show='scanned && !scanning && !scanError && !cancelled && files.length === 0'>
       <span class='empty-mark'><span class='i-f7-doc-on-doc-fill' aria-hidden='true'></span></span>
-      <strong class='empty-title'>No files over <span x-text='minSizeMB'>100</span> MB</strong>
+      <strong class='empty-title'><span x-text="truncated ? 'Nothing found yet' : 'No files'">No files</span> over <span x-text='resultMinSizeMB'>100</span> MB</strong>
       <p class='empty-body'>Lower the minimum size or pick another folder to see more files.</p>
   </div>
   <div class='empty-state' x-show='scanned && !scanning && files.length > 0 && visible().length === 0' x-cloak>

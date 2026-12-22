@@ -19,7 +19,7 @@
   <div class='card'>
     <div class='card-label'>Reclaimable</div>
     <div class='card-value num-cell' :style="wastedBytes ? 'color: var(--green);' : ''"
-         x-text="scanned ? wastedFormatted : '-'">-</div>
+         x-text="scanned ? totalWaste() : '-'">-</div>
     <div class='card-detail'>
       <span x-show='!scanned'>No scan yet</span>
       <span x-show='scanned' x-cloak>
@@ -109,7 +109,16 @@
     @click='cancelScan()' :disabled='cancelling || !scanId' x-text="cancelling ? 'Cancelling…' : 'Cancel Scan'">Cancel Scan</button>
 </div>
 
-<div class='dp-hint' role='status' x-show='cancelled' x-cloak>Scan cancelled. Results found so far are kept. <span x-text='scanProgress'></span></div>
+<div class='sc-err' role='alert' x-show='scanError' x-cloak>
+  <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+  <span x-text='scanError'></span>
+  <button type='button' class='btn btn-sm' style='margin-left: auto;' :disabled='scanning' @click='scan()'>Try Again</button>
+</div>
+
+<div class='dp-hint' role='status' x-show='cancelled' x-cloak>
+  <span x-text='scanNotice'></span>
+  <button type='button' class='btn btn-sm' @click='scan()'>Try Again</button>
+</div>
 
 <div class='dp-bulkbar' x-show='selected.length > 0' x-cloak>
   <div class='dp-bulk-summary'>
@@ -185,7 +194,7 @@
         <div>
           <span class='tbl-title' x-text="group.files[0] ? group.files[0].name : 'Identical files'"></span>
           <span class='tbl-count'
-            x-text="group.count + ' copies · ' + group.sizeFormatted + ' each · ' + group.wastedFormatted + ' reclaimable'"></span>
+            x-text="group.count + ' copies · ' + group.sizeFormatted + ' each · ' + wasteLabel(group) + ' reclaimable'"></span>
         </div>
         <button class='btn btn-sm' @click='selectGroup(group)'>Select Extras</button>
       </div>
@@ -223,11 +232,11 @@
     </div>
   </template>
 
-  <div class='tbl-wrap' x-show='groups.length === 0'>
+  <div class='tbl-wrap' x-show='!scanning && !scanError && !cancelled && groups.length === 0'>
     <div class='empty-state'>
       <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
-      <strong class='empty-title'>No duplicates found</strong>
-      <p class='empty-body'>Nothing over <span x-text='minSizeMB'>1</span> MB in that folder has an identical copy.</p>
+      <strong class='empty-title' x-text="truncated ? 'No duplicates found yet' : 'No duplicates found'">No duplicates found</strong>
+      <p class='empty-body'>Nothing over <span x-text='minSizeMB'>1</span> MB in that folder has an identical copy<span x-show='truncated' x-cloak>, as far as this scan got</span>.</p>
     </div>
   </div>
   <div class='tbl-wrap' x-show='groups.length > 0 && visibleGroups().length === 0' x-cloak>

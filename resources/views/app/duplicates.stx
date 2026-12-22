@@ -28,6 +28,7 @@
   duplicateCount: 0,
   wastedBytes: 0,
   wastedFormatted: '0 B',
+  wastedIsUpperBound: false,
   scanned: false,
   scanning: false,
   cancelling: false,
@@ -49,30 +50,20 @@
   scanProgress: '',
   scanProgressPath: '',
   scanStalled: false,
+  scanError: '',
+  scanNotice: '',
 
   init() { attachScanPage(this, 'duplicates'); },
-
-  post(endpoint, data) {
-    return fetch(endpoint, {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data || {}),
-    }).then(function(r) {
-      if (!r.ok && r.status !== 403 && r.status !== 409) throw new Error('HTTP ' + r.status);
-      return r.json();
-    });
-  },
 
   scan() { startScanPage(this, 'duplicates', { minSizeMB: Number(this.minSizeMB), path: this.scanRoot, includeDependencies: !!this.includeDependencies }); },
   cancelScan() { cancelScanPage(this, 'duplicates'); },
 
   applyResult(r) {
-    this.groups = this.rankKeepers(r.groups || []);
+    this.wastedBytes = r.wastedBytes || 0;
+    this.wastedIsUpperBound = !!r.wastedIsUpperBound;
+    this.showGroups(this.rankKeepers(r.groups || []), r.groups || []);
     this.groupCount = r.groupCount || this.groups.length;
     this.duplicateCount = r.duplicateCount || 0;
-    this.wastedBytes = r.wastedBytes || 0;
-    this.wastedFormatted = r.wastedFormatted || '0 B';
     this.truncated = !!r.truncated;
     this.unreadableFolders = Number(r.unreadableFolders || 0);
     this.scanTime = r.scanTime || '';
@@ -82,7 +73,18 @@
     this.selected = this.selected.filter(function(p) { return present[p]; });
   },
 
+  showGroups(groups, previous) {
+    function waste(list) { return list.reduce(function(sum, g) { return sum + (g.wastedBytes || 0); }, 0); }
+    this.wastedBytes = Math.max(0, this.wastedBytes - waste(previous) + waste(groups));
+    this.wastedFormatted = this.fmtBytes(this.wastedBytes);
+    this.groups = groups;
+  },
+
+  totalWaste() { return this.wasteLabel({ wastedBytes: this.wastedBytes, wastedFormatted: this.wastedFormatted, wastedIsUpperBound: this.wastedIsUpperBound }); },
+  wasteLabel(item) { return (item.wastedIsUpperBound && item.wastedBytes > 0 ? 'up to ' : '') + item.wastedFormatted; },
+
   rankKeepers(groups) {
+    var self = this;
     var rule = this.keeperRule || 'oldest';
     return groups.map(function(g) {
       if (!g.files || g.files.length === 0) return g;
@@ -105,12 +107,13 @@
       var files = g.files.map(function(f) {
         return Object.assign({}, f, { keep: f.path === best.path });
       });
-      return Object.assign({}, g, { files: files });
+      var wasted = extraCopyBytes(files, g.sizeBytes);
+      return Object.assign({}, g, { files: files, wastedBytes: wasted, wastedFormatted: self.fmtBytes(wasted) });
     });
   },
 
   applyKeeperRule() {
-    this.groups = this.rankKeepers(this.groups);
+    this.showGroups(this.rankKeepers(this.groups), this.groups);
     var keepers = {};
     this.groups.forEach(function(g) {
       g.files.forEach(function(f) { if (f.keep) keepers[f.path] = true; });
@@ -185,12 +188,28 @@
     this.selected = this.selected.concat([p]);
   },
 
-  redundantPaths() {
-    var paths = [];
-    this.visibleGroups().forEach(function(g) {
-      g.files.forEach(function(f) { if (!f.keep) paths.push(f.path); });
+  keeperOf(group) {
+    var self = this;
+    var free = group.files.filter(function(f) { return !self.isOn(f.path); });
+    return free.find(function(f) { return f.keep; })
+      || free[0]
+      || group.files.find(function(f) { return f.keep; })
+      || group.files[0];
+  },
+  extrasOf(group) {
+    var keeper = this.keeperOf(group);
+    return group.files.filter(function(f) { return f !== keeper; }).map(function(f) { return f.path; });
+  },
+  groupsWithNothingKept() {
+    var self = this;
+    return this.groups.filter(function(g) {
+      return g.files.length > 0 && g.files.every(function(f) { return self.isOn(f.path); });
     });
-    return paths;
+  },
+
+  redundantPaths() {
+    var self = this;
+    return this.visibleGroups().reduce(function(paths, g) { return paths.concat(self.extrasOf(g)); }, []);
   },
 
   allDuplicatesSelected() {
@@ -230,7 +249,7 @@
   },
 
   selectGroup(group) {
-    var paths = group.files.filter(function(f) { return !f.keep; }).map(function(f) { return f.path; });
+    var paths = this.extrasOf(group);
     var touched = {};
     paths.forEach(function(p) { touched[p] = true; });
     var self = this;
@@ -246,23 +265,38 @@
     this.selected.forEach(function(p) { picked[p] = true; });
     var total = 0;
     this.groups.forEach(function(g) {
-      g.files.forEach(function(f) { if (picked[f.path]) total += f.sizeBytes; });
+      g.files.forEach(function(f) { if (picked[f.path]) total += (f.freeableBytes === undefined ? f.sizeBytes : f.freeableBytes) || 0; });
     });
     return total;
+  },
+  selectedIsUpperBound() {
+    var self = this;
+    return this.groups.some(function(g) { return g.wastedIsUpperBound && g.files.some(function(f) { return self.isOn(f.path); }); });
   },
 
   async remove(mode) {
     if (this.scanning || this.deleting || this.selected.length === 0) return;
+    if (this.groupsWithNothingKept().length > 0) {
+      this.toast('Every copy of a file is selected. Leave one copy of each unticked.', 'error');
+      return;
+    }
     var paths = this.selected.slice();
+    var picked = {};
+    paths.forEach(function(p) { picked[p] = true; });
+    var groups = this.groups
+      .filter(function(g) { return g.files.some(function(f) { return picked[f.path]; }); })
+      .map(function(g) { return g.files.map(function(f) { return f.path; }); });
     var count = paths.length;
     var size = this.fmtBytes(this.selectedBytes());
+    var most = this.selectedIsUpperBound() ? 'Up to ' : '';
+    var hidden = filterNote(paths, this.visibleGroups().reduce(function(all, g) { return all.concat(g.files.map(function(f) { return f.path; })); }, []));
     var permanent = mode === 'permanent';
 
     if (!await window.nativeConfirm({
       title: permanent
         ? 'Permanently delete ' + count + (count === 1 ? ' copy?' : ' copies?')
         : 'Move ' + count + (count === 1 ? ' copy' : ' copies') + ' to the Trash?',
-      message: 'Every group keeps one copy. ' + size + (permanent ? ' is freed immediately and cannot be recovered.' : ' moves to the Trash. You can put the items back from Finder.'),
+      message: 'Every group keeps one copy. ' + (permanent ? most + size + ' is freed immediately. The copies cannot be recovered.' : size + ' moves to the Trash. You can put the items back from Finder.') + hidden,
       confirmLabel: permanent ? 'Delete' : 'Move to Trash',
       destructive: permanent,
       recoverable: !permanent,
@@ -275,33 +309,24 @@
       finished: permanent ? 'Duplicate files deleted' : 'Duplicate files moved to the Trash',
       target: 'Duplicate Files',
       trash: !permanent,
-    }, () => self.post('/api/bulk-delete', { paths: paths, mode: mode, source: 'duplicates' })).then(function(r) {
+    }, () => postJson('/api/bulk-delete', { paths: paths, mode: mode, source: 'duplicates', groups: groups })).then(function(r) {
       self.deleting = false;
       var gone = {};
       var removed = r.succeeded || [];
       removed.forEach(function(p) { gone[p] = true; });
 
-      self.groups = self.rankKeepers(
+      self.showGroups(self.rankKeepers(
         self.groups
           .map(function(g) {
             var surviving = g.files.filter(function(f) { return !gone[f.path]; });
-            var size = g.sizeBytes || (surviving[0] ? surviving[0].sizeBytes : 0) || 0;
-            var groupWaste = size * Math.max(0, surviving.length - 1);
-            return Object.assign({}, g, {
-              files: surviving,
-              count: surviving.length,
-              wastedBytes: groupWaste,
-              wastedFormatted: self.fmtBytes(groupWaste),
-            });
+            return Object.assign({}, g, { files: surviving, count: surviving.length });
           })
           .filter(function(g) { return g.files.length > 1; })
-      );
+      ), self.groups);
 
       self.selected = self.selected.filter(function(p) { return !gone[p]; });
       self.groupCount = self.groups.length;
       self.duplicateCount = self.groups.reduce(function(sum, g) { return sum + Math.max(0, g.files.length - 1); }, 0);
-      self.wastedBytes = self.groups.reduce(function(sum, g) { return sum + (g.wastedBytes || 0); }, 0);
-      self.wastedFormatted = self.fmtBytes(self.wastedBytes);
       if (removed.length > 0 && window.scanSessions && typeof window.scanSessions.pruneDeleted === 'function')
         window.scanSessions.pruneDeleted(removed);
 
@@ -310,12 +335,7 @@
 
   reveal(p) { revealPath(p); },
 
-  shortPath(p) {
-    if (!p || p.indexOf('/Users/') !== 0) return p;
-    var rest = p.slice(7);
-    var slash = rest.indexOf('/');
-    return '~' + (slash >= 0 ? rest.slice(slash) : '');
-  },
+  shortPath(p) { return homePath(p); },
 
   fmtDate(value) {
     if (!value) return '-';
@@ -324,14 +344,7 @@
     return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
   },
 
-  fmtBytes(b) {
-    if (!b) return '0 B';
-    if (b >= 1e12) return (b/1e12).toFixed(1)+' TB';
-    if (b >= 1e9) return (b/1e9).toFixed(1)+' GB';
-    if (b >= 1e6) return (b/1e6).toFixed(1)+' MB';
-    if (b >= 1e3) return (b/1e3).toFixed(1)+' KB';
-    return b+' B';
-  },
+  fmtBytes(b) { return formatSize(b); },
 
   toast(msg, type) {
     if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Duplicates' });
