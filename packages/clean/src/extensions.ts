@@ -1,8 +1,8 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { HOME, formatBytes, safeStat } from '@system-cleaner/core'
+import { formatBytes, safeStat } from '@system-cleaner/core'
 import type { ExtensionInfo } from './browser'
-import { blockedByRunningBrowser, getAllExtensions, runningBrowsers } from './browser'
+import { blockedByRunningBrowser, chromiumRoots, firefoxRoots, getAllExtensions, isGeckoBrowser, runningBrowsers } from './browser'
 
 /**
  * Removing a browser extension from disk.
@@ -29,13 +29,18 @@ import { blockedByRunningBrowser, getAllExtensions, runningBrowsers } from './br
  *     {@link ExtensionRemovalTarget.mayReturn} says which ones those are.
  */
 
-/** The roots an extension is allowed to live under, per browser. */
-const EXTENSION_ROOTS: Record<string, string[]> = {
-  Chrome: [path.join(HOME, 'Library/Application Support/Google/Chrome')],
-  Edge: [path.join(HOME, 'Library/Application Support/Microsoft Edge')],
-  Brave: [path.join(HOME, 'Library/Application Support/BraveSoftware/Brave-Browser')],
-  Arc: [path.join(HOME, 'Library/Application Support/Arc/User Data')],
-  Firefox: [path.join(HOME, 'Library/Application Support/Firefox/Profiles')],
+/**
+ * The roots an extension is allowed to live under, per browser.
+ *
+ * Derived from the tables the scan reads. A second list here had fallen
+ * behind, so extensions in Dia, Vivaldi and Opera were listed with a Remove
+ * button that always refused.
+ */
+function extensionRoots(browser: string): string[] {
+  return [
+    ...chromiumRoots().filter(root => root.browser === browser).map(root => root.base),
+    ...firefoxRoots().filter(root => root.browser === browser).map(root => root.profilesDir),
+  ]
 }
 
 /** Where each browser's own extensions page lives, and what to open it with. */
@@ -44,7 +49,11 @@ const EXTENSION_PAGES: Record<string, { app: string, url: string }> = {
   Edge: { app: 'Microsoft Edge', url: 'edge://extensions' },
   Brave: { app: 'Brave Browser', url: 'brave://extensions' },
   Arc: { app: 'Arc', url: 'chrome://extensions' },
+  Dia: { app: 'Dia', url: 'chrome://extensions' },
+  Vivaldi: { app: 'Vivaldi', url: 'vivaldi://extensions' },
+  Opera: { app: 'Opera', url: 'opera://extensions' },
   Firefox: { app: 'Firefox', url: 'about:addons' },
+  Zen: { app: 'Zen', url: 'about:addons' },
 }
 
 export function extensionsPage(browser: string): { app: string, url: string } | null {
@@ -70,12 +79,8 @@ export function isWebStoreId(extId: string): boolean {
  * claimed to have found it.
  */
 export function isExtensionPath(browser: string, target: string): boolean {
-  const roots = EXTENSION_ROOTS[browser]
-  if (!roots)
-    return false
-
   const resolved = path.resolve(target)
-  return roots.some(root => resolved.startsWith(`${root}${path.sep}`))
+  return extensionRoots(browser).some(root => resolved.startsWith(`${root}${path.sep}`))
 }
 
 /** Size of one extension on disk: a directory for Chromium, a file for Firefox. */
@@ -116,14 +121,6 @@ export function extensionSize(target: string): number {
   }
 
   return total
-}
-
-/** Every installed extension, with its size on disk. */
-export function sizeExtensions(extensions: ExtensionInfo[]): Record<string, number> {
-  const sizes: Record<string, number> = {}
-  for (const extension of extensions)
-    sizes[extension.id] = extensionSize(extension.path)
-  return sizes
 }
 
 export interface ExtensionRemovalTarget extends ExtensionInfo {
@@ -193,7 +190,7 @@ export async function removeExtensions(ids: string[]): Promise<ExtensionRemovalO
       // xpi behind it shows up as a broken add-on until it is pruned. Chromium
       // registers extensions in a MAC-protected file that must not be edited —
       // see the note at the top of this file.
-      if (extension.browser === 'Firefox')
+      if (isGeckoBrowser(extension.browser))
         pruneFirefoxRegistry(extension.path, extension.extId)
 
       outcome.freedBytes += size
@@ -201,7 +198,7 @@ export async function removeExtensions(ids: string[]): Promise<ExtensionRemovalO
         id: extension.id,
         name: extension.name,
         browser: extension.browser,
-        mayReturn: extension.browser !== 'Firefox' && isWebStoreId(extension.extId),
+        mayReturn: !isGeckoBrowser(extension.browser) && isWebStoreId(extension.extId),
       })
     }
     catch (err) {

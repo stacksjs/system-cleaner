@@ -265,7 +265,10 @@ export function scanChromeExtensions(): ExtensionInfo[] {
             if (description.startsWith('__MSG_')) description = ''
           }
           extensions.push({
-            id: `${browser.toLowerCase()}-${extId}`,
+            // The profile is part of the id: the same extension in two profiles
+            // is two installs, and removing one must not take the other.
+            id: `${browser.toLowerCase()}-${path.basename(profile)}-${extId}`,
+            profile: path.basename(profile),
             name,
             version: manifest.version || latestVer,
             description: description.slice(0, 120),
@@ -309,7 +312,8 @@ export function scanFirefoxExtensions(): ExtensionInfo[] {
           if (addon.type !== 'extension')
             continue
           extensions.push({
-            id: `${browser.toLowerCase()}-${addon.id}`,
+            id: `${browser.toLowerCase()}-${profile}-${addon.id}`,
+            profile,
             name: addon.defaultLocale?.name || addon.id,
             version: addon.version || '-',
             description: (addon.defaultLocale?.description || '').slice(0, 120),
@@ -342,6 +346,8 @@ export function getAllExtensions(): ExtensionInfo[] {
 
 export interface ExtensionInfo {
   id: string
+  /** The browser profile this copy is installed in. */
+  profile: string
   name: string
   version: string
   description: string

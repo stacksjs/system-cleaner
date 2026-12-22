@@ -58,6 +58,7 @@ import {
   cleanIncompleteDownloads,
   cleanPrivacyItems,
   dedupeNestedPaths,
+  isGeckoBrowser,
   emptyTrash,
   findDsStoreFiles,
   findIncompleteDownloads,
@@ -1610,7 +1611,7 @@ export default async function (router: Router) {
         sizeBytes: sizes ? sizes[extension.id] ?? 0 : null,
         // A Web Store extension in a sync account comes back at the next
         // launch. The UI has to be able to say which ones those are.
-        mayReturn: extension.browser !== 'Firefox' && isWebStoreId(extension.extId),
+        mayReturn: !isGeckoBrowser(extension.browser) && isWebStoreId(extension.extId),
       })),
       running,
       sizesPending: sizes === null,
