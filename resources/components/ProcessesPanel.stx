@@ -14,7 +14,7 @@
   <div class='card'>
     <div class='card-label'>Process memory</div>
     <div class='card-value'>{{ (totalMemUsed / 1000).toFixed(1) + ' GB' }}</div>
-    <div class='card-detail'>{{ processes.length + ' processes' }}</div>
+    <div class='card-detail'>{{ processes.length + ' processes listed below' }}</div>
   </div>
   <div class='card'>
     <div class='card-label'>System</div>
@@ -114,7 +114,8 @@
             <input type="checkbox" class="check"
               :disabled="p.isSystem"
               :checked="isOn(p.pid)"
-              @click="toggle(p.pid)" />
+              @click="toggle(p.pid)"
+              :aria-label="'Select ' + p.name + ', PID ' + p.pid" />
           </td>
           <td>
             <div class="item-name">{{ p.name }}</div>
@@ -140,7 +141,7 @@
               <span class="dim" style="font-size: 10px;">Protected</span>
             </template>
             <template x-if="!p.isSystem">
-              <button class="btn btn-danger btn-sm" data-native-kill-trigger data-sandbox-limit="processControl" data-sandbox-note="none" @click="confirmKill(p)">Kill</button>
+              <button class="btn btn-danger btn-sm" data-native-kill-trigger data-sandbox-limit="processControl" data-sandbox-note="none" :disabled="isKilling(p.pid)" :aria-busy="isKilling(p.pid)" @click="confirmKill(p)" x-text="isKilling(p.pid) ? 'Quitting…' : 'Kill'">Kill</button>
             </template>
           </td>
         </tr>

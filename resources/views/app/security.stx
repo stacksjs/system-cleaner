@@ -20,10 +20,14 @@
   scanning: false,
   scanReport: null,
   scanError: '',
+  trashing: '',
+  trashed: [],
+  trashError: '',
 
   auditing: false,
   auditReport: null,
   auditError: '',
+  auditShowAll: false,
 
   wafMode: 'file',
   wafConfigPath: '',
@@ -87,13 +91,16 @@
     if (this.scanning) return 'Scanning for threats';
     if (this.auditing) return 'Auditing Mac security';
     if (this.wafTesting) return 'Testing firewall rules';
-    if (this.scanReport && this.scanReport.infected > 0) return this.scanReport.infected + (this.scanReport.infected === 1 ? ' threat found' : ' threats found');
+    var open = this.openThreats();
+    if (open > 0) return open + (open === 1 ? ' threat found' : ' threats found');
+    if (this.scanReport && this.scanReport.truncated) return 'Scan stopped early';
     if (this.auditReport) return 'Security score ' + this.auditReport.score;
     var av = this.status && this.status.antivirus && this.status.antivirus.available;
     var waf = this.status && this.status.waf && this.status.waf.available;
     if (av && waf) return 'Anti-Virus & Firewall ready';
     if (av || waf) return 'Partially configured';
-    return 'System protection active';
+    if (!this.status) return 'Status unavailable';
+    return 'Not set up';
   },
 
   heroSummary() {
@@ -109,6 +116,73 @@
       parts.push(this.status.macFirewall.summary);
     }
     return parts.length ? parts.join(' · ') : 'Scan downloads, check Mac security, and test firewall rules.';
+  },
+
+  openThreats() {
+    var gone = this.trashed;
+    if (!this.scanReport) return 0;
+    return (this.scanReport.findings || []).filter(function(f) { return f.status === 'INFECTED' && !gone.includes(f.path); }).length;
+  },
+
+  scanTitle() {
+    var r = this.scanReport;
+    if (!r) return '';
+    if (r.infected > 0) return r.infected + (r.infected === 1 ? ' threat detected' : ' threats detected') + (r.truncated ? ' before the scan stopped' : '');
+    if (r.truncated) return 'Scan stopped early';
+    return 'No threats found';
+  },
+
+  scanNote() {
+    var r = this.scanReport;
+    if (!r) return '';
+    var notes = [];
+    if (r.truncated) notes.push('This is a partial result. The scan stopped before it checked everything, so the rest may still hold threats. Choose a smaller folder and scan again.');
+    if (r.errors > 0) notes.push(r.errors + (r.errors === 1 ? ' file could not be fully checked.' : ' files could not be fully checked.'));
+    return notes.join(' ');
+  },
+
+  scanBadgeClass() {
+    var r = this.scanReport;
+    if (r && r.infected > 0) return 'badge badge-red';
+    return r && r.truncated ? 'badge badge-orange' : 'badge badge-green';
+  },
+
+  canTrash(f) {
+    return f.status === 'INFECTED' && !this.trashed.includes(f.path);
+  },
+
+  revealFinding(p) {
+    if (typeof window.revealPath === 'function') void window.revealPath(p);
+  },
+
+  async trashFinding(f) {
+    if (this.trashing || !this.canTrash(f)) return;
+    if (!await window.nativeConfirm({
+      title: 'Move ' + f.path.split('/').pop() + ' to the Trash?',
+      message: f.path + ' moves to the Trash. Empty the Trash to delete it for good.',
+      confirmLabel: 'Move to Trash',
+      recoverable: true,
+    })) return;
+    if (this.trashing) return;
+    this.trashing = f.path;
+    this.trashError = '';
+    try {
+      var r = await this.post('/api/bulk-delete', { paths: [f.path], mode: 'trash', source: 'malware' });
+      if (r && r.succeeded && r.succeeded.length > 0) {
+        this.trashed = this.trashed.concat([f.path]);
+      } else {
+        var refusal = r && ((r.failed && r.failed[0] && r.failed[0].error) || (r.skipped && r.skipped[0] && r.skipped[0].reason) || r.error);
+        this.trashError = 'Could not move ' + f.path + ' to the Trash. ' + (refusal || 'Move it in Finder instead.');
+      }
+    } catch (e) {
+      this.trashError = 'Could not move ' + f.path + ' to the Trash. The local service did not answer.';
+    }
+    this.trashing = '';
+  },
+
+  shownFindings() {
+    var all = (this.auditReport && this.auditReport.findings) || [];
+    return this.auditShowAll ? all : all.slice(0, 8);
   },
 
   pickScanPreset(p) {
@@ -138,9 +212,12 @@
         self.notify(self.scanError, 'error');
         return;
       }
+      self.trashed = [];
+      self.trashError = '';
       self.scanReport = r.report;
       var found = (r.report && r.report.infected) || 0;
-      if (found > 0) self.notify(found + (found === 1 ? ' threat detected' : ' threats detected') + ' in ' + (r.report.targetPath || 'scan'), 'error');
+      if (found > 0) self.notify(found + (found === 1 ? ' threat detected' : ' threats detected') + ' in ' + (r.report.targetPath || 'scan') + (r.report.truncated ? '. The scan stopped early, so there may be more.' : ''), 'error');
+      else if (r.report && r.report.truncated) self.notify('The scan stopped early after ' + (r.report.scanned || 0) + ' files. No threats in those, but the rest was not checked.', 'info');
       else self.notify('No threats found (' + ((r.report && r.report.scanned) || 0) + ' files scanned).', 'success');
     }).catch(function() {
       self.scanning = false;
@@ -261,7 +338,7 @@
         </div>
         <div class='card'>
           <div class='card-label'>Mac Security</div>
-          <div class='card-value' x-text="auditReport ? (auditReport.score + '/100') : 'Ready'">Ready</div>
+          <div class='card-value' x-text="auditReport ? (auditReport.score + '/100') : 'Not checked'">Not checked</div>
           <div class='card-detail' x-text="auditReport ? (auditReport.findings.length + (auditReport.findings.length === 1 ? ' finding' : ' findings') + ' · ' + auditReport.label) : 'Run a fast Mac security audit'"></div>
         </div>
       </div>
@@ -317,10 +394,11 @@
 
           <div class='vpn-setup' style='margin-top: 14px;' x-show='scanReport' x-cloak>
             <div class='flex gap-2 items-center justify-between'>
-              <h3 x-text="scanReport?.infected > 0 ? (scanReport.infected + (scanReport.infected === 1 ? ' threat detected' : ' threats detected')) : 'No threats found'"></h3>
-              <span :class="scanReport?.infected > 0 ? 'badge badge-red' : 'badge badge-green'" x-text="(scanReport?.scanned || 0) + ' scanned · ' + (scanReport?.durationMs || 0) + 'ms'"></span>
+              <h3 x-text='scanTitle()'></h3>
+              <span :class='scanBadgeClass()' x-text="(scanReport?.scanned || 0) + ' scanned · ' + (scanReport?.durationMs || 0) + 'ms'"></span>
             </div>
             <p x-text="scanReport ? ('Target: ' + scanReport.targetPath) : ''"></p>
+            <p x-show='scanNote()' x-text='scanNote()'></p>
             <template x-if='scanReport?.findings?.length'>
               <ul class='security-list'>
                 <template x-for='f in scanReport.findings' :key='f.path'>
@@ -328,10 +406,19 @@
                     <span :class="f.status === 'INFECTED' ? 'badge badge-red' : 'badge badge-orange'" x-text='f.status'></span>
                     <code x-text='f.path'></code>
                     <span class='dim' x-show='f.detail' x-text='f.detail'></span>
+                    <span class='badge badge-gray' x-show='trashed.includes(f.path)'>In the Trash</span>
+                    <span class='security-row-actions' x-show='!trashed.includes(f.path)'>
+                      <button type='button' class='btn btn-sm' @click='revealFinding(f.path)' :aria-label="'Reveal ' + f.path">Reveal</button>
+                      <button type='button' class='btn btn-danger btn-sm' x-show='canTrash(f)' @click='trashFinding(f)' :disabled="trashing !== ''" :aria-busy='trashing === f.path' :aria-label="'Move ' + f.path + ' to the Trash'" x-text="trashing === f.path ? 'Moving…' : 'Move to Trash'">Move to Trash</button>
+                    </span>
                   </li>
                 </template>
               </ul>
             </template>
+            <div class='vpn-alert' role='status' data-error='true' x-show='trashError' x-cloak>
+              <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+              <span x-text='trashError'></span>
+            </div>
           </div>
 
           <div class='vpn-alert' role='status' data-error='true' x-show='auditError' x-cloak>
@@ -347,7 +434,7 @@
             <p x-show='!auditReport?.findings?.length'>No persistence, privilege, or hardening issues reported.</p>
             <template x-if='auditReport?.findings?.length'>
               <ul class='security-list'>
-                <template x-for='item in auditReport.findings.slice(0, 8)' :key='item.check + item.title'>
+                <template x-for='item in shownFindings()' :key='item.check + item.title'>
                   <li>
                     <span :class='severityBadge(item.severity)' x-text='item.severity'></span>
                     <strong x-text='item.title'></strong>
@@ -356,6 +443,7 @@
                 </template>
               </ul>
             </template>
+            <button type='button' class='btn btn-sm' style='margin-top: 10px;' x-show='auditReport?.findings?.length > 8' :aria-expanded='auditShowAll' @click='auditShowAll = !auditShowAll' x-text="auditShowAll ? 'Show fewer' : ('Show all ' + (auditReport?.findings?.length || 0))">Show all</button>
           </div>
         </section>
 
@@ -379,8 +467,8 @@
 
           <div class='grid gap-3' x-show='status?.waf?.available'>
             <div class='tabs' style='margin-bottom: 0;'>
-              <button type='button' class='tab' :class="wafMode === 'file' ? 'active' : ''" @click="wafMode = 'file'" :disabled='!status?.waf?.configPaths?.length'>Local Config</button>
-              <button type='button' class='tab' :class="wafMode === 'inline' ? 'active' : ''" @click="wafMode = 'inline'">Inline Rules</button>
+              <button type='button' class='tab' :class="wafMode === 'file' ? 'active' : ''" :aria-pressed="wafMode === 'file'" @click="wafMode = 'file'" :disabled='!status?.waf?.configPaths?.length'>Local Config</button>
+              <button type='button' class='tab' :class="wafMode === 'inline' ? 'active' : ''" :aria-pressed="wafMode === 'inline'" @click="wafMode = 'inline'">Inline Rules</button>
             </div>
 
             <div class='vpn-field' x-show="wafMode === 'file'">
@@ -467,6 +555,7 @@
     padding-top: 8px; border-top: 1px solid var(--vpn-line); font-size: 11.5px; line-height: 1.45;
   }
   .security-list code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; word-break: break-all; }
+  .security-row-actions { display: inline-flex; gap: 6px; margin-left: auto; }
   @media (max-width: 1040px) {
     .security-grid { grid-template-columns: minmax(0, 1fr); }
   }

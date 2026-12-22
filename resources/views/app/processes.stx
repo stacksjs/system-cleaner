@@ -49,6 +49,9 @@
   - `killing` is an in-flight guard so a double click cannot post twice.
   - A refused kill answers 403 with the reason in the body, so the body is read
     first and a status-code message is only the fallback.
+  - `pruneSelection` runs before each new list replaces the old one. The system
+    hands a finished process's number to a new one, so a number is only taken
+    for the same process while its name is unchanged too.
 -->
 <div id='processes-scope' x-data="{
   processes: [],
@@ -111,6 +114,31 @@
   },
   isOn(pid) { return this.selected.includes(pid); },
   isKilled(pid) { return this.killedPids.includes(pid); },
+  isKilling(pid) { return this.killing[pid] === true; },
+  setKilling(pid, on) {
+    var next = Object.assign({}, this.killing);
+    if (on) next[pid] = true;
+    else delete next[pid];
+    this.killing = next;
+  },
+
+  nameOf(pid, list) {
+    var row = list.find(function(p) { return p.pid === pid; });
+    return row ? row.name : null;
+  },
+  pruneSelection(incoming) {
+    var self = this;
+    var same = function(pid) {
+      var name = self.nameOf(pid, incoming);
+      return name !== null && name === self.nameOf(pid, self.processes);
+    };
+    this.selected = this.selected.filter(same);
+    this.killedPids = this.killedPids.filter(same);
+  },
+  isReplaced(p) {
+    var name = this.nameOf(p.pid, this.processes);
+    return name !== null && name !== p.name;
+  },
 
   toast(msg, type) {
     if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Processes' });
@@ -131,18 +159,23 @@
   },
 
   async confirmKill(p) {
+    if (this.isKilling(p.pid)) return;
     if (!await window.nativeConfirm({
       title: 'Force quit ' + p.name + '?',
       message: 'PID ' + p.pid + '. Unsaved work in this process is lost.',
       confirmLabel: 'Force Quit',
       destructive: true,
     })) return;
-    if (this.killing[p.pid]) return;
-    this.killing = { ...this.killing, [p.pid]: true };
+    if (this.isKilling(p.pid)) return;
+    if (this.isReplaced(p)) {
+      this.toast(p.name + ' has already quit. Nothing was changed.', 'info');
+      return;
+    }
+    this.setKilling(p.pid, true);
     fetch('/api/kill-process', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pid: p.pid }),
+      body: JSON.stringify({ pid: p.pid, name: p.name }),
     })
       .then(r => {
         return r.json().catch(() => null).then(data => {
@@ -151,7 +184,7 @@
         });
       })
       .then(r => {
-        const next = { ...this.killing }; delete next[p.pid]; this.killing = next;
+        this.setKilling(p.pid, false);
         if (r.success) {
           this.killedPids = [...this.killedPids, p.pid];
           this.selected = this.selected.filter(x => x !== p.pid);
@@ -161,7 +194,7 @@
         }
       })
       .catch(err => {
-        const next = { ...this.killing }; delete next[p.pid]; this.killing = next;
+        this.setKilling(p.pid, false);
         this.toast('Kill failed: ' + (err.message || 'network error'), 'error');
       });
   },
@@ -177,16 +210,21 @@
       confirmLabel: 'Force Quit',
       destructive: true,
     })) return;
+    if (this.killingBatch) return;
     this.killingBatch = true;
     var ok = 0;
     var fail = 0;
+    var gone = 0;
+    var reason = '';
     for (var i = 0; i < targets.length; i++) {
-      var p = targets[i];
+      let p = targets[i];
+      if (this.isReplaced(p)) { gone++; continue; }
+      this.setKilling(p.pid, true);
       try {
         var res = await fetch('/api/kill-process', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pid: p.pid }),
+          body: JSON.stringify({ pid: p.pid, name: p.name }),
         });
         var data = await res.json().catch(function() { return null; });
         if (data && data.success) {
@@ -195,15 +233,19 @@
           this.selected = this.selected.filter(function(x) { return x !== p.pid; });
         } else {
           fail++;
+          reason = reason || (data && data.error) || 'HTTP ' + res.status;
         }
       } catch (e) {
         fail++;
+        reason = reason || (e && e.message) || 'network error';
       }
+      this.setKilling(p.pid, false);
     }
     this.killingBatch = false;
     if (ok > 0 && fail === 0) this.toast('Force quit ' + ok + (ok === 1 ? ' process' : ' processes'), 'success');
-    else if (ok > 0) this.toast('Force quit ' + ok + ', ' + fail + ' failed', 'error');
-    else this.toast('Could not force quit selected processes', 'error');
+    else if (ok > 0) this.toast('Force quit ' + ok + ', ' + fail + ' failed: ' + reason, 'error');
+    else if (fail > 0) this.toast('Could not force quit the selected processes: ' + reason, 'error');
+    else if (gone > 0) this.toast('The selected processes had already quit. Nothing was changed.', 'info');
   }
 }">
 
@@ -230,7 +272,7 @@
 
     var scope = document.getElementById('processes-scope');
     if (scope && scope.__stx_execute) {
-      scope.__stx_execute('processes = window.__latestProcs.processes; totalCPU = window.__latestProcs.totalCPU; totalMemUsed = window.__latestProcs.totalMemUsed; feedConnected = true; feedLabel = window.__procFeedLabel');
+      scope.__stx_execute('pruneSelection(window.__latestProcs.processes); processes = window.__latestProcs.processes; totalCPU = window.__latestProcs.totalCPU; totalMemUsed = window.__latestProcs.totalMemUsed; feedConnected = true; feedLabel = window.__procFeedLabel');
     }
   }
 
