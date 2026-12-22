@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
-import { exec, execLines, execOr, execSync, execSyncResult, shellEscape } from '../src/exec'
+import { spawnSync } from 'node:child_process'
+import process from 'node:process'
+import { exec, execFile, execLines, execOr, execSync, execSyncResult, shellEscape } from '../src/exec'
 
 describe('exec', () => {
   it('returns ok=true and stdout on success', async () => {
@@ -155,5 +157,97 @@ describe('shellEscape', () => {
     const evil = `; rm -rf /tmp/should-not-happen ;`
     const r = await exec(`echo ${shellEscape(evil)}`)
     expect(r.stdout).toBe(evil)
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('a command that runs out of time', () => {
+  /** Pids still running this exact `sleep`, whose length is the marker. */
+  function sleepers(seconds: string): string {
+    return spawnSync('pgrep', ['-f', `^sleep ${seconds}$`], { encoding: 'utf8' }).stdout.trim()
+  }
+
+  it('hands back what it had printed, flagged as timed out', async () => {
+    const r = await exec('echo first; echo second; printf cut-of; sleep 5', { timeout: 300 })
+    expect(r.timedOut).toBe(true)
+    expect(r.ok).toBe(false)
+    expect(r.exitCode).toBe(-1)
+    // Untrimmed, so the missing newline still marks the last line as partial.
+    expect(r.stdout).toBe('first\nsecond\ncut-of')
+  })
+
+  it('is told apart from a command that failed on its own', async () => {
+    expect((await exec('exit 3')).timedOut).toBe(false)
+    expect((await exec('echo ok')).timedOut).toBe(false)
+    expect((await execFile(['system-cleaner-no-such-command-9f3a'])).timedOut).toBe(false)
+  })
+
+  // `processGroup` is passed because the default depends on whether whoever
+  // runs this suite has a terminal.
+  it('takes the rest of its pipeline with it', async () => {
+    const r = await exec('sleep 6.1357 | cat', { timeout: 200, processGroup: true })
+    expect(r.timedOut).toBe(true)
+    await Bun.sleep(100)
+    expect(sleepers('6.1357')).toBe('')
+  })
+
+  it('reaps what a shell that already exited left holding the pipe', async () => {
+    const r = await exec('sleep 6.2468 & echo started', { timeout: 200, processGroup: true })
+    expect(r.timedOut).toBe(true)
+    expect(r.stdout).toBe('started\n')
+    await Bun.sleep(100)
+    expect(sleepers('6.2468')).toBe('')
+  })
+
+  it('leaves background work alone when the command finished in time', async () => {
+    const r = await exec('sleep 1.3579 >/dev/null 2>&1 & echo started', { timeout: 3000, processGroup: true })
+    expect(r.ok).toBe(true)
+    expect(sleepers('1.3579')).not.toBe('')
+  })
+
+  it('still runs, and still times out, on a runtime that rejects the option', async () => {
+    const spawn = Bun.spawn
+    const patched = Bun as unknown as { spawn: unknown }
+    patched.spawn = (argv: string[], options: { detached?: boolean }) => {
+      if (options.detached)
+        throw new TypeError('unknown option: detached')
+      return spawn(argv, options as Parameters<typeof spawn>[1])
+    }
+    try {
+      expect((await exec('echo hello', { processGroup: true })).stdout).toBe('hello')
+      expect((await exec('sleep 5', { timeout: 150, processGroup: true })).timedOut).toBe(true)
+    }
+    finally {
+      patched.spawn = spawn
+    }
+  })
+
+  it('never signals a group when the runtime ignored the option', async () => {
+    const spawn = Bun.spawn
+    const patched = Bun as unknown as { spawn: unknown }
+    patched.spawn = (argv: string[], { detached: _ignored, ...options }: { detached?: boolean }) =>
+      spawn(argv, options as Parameters<typeof spawn>[1])
+    try {
+      // This process sharing the child's group is the case that must not be hit:
+      // reaching the assertion at all is the proof that it was not.
+      expect((await exec('sleep 5', { timeout: 150, processGroup: true })).timedOut).toBe(true)
+    }
+    finally {
+      patched.spawn = spawn
+    }
+  })
+})
+
+describe('stopping a command early', () => {
+  it('returns once the signal fires, long before the command would have', async () => {
+    const abort = new AbortController()
+    setTimeout(() => abort.abort(), 100)
+    const start = Date.now()
+    const r = await execFile(['sleep', '5'], { timeout: Number.POSITIVE_INFINITY, signal: abort.signal })
+    expect(r.ok).toBe(false)
+    expect(Date.now() - start).toBeLessThan(2000)
+  })
+
+  it('takes Infinity as no deadline rather than an immediate one', async () => {
+    expect(await execFile(['sh', '-c', 'sleep 0.1; echo done'], { timeout: Number.POSITIVE_INFINITY })).toMatchObject({ ok: true, stdout: 'done' })
   })
 })

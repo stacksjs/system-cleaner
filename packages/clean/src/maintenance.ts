@@ -308,6 +308,7 @@ async function runThroughCmd(command: string): Promise<{ ok: boolean, stdout: st
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const proc = Bun.spawn(['cmd.exe', '/d', '/c', command], {
+      env: { ...process.env },
       stdout: 'pipe',
       stderr: 'pipe',
       stdin: 'ignore',
