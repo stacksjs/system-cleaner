@@ -55,11 +55,19 @@ describe('overviewOf', () => {
 })
 
 describe.skipIf(process.platform !== 'darwin')('getAllProcesses', () => {
-  it('describes this process by its real path', async () => {
-    const own = (await getAllProcesses()).find(p => p.pid === process.pid)
-    expect(own).toBeDefined()
-    expect(own!.fullCommand).toContain('bun')
-    expect(own!.fullCommand).toStartWith('/')
-    expect(own!.memoryMB).toBeGreaterThan(0)
+  it('describes a process by the path it was started from', async () => {
+    // Not this process: one found through PATH reports the bare name it was typed as.
+    const child = Bun.spawn([process.execPath, '-e', 'await Bun.stdin.text()'], { stdin: 'pipe', stdout: 'ignore', stderr: 'ignore' })
+    try {
+      const found = (await getAllProcesses()).find(p => p.pid === child.pid)
+      expect(found).toBeDefined()
+      expect(found!.fullCommand).toContain('bun')
+      expect(found!.fullCommand).toStartWith('/')
+      expect(found!.memoryMB).toBeGreaterThan(0)
+    }
+    finally {
+      child.kill()
+      await child.exited
+    }
   })
 })
