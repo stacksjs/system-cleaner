@@ -4,8 +4,10 @@ import {
   classifySnapshot,
   deleteLocalSnapshots,
   listLocalSnapshots,
+  parseSnapshotReport,
   SNAPSHOT_VOLUMES,
   snapshotDateToDate,
+  snapshotDeleteScript,
 } from '@system-cleaner/clean'
 
 /**
@@ -171,4 +173,22 @@ describe('listLocalSnapshots', () => {
     const uuids = scan.snapshots.map(s => s.uuid).filter(Boolean)
     expect(new Set(uuids).size).toBe(uuids.length)
   }, 60_000)
+})
+
+describe('deleting several snapshots at once', () => {
+  const dates = ['2026-01-01-000000', '2026-01-02-000000', '2026-01-03-000000']
+
+  it('reports each one by its own result, not the last one\'s', () => {
+    // Stands in for tmutil: refuses the first date and accepts the rest.
+    const tool = `sh -c 'case "$2" in 2026-01-01*) echo busy >&2; exit 1;; esac' tmutil`
+    const out = Bun.spawnSync(['sh', '-c', snapshotDeleteScript(dates, tool)]).stdout.toString()
+    expect(parseSnapshotReport(dates, out)).toEqual({ succeeded: dates.slice(1), failed: [{ date: dates[0], error: 'busy' }] })
+  })
+
+  it('counts a date with no answer as not deleted, and reads carriage returns', () => {
+    expect(parseSnapshotReport(dates, `ok ${dates[0]}\rok ${dates[1]}`)).toEqual({
+      succeeded: dates.slice(0, 2),
+      failed: [{ date: dates[2], error: 'Could not delete the snapshot' }],
+    })
+  })
 })

@@ -346,9 +346,7 @@ export async function deleteLocalSnapshots(dates: string[]): Promise<SnapshotDel
 
   if (retry.length > 0) {
     elevated = true
-    const inner = retry
-      .map(date => `tmutil deletelocalsnapshots ${shellEscape(date)}`)
-      .join('; ')
+    const inner = snapshotDeleteScript(retry)
 
     const result = await exec(
       `osascript -e 'do shell script "${appleScriptEscape(inner)}" with administrator privileges'`,
@@ -356,7 +354,9 @@ export async function deleteLocalSnapshots(dates: string[]): Promise<SnapshotDel
     )
 
     if (result.ok) {
-      succeeded.push(...retry)
+      const report = parseSnapshotReport(retry, result.stdout)
+      succeeded.push(...report.succeeded)
+      failed.push(...report.failed)
     }
     else {
       const error = cancelled(result.stderr)
@@ -368,6 +368,35 @@ export async function deleteLocalSnapshots(dates: string[]): Promise<SnapshotDel
   }
 
   return { succeeded, failed, elevated }
+}
+
+/**
+ * One script for every date, printing a line per snapshot.
+ *
+ * Joined with `;` alone, the shell reports only the last command, so one
+ * success at the end marked every earlier failure as deleted.
+ */
+export function snapshotDeleteScript(dates: string[], tool = 'tmutil'): string {
+  return dates
+    .map(date => `if out=$(${tool} deletelocalsnapshots ${shellEscape(date)} 2>&1); then echo "ok ${date}"; else echo "fail ${date} $(echo "$out" | head -1)"; fi`)
+    .join('; ')
+}
+
+/** What {@link snapshotDeleteScript} printed. A date with no line did not finish. */
+export function parseSnapshotReport(dates: string[], stdout: string): Pick<SnapshotDeleteResult, 'succeeded' | 'failed'> {
+  // `do shell script` hands line breaks back as carriage returns.
+  const lines = stdout.split(/[\r\n]+/).map(line => line.trim())
+  const succeeded: string[] = []
+  const failed: SnapshotDeleteResult['failed'] = []
+  for (const date of dates) {
+    if (lines.includes(`ok ${date}`)) {
+      succeeded.push(date)
+      continue
+    }
+    const line = lines.find(entry => entry.startsWith(`fail ${date}`))
+    failed.push({ date, error: line?.slice(`fail ${date}`.length).trim().slice(0, 200) || 'Could not delete the snapshot' })
+  }
+  return { succeeded, failed }
 }
 
 /**
