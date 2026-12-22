@@ -7,10 +7,13 @@ import process from 'node:process'
 import {
   BkTree,
   batchByUniqueBasename,
+  collectImages,
   findSimilarImages,
+  fingerprintBmp,
   hammingDistance,
   hashBmp,
   isLossless,
+  looksAlike,
   pruneThumbnailCache,
   sweepStagingDirs,
 } from '@system-cleaner/disk'
@@ -103,6 +106,75 @@ describe('hashBmp', () => {
     expect(hashBmp(makeBmp(9, 9, () => 0)), '9 tall, not 8').toBeNull()
     const truncated = makeBmp(9, 8, () => 0).slice(0, 100)
     expect(hashBmp(truncated), 'pixel data cut short').toBeNull()
+  })
+})
+
+/**
+ * Solid black and solid white have the same hash, 0, because neither changes
+ * from left to right. They were offered as copies of one picture.
+ */
+describe('looksAlike', () => {
+  const print = (pixel: (x: number, y: number) => number) => fingerprintBmp(makeBmp(9, 8, pixel))!
+
+  it('tells flat images apart by colour, not by a hash that says nothing', () => {
+    const black = print(() => 0)
+    const white = print(() => 255)
+    expect(black.hash).toBe(white.hash)
+    expect(looksAlike(black, white, 10)).toBe(false)
+    expect(looksAlike(black, print(() => 2), 10), 'black, re-encoded').toBe(true)
+  })
+
+  it('compares colour and not only brightness', () => {
+    const solid = (b: number, g: number, r: number) => {
+      const bmp = makeBmp(9, 8, () => 0)
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 9; x++)
+          bmp.set([b, g, r], 54 + y * 28 + x * 3)
+      }
+      return fingerprintBmp(bmp)!
+    }
+    // Pure red and this green have the same luma.
+    expect(looksAlike(solid(0, 0, 255), solid(0, 130, 0), 10)).toBe(false)
+  })
+
+  it('does not match a flat image to one with structure that hashes the same', () => {
+    const ramp = print(x => x * 28)
+    expect(ramp.hash).toBe(0n)
+    expect(looksAlike(print(() => 0), ramp, 10)).toBe(false)
+  })
+
+  it('leaves images with real structure to the hash, whatever their brightness', () => {
+    const wave = (lift: number) => print((x, y) => lift + 60 * Math.sin(x + y))
+    expect(wave(80).flat).toBe(false)
+    expect(looksAlike(wave(80), wave(150), 10)).toBe(true)
+  })
+})
+
+describe('collectImages', () => {
+  // Handing one to `sips` would download it.
+  it('leaves out images whose contents are only in iCloud', () => {
+    const dir = path.join(scratch, 'icloud')
+    fs.mkdirSync(dir, { recursive: true })
+    const local = path.join(dir, 'local.bmp')
+    const evicted = path.join(dir, 'evicted.heic')
+    const inline = path.join(dir, 'inline.png')
+    fs.writeFileSync(local, makeBmp(9, 8, () => 0))
+    // A length and no blocks: how both an evicted file and a small one that
+    // APFS compressed into its metadata look to `lstat`.
+    for (const file of [evicted, inline]) {
+      fs.writeFileSync(file, '')
+      fs.truncateSync(file, 1024 * 1024)
+    }
+
+    const asked: string[] = []
+    const found = collectImages([dir], false, 1000, Date.now() + 10_000, undefined, (paths) => {
+      asked.push(...paths)
+      return new Set([evicted])
+    })
+
+    expect(found.files.map(f => f.path).sort()).toEqual([inline, local].sort())
+    if (process.platform !== 'win32')
+      expect(asked.sort()).toEqual([evicted, inline].sort())
   })
 })
 
@@ -229,6 +301,19 @@ describe('findSimilarImages', () => {
     const result = await findSimilarImages({ roots: [scratch] })
     expect(result.supported).toBe(false)
     expect(result.groups).toEqual([])
+  })
+
+  it.skipIf(process.platform !== 'darwin')('does not call a black image and a white one similar', async () => {
+    const dir = path.join(scratch, 'solids')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'black.bmp'), makeBmp(300, 300, () => 0))
+    fs.writeFileSync(path.join(dir, 'white.bmp'), makeBmp(300, 300, () => 255))
+    fs.writeFileSync(path.join(dir, 'white-again.bmp'), makeBmp(320, 320, () => 255))
+
+    const result = await findSimilarImages({ roots: [dir], timeoutMs: 120_000 })
+
+    expect(result.hashed).toBe(3)
+    expect(result.groups.map(g => g.files.map(f => f.name).sort())).toEqual([['white-again.bmp', 'white.bmp']])
   })
 
   it.skipIf(process.platform !== 'darwin')('groups re-encodes and resizes, and nothing else', async () => {

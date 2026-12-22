@@ -4,6 +4,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { formatBytes, HOME, isMacOS } from '@system-cleaner/core'
+import { datalessFiles, occupiesNothing } from './allocated'
 import { BUNDLE_SUFFIXES, DEPENDENCY_DIRS, SKIP_DIRS } from './large-files'
 
 /**
@@ -191,6 +192,51 @@ export interface SimilarImageScanResult {
  * scan.
  */
 export function hashBmp(bytes: Uint8Array): bigint | null {
+  return fingerprintBmp(bytes)?.hash ?? null
+}
+
+export interface ImageFingerprint {
+  hash: bigint
+  /** The 9x8 grid itself, as BGR triples. What the hash throws away. */
+  pixels: Uint8Array
+  /**
+   * True when the picture barely changes from left to right, which leaves the
+   * hash describing nothing. A solid black image and a solid white one both
+   * hash to 0, as does anything that only varies from top to bottom.
+   */
+  flat: boolean
+}
+
+/** Brightness steps smaller than this are resampling and encoding noise. */
+const STEP_NOISE = 3
+
+/** With fewer real steps than this among its 64, an image counts as flat. */
+const MIN_STEPS = 8
+
+/** Mean difference per channel, of 255, still called the same flat image. */
+const FLAT_TOLERANCE = 16
+
+/**
+ * Whether two images look alike.
+ *
+ * The hash decides, except where it has nothing to say. It records only
+ * whether each pixel is brighter than its neighbour, never how bright either
+ * is, so when an image is flat the colours are compared as well.
+ */
+export function looksAlike(a: ImageFingerprint, b: ImageFingerprint, threshold: number): boolean {
+  if (hammingDistance(a.hash, b.hash) > threshold)
+    return false
+  if (!a.flat && !b.flat)
+    return true
+
+  let difference = 0
+  for (let i = 0; i < a.pixels.length; i++)
+    difference += Math.abs(a.pixels[i] - b.pixels[i])
+  return difference / a.pixels.length <= FLAT_TOLERANCE
+}
+
+/** Decode the grid {@link hashBmp} hashes, keeping what a flat image needs. */
+export function fingerprintBmp(bytes: Uint8Array): ImageFingerprint | null {
   if (bytes.length < 54 || bytes[0] !== 0x42 || bytes[1] !== 0x4D)
     return null
 
@@ -216,21 +262,28 @@ export function hashBmp(bytes: Uint8Array): bigint | null {
     return null
 
   const grey = new Float64Array(width * height)
+  const pixels = new Uint8Array(width * height * 3)
   for (let y = 0; y < height; y++) {
     const row = pixelOffset + (topDown ? y : height - 1 - y) * stride
     for (let x = 0; x < width; x++) {
       const i = row + x * 3
       // BGR, and the usual luma weights.
       grey[y * width + x] = 0.114 * bytes[i] + 0.587 * bytes[i + 1] + 0.299 * bytes[i + 2]
+      pixels.set(bytes.subarray(i, i + 3), (y * width + x) * 3)
     }
   }
 
   let hash = 0n
+  let steps = 0
   for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width - 1; x++)
-      hash = (hash << 1n) | (grey[y * width + x] > grey[y * width + x + 1] ? 1n : 0n)
+    for (let x = 0; x < width - 1; x++) {
+      const step = grey[y * width + x] - grey[y * width + x + 1]
+      hash = (hash << 1n) | (step > 0 ? 1n : 0n)
+      if (Math.abs(step) >= STEP_NOISE)
+        steps++
+    }
   }
-  return hash
+  return { hash, pixels, flat: steps < MIN_STEPS }
 }
 
 /** Differing bits between two hashes. */
@@ -351,14 +404,23 @@ function isBundle(name: string): boolean {
   return BUNDLE_SUFFIXES.some(suffix => lower.endsWith(suffix))
 }
 
-function collectImages(
+/** Every image worth hashing whose contents are on this Mac. Exported for the tests. */
+export function collectImages(
   roots: string[],
   includeDependencies: boolean,
   maxEntries: number,
   deadline: number,
   onProgress?: (scanned: number, total: number, currentPath: string) => void,
+  findDataless: (paths: string[]) => Set<string> = datalessFiles,
 ): { files: { path: string, sizeBytes: number, modifiedAt: Date }[], truncated: boolean } {
   const files: { path: string, sizeBytes: number, modifiedAt: Date }[] = []
+  const withoutBlocks: string[] = []
+  // `sips` opens every file it is given, and opening one whose contents are
+  // only in iCloud downloads it.
+  const onThisMac = () => {
+    const inCloud = findDataless(withoutBlocks)
+    return inCloud.size > 0 ? files.filter(file => !inCloud.has(file.path)) : files
+  }
   const queue = [...roots]
   const seen = new Set<string>()
   let visited = 0
@@ -366,7 +428,7 @@ function collectImages(
 
   while (queue.length > 0) {
     if (visited >= maxEntries || Date.now() > deadline)
-      return { files, truncated: true }
+      return { files: onThisMac(), truncated: true }
 
     const dir = queue.pop()!
     let entries: fs.Dirent[]
@@ -433,13 +495,15 @@ function collectImages(
 
       try {
         const stat = lstat ?? fs.statSync(full)
+        if (occupiesNothing(stat))
+          withoutBlocks.push(full)
         files.push({ path: full, sizeBytes: stat.size, modifiedAt: stat.mtime })
       }
       catch { /* vanished between readdir and stat */ }
     }
   }
 
-  return { files, truncated: false }
+  return { files: onThisMac(), truncated: false }
 }
 
 /* ── decoding ─────────────────────────────────────────────── */
@@ -447,6 +511,7 @@ function collectImages(
 async function runSips(args: string[], timeoutMs: number): Promise<boolean> {
   try {
     const proc = Bun.spawn(['sips', ...args], {
+      env: { ...process.env },
       stdout: 'ignore',
       stderr: 'ignore',
       stdin: 'ignore',
@@ -479,6 +544,7 @@ async function readDimensions(
   const out = new Map<string, { width: number, height: number }>()
   try {
     const proc = Bun.spawn(['sips', '-g', 'pixelWidth', '-g', 'pixelHeight', ...paths], {
+      env: { ...process.env },
       stdout: 'pipe',
       stderr: 'ignore',
       stdin: 'ignore',
@@ -657,7 +723,7 @@ export async function findSimilarImages(
     return { ...empty(true), truncated }
 
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-simimg-'))
-  const hashes: (bigint | null)[] = Array.from({ length: candidates.length }, () => null)
+  const prints: (ImageFingerprint | null)[] = Array.from({ length: candidates.length }, () => null)
   const indexByPath = new Map(candidates.map((c, i) => [c.path, i]))
   let hashed = 0
 
@@ -695,10 +761,10 @@ export async function findSimilarImages(
             // it contributes no hash rather than a wrong one.
             continue
           }
-          const hash = hashBmp(bytes)
+          const print = fingerprintBmp(bytes)
           const index = indexByPath.get(file)
-          if (hash !== null && index !== undefined) {
-            hashes[index] = hash
+          if (print !== null && index !== undefined) {
+            prints[index] = print
             hashed++
           }
         }
@@ -722,17 +788,18 @@ export async function findSimilarImages(
   // Group.
   const tree = new BkTree()
   const live: number[] = []
-  for (let i = 0; i < hashes.length; i++) {
-    if (hashes[i] !== null) {
-      tree.add(hashes[i]!, i)
+  for (let i = 0; i < prints.length; i++) {
+    const print = prints[i]
+    if (print !== null) {
+      tree.add(print.hash, i)
       live.push(i)
     }
   }
 
   const sets = new DisjointSet(candidates.length)
   for (const i of live) {
-    for (const j of tree.search(hashes[i]!, threshold)) {
-      if (i !== j)
+    for (const j of tree.search(prints[i]!.hash, threshold)) {
+      if (i !== j && looksAlike(prints[i]!, prints[j]!, threshold))
         sets.union(i, j)
     }
   }
@@ -772,11 +839,11 @@ export async function findSimilarImages(
       return a.path.split(path.sep).length < b.path.split(path.sep).length ? i : best
     }, members[0])
 
-    const keeperHash = hashes[keeperIndex]!
+    const keeperHash = prints[keeperIndex]!.hash
     let spread = 0
     const files: SimilarImage[] = members.map((i) => {
       const c = candidates[i]
-      const distance = hammingDistance(keeperHash, hashes[i]!)
+      const distance = hammingDistance(keeperHash, prints[i]!.hash)
       if (distance > spread)
         spread = distance
       return {
@@ -787,7 +854,7 @@ export async function findSimilarImages(
         width: c.width,
         height: c.height,
         modifiedAt: c.modifiedAt,
-        hash: hashes[i]!.toString(16).padStart(16, '0'),
+        hash: prints[i]!.hash.toString(16).padStart(16, '0'),
         distance,
       }
     })
@@ -1036,7 +1103,7 @@ export function renderImageThumbnail(imagePath: string, size: ThumbnailSize = 16
   // person to look at, not for a hash to compare.
   const result = Bun.spawnSync(
     ['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '70', '-Z', String(size), imagePath, '--out', out],
-    { stdout: 'ignore', stderr: 'ignore', stdin: 'ignore' },
+    { env: { ...process.env }, stdout: 'ignore', stderr: 'ignore', stdin: 'ignore' },
   )
 
   return result.exitCode === 0 && fs.existsSync(out) ? out : null
