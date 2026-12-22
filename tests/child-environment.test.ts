@@ -19,7 +19,8 @@ it('does not hand a command what this process has deleted', async () => {
 it('every direct spawn names its environment', async () => {
   const bare: string[] = []
   for (const folder of ['app', 'packages', 'routes']) {
-    for await (const file of new Bun.Glob('**/*.ts').scan(folder)) {
+    for await (const found of new Bun.Glob('**/*.ts').scan(folder)) {
+      const file = found.replaceAll('\\', '/')
       if (file.includes('node_modules') || file.includes('test/')) continue
       const source = await Bun.file(`${folder}/${file}`).text()
       for (const match of source.matchAll(/(?<!`)Bun\.spawn(?:Sync)?\(/g)) {
