@@ -10,15 +10,13 @@
  *
  * Two triggers:
  *
- * - Intent. The pointer resting on a link (or keyboard focus reaching one)
- *   warms that screen at once. A pointer takes a few hundred milliseconds to
- *   travel and click; the cheap requests finish in that time and the slow
- *   ones get a head start.
+ * - Intent. The pointer resting briefly on a link (120 ms, cancelled when it
+ *   moves away) or keyboard focus reaching one warms that screen. Sweeping
+ *   across the sidebar does not trigger wasted scans, while pausing to click
+ *   still gives requests a head start.
  * - Idle. Once the window has been open and quiet for a moment, the slow
- *   screens are warmed in two lanes: Developer Junk's long project walk on
- *   its own, everything else one screen at a time beside it. Neither lane
- *   asks for the same walk as the other, so the Mac never walks a folder
- *   twice.
+ *   screens are warmed sequentially in one lane, cheapest and most visited
+ *   first, so the Mac never competes with two heavy walks at once.
  *
  * The agent coalesces overlapping requests, so a warm-up still running when
  * the screen opens is joined rather than repeated. Nothing here is sent while
@@ -84,10 +82,9 @@ const SCREENS: Record<string, Array<Warm | (() => Promise<void>)>> = {
 }
 
 /**
- * The idle order, in two lanes. Developer Junk's project walk takes about
- * twelve seconds on its own, so it starts straight away in a lane of its own
- * (the agent stays responsive while it runs); everything else follows in a
- * second lane, slowest and most visited first.
+ * The idle order, in a single sequential lane so the agent never competes
+ * with two heavy filesystem walks at once. Most visited and cheaper screens
+ * run first; Developer Junk's longer project walk goes last.
  */
 const IDLE_LANES: string[][] = [
   ['/app/clean', '/app/updates', '/app/cleanup', '/app/orphans', '/app/extensions', '/app/applications', '/app/maintenance', '/app/developer'],
@@ -155,10 +152,41 @@ function routeOf(target: EventTarget | null): string | null {
   return href === location.pathname.replace(/\/$/, '') ? null : href
 }
 
-// Intent: the pointer arriving at a link, or focus reaching it by keyboard.
+// Intent: the pointer resting briefly on a link, or focus reaching it by keyboard.
+const HOVER_INTENT_MS = 120
+let hoverTimer: ReturnType<typeof setTimeout> | null = null
+let hoverRoute: string | null = null
+
+function clearHoverTimer(): void {
+  if (hoverTimer !== null) {
+    clearTimeout(hoverTimer)
+    hoverTimer = null
+  }
+  hoverRoute = null
+}
+
 document.addEventListener('pointerover', (event) => {
   const route = routeOf(event.target)
-  if (route) void warm(route)
+  if (!route) {
+    clearHoverTimer()
+    return
+  }
+  if (route === hoverRoute && hoverTimer !== null) return
+  clearHoverTimer()
+  hoverRoute = route
+  hoverTimer = setTimeout(() => {
+    hoverTimer = null
+    const target = hoverRoute
+    hoverRoute = null
+    if (target) void warm(target)
+  }, HOVER_INTENT_MS)
+}, { passive: true })
+document.addEventListener('pointerout', (event) => {
+  const left = routeOf(event.target)
+  if (left && left === hoverRoute) {
+    const entered = routeOf((event as PointerEvent).relatedTarget)
+    if (entered !== left) clearHoverTimer()
+  }
 }, { passive: true })
 document.addEventListener('focusin', (event) => {
   const route = routeOf(event.target)

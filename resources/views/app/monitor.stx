@@ -8,6 +8,8 @@ const healthDasharray = String(2 * Math.PI * 40)
 
 <style>
 .cpu-cell { white-space: nowrap; }
+.monitor-tbl { table-layout: fixed; width: 100%; }
+.monitor-tbl td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .monitor-header-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .monitor-header-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .monitor-power-pill {
@@ -48,17 +50,6 @@ const healthDasharray = String(2 * Math.PI * 40)
 
   <SystemActivityChart />
 
-  <div x-show='pendingUpdates != null && pendingUpdates' x-cloak style='margin-bottom: var(--space-5);'>
-    <a href='/app/updates' data-stx-link class='card' style='display: flex; align-items: center; justify-content: space-between; text-decoration: none; color: inherit; border-color: color-mix(in srgb, var(--orange) 25%, transparent);'>
-      <div>
-        <div class='card-label'>Pending updates</div>
-        <div class='card-value' style='color: var(--orange);'>{{ pendingUpdates }}</div>
-        <div class='card-detail'>System, Homebrew, and app updates available</div>
-      </div>
-      <span class='view-link'>View <span class='i-f7-arrow-right' aria-hidden='true'></span></span>
-    </a>
-  </div>
-
   <!-- The App Store edition cannot list other processes; platform-gate.ts
        hides this table there and says why. -->
   <div class='tbl-wrap' data-sandbox-limit='processes'>
@@ -69,27 +60,33 @@ const healthDasharray = String(2 * Math.PI * 40)
       </div>
       <a class='no-underline btn btn-sm' href='/app/processes' data-stx-link>View All</a>
     </div>
-    <table>
+    <table class='monitor-tbl'>
       <thead>
         <tr>
-          <th>Process</th>
-          <th>PID</th>
-          <th>CPU</th>
-          <th>Memory</th>
-          <th>User</th>
+          <th style='width: 34%;'>Process</th>
+          <th style='width: 12%;'>PID</th>
+          <th style='width: 22%;'>CPU</th>
+          <th style='width: 16%;'>Memory</th>
+          <th style='width: 16%;'>User</th>
         </tr>
       </thead>
       <tbody>
-        <tr x-show='statsLoading'>
-          <td colspan='5' class='dim' style='text-align: center; padding: var(--space-4);'>Loading processes...</td>
-        </tr>
+        <template x-for='n in [1, 2, 3, 4]' :key="'skel-' + n">
+          <tr x-show='statsLoading'>
+            <td><div class='tbl-skel-bar' :style="'width: ' + (48 + n * 10) + '%'"></div></td>
+            <td><div class='tbl-skel-sub' style='width: 44px;'></div></td>
+            <td><div class='tbl-skel-bar' style='width: 82%;'></div></td>
+            <td><div class='tbl-skel-sub' style='width: 56px;'></div></td>
+            <td><div class='tbl-skel-sub' style='width: 52px;'></div></td>
+          </tr>
+        </template>
         <tr x-show='!statsLoading && !(stats && stats.processes && stats.processes.length)'>
           <td colspan='5' class='empty-state'>No processes to show</td>
         </tr>
         <template x-for='proc in (stats && stats.processes ? stats.processes.slice(0, 8) : [])' :key='proc.id'>
           <tr x-show='!statsLoading' data-native-process='1' :data-pid='proc.pid' :data-name='proc.name' :data-command='proc.fullCommand || proc.name' :data-system="proc.isSystem ? 'true' : 'false'">
-            <td><span class='font-medium'>{{ proc.name }}</span></td>
-            <td class='font-mono text-[11px] dim'>{{ proc.pid }}</td>
+            <td><span class='font-medium' :title='proc.name'>{{ proc.name }}</span></td>
+            <td class='font-mono text-[11px] dim num-cell'>{{ proc.pid }}</td>
             <!--
               The track is a fixed 60px, not `flex-1` capped at 60. Flex-basis
               zero means it surrenders every pixel when the column is tight, and
@@ -100,18 +97,30 @@ const healthDasharray = String(2 * Math.PI * 40)
             -->
             <td class='cpu-cell'>
               <div class='flex gap-1.5 items-center'>
-                <span class='min-w-[36px] text-[11px]' :class="cpuTextClass(proc.cpu)">{{ proc.cpu.toFixed(1) + '%' }}</span>
+                <span class='min-w-[36px] text-[11px] num-cell' :class="cpuTextClass(proc.cpu)">{{ proc.cpu.toFixed(1) + '%' }}</span>
                 <div class='cpu-track'>
                   <div class='cpu-fill' :class="cpuBarClass(proc.cpu)" :style="cpuBarStyle(proc.cpu)"></div>
                 </div>
               </div>
             </td>
-            <td class='text-[11px]'>{{ proc.memMB + ' MB' }}</td>
+            <td class='text-[11px] num-cell'>{{ proc.memMB + ' MB' }}</td>
             <td class='text-[11px] dim'>{{ proc.user }}</td>
           </tr>
         </template>
       </tbody>
     </table>
+  </div>
+
+  <!-- Placed below Top Processes so async arrival does not shift the table above. -->
+  <div x-show='pendingUpdates != null && pendingUpdates' x-cloak style='margin-top: var(--space-5);'>
+    <a href='/app/updates' data-stx-link class='card' style='display: flex; align-items: center; justify-content: space-between; text-decoration: none; color: inherit; border-color: color-mix(in srgb, var(--orange) 25%, transparent);'>
+      <div>
+        <div class='card-label'>Pending updates</div>
+        <div class='card-value' style='color: var(--orange);'>{{ pendingUpdates }}</div>
+        <div class='card-detail'>System, Homebrew, and app updates available</div>
+      </div>
+      <span class='view-link'>View <span class='i-f7-arrow-right' aria-hidden='true'></span></span>
+    </a>
   </div>
 </div>
 </div>

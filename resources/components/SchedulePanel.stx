@@ -6,21 +6,27 @@
   while the window is open, which is exactly when the Clean button is already
   in front of you.
 -->
+<div class='sc-err' role='alert' x-show='loadError' x-cloak>
+  <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+  <span x-text='loadError'></span>
+  <button type='button' class='btn btn-sm' style='margin-left: auto;' @click='reload()'>Try Again</button>
+</div>
+
 <div class='card-row'>
   <div class='card'>
     <div class='card-label'>Status</div>
-    <div class='card-value' :style="loaded ? 'color: var(--green);' : ''" x-text="loaded ? 'On' : 'Off'">Off</div>
-    <div class='card-detail' x-text="loaded ? description : 'Nothing is scheduled'">Nothing is scheduled</div>
+    <div class='card-value' :style="!loading && loaded ? 'color: var(--green);' : ''" x-text="loading ? '…' : (loaded ? 'On' : 'Off')">…</div>
+    <div class='card-detail' x-text="loading ? 'Checking launchd status…' : (loaded ? description : 'Nothing is scheduled')">Checking launchd status…</div>
   </div>
   <div class='card'>
     <div class='card-label'>Last run</div>
-    <div class='card-value' x-text='fmtDate(lastRunAt)'>Never</div>
-    <div class='card-detail' x-text="lastStatus || 'No automatic clean has run yet'">No automatic clean has run yet</div>
+    <div class='card-value' x-text="loading ? '…' : fmtDate(lastRunAt)">…</div>
+    <div class='card-detail' x-text="loading ? 'Loading history…' : (lastStatus || 'No automatic clean has run yet')">Loading history…</div>
   </div>
   <div class='card'>
     <div class='card-label'>Freed last time</div>
-    <div class='card-value' :style="lastRunAt ? 'color: var(--green);' : ''" x-text='lastFreedFormatted'>0 B</div>
-    <div class='card-detail' x-text="targetIds.length + (targetIds.length === 1 ? ' target' : ' targets') + ' selected'">0 targets selected</div>
+    <div class='card-value num-cell' :style="!loading && lastRunAt ? 'color: var(--green);' : ''" x-text="loading ? '…' : lastFreedFormatted">…</div>
+    <div class='card-detail num-cell' x-text="loading ? 'Loading targets…' : (targetIds.length + (targetIds.length === 1 ? ' target' : ' targets') + ' selected')">Loading targets…</div>
   </div>
 </div>
 
@@ -28,10 +34,11 @@
   <div class='tbl-bar'>
     <div>
       <span class='tbl-title'>When</span>
-      <span class='tbl-count' x-text='description'></span>
+      <span class='tbl-count' x-text="loading ? 'Loading…' : description"></span>
+      <span class='badge badge-orange' style='margin-left: var(--space-2);' x-show='dirty' x-cloak>unsaved changes</span>
     </div>
     <label class='sc-switch'>
-      <input type='checkbox' class='check' :checked='spec.enabled' @change="set('enabled', $event.target.checked)" />
+      <input type='checkbox' class='check' :checked='spec.enabled' :disabled='loading' @change="set('enabled', $event.target.checked)" />
       <span x-text="spec.enabled ? 'Enabled' : 'Disabled'">Disabled</span>
     </label>
   </div>
@@ -39,7 +46,7 @@
   <div class='sc-when'>
     <label class='sc-field'>
       <span class='sc-field-label'>Frequency</span>
-      <select class='sc-input' :value='spec.frequency' @change="set('frequency', $event.target.value)">
+      <select class='sc-input' :value='spec.frequency' :disabled='loading' @change="set('frequency', $event.target.value)">
         <option value='daily'>Every day</option>
         <option value='weekly'>Every week</option>
         <option value='monthly'>Every month</option>
@@ -48,7 +55,7 @@
 
     <label class='sc-field' x-show="spec.frequency === 'weekly'" x-cloak>
       <span class='sc-field-label'>Day</span>
-      <select class='sc-input' :value='spec.weekday' @change="set('weekday', Number($event.target.value))">
+      <select class='sc-input' :value='spec.weekday' :disabled='loading' @change="set('weekday', Number($event.target.value))">
         <option value='0'>Sunday</option>
         <option value='1'>Monday</option>
         <option value='2'>Tuesday</option>
@@ -63,7 +70,7 @@
          in February, so a monthly clean would skip most of the year. -->
     <label class='sc-field' x-show="spec.frequency === 'monthly'" x-cloak>
       <span class='sc-field-label'>Date</span>
-      <select class='sc-input' :value='spec.day' @change="set('day', Number($event.target.value))">
+      <select class='sc-input' :value='spec.day' :disabled='loading' @change="set('day', Number($event.target.value))">
         <template x-for='n in monthDays()' :key='n'>
           <option :value='n' x-text='n'></option>
         </template>
@@ -75,7 +82,7 @@
       <!-- Built from an array rather than `x-for='n in 24'`: the stx runtime
            iterates arrays, not integer ranges, and a numeric range renders no
            options at all — a dropdown that looks enabled and is empty. -->
-      <select class='sc-input' :value='spec.hour' @change="set('hour', Number($event.target.value))">
+      <select class='sc-input' :value='spec.hour' :disabled='loading' @change="set('hour', Number($event.target.value))">
         <template x-for='hour in hours()' :key='hour.value'>
           <option :value='hour.value' x-text='hour.label'></option>
         </template>
@@ -84,7 +91,7 @@
 
     <label class='sc-field'>
       <span class='sc-field-label'>Minute</span>
-      <select class='sc-input' :value='spec.minute' @change="set('minute', Number($event.target.value))">
+      <select class='sc-input' :value='spec.minute' :disabled='loading' @change="set('minute', Number($event.target.value))">
         <option value='0'>00</option>
         <option value='15'>15</option>
         <option value='30'>30</option>
@@ -106,24 +113,25 @@
   <div class='tbl-bar'>
     <div>
       <span class='tbl-title'>What</span>
-      <span class='tbl-count' x-text="targetIds.length + ' of ' + targets.length + ' targets'"></span>
+      <span class='num-cell tbl-count' x-text="loading ? 'Loading targets…' : (targetIds.length + ' of ' + targets.length + ' targets')"></span>
     </div>
     <div style='display: flex; gap: var(--space-tight); align-items: center;'>
       <input class='sc-input' style='width: 180px;' type='search' placeholder='Filter targets' x-model='filter' aria-label='Filter targets' />
-      <button class='btn btn-sm' @click='clearTargets()' :disabled='targetIds.length === 0'>Clear</button>
+      <button type='button' class='btn btn-sm' data-native-select-all @click='selectVisible()' :disabled='loading || visibleTargets().length === 0'>Select Visible</button>
+      <button type='button' class='btn btn-sm' @click='clearTargets()' :disabled='loading || targetIds.length === 0'>Clear</button>
     </div>
   </div>
 
   <div class='sc-extras'>
     <label class='sc-check'>
-      <input type='checkbox' class='check' :checked='includePrivacy' @change='includePrivacy = $event.target.checked; dirty = true' />
+      <input type='checkbox' class='check' :checked='includePrivacy' :disabled='loading' @change='includePrivacy = $event.target.checked; dirty = true' />
       <span>
         <strong>Clear browser caches and history</strong>
         <span class='sc-check-note'>Cookies, sessions and logins are never touched by a scheduled run. Only the parts browsers rebuild on their own are cleared.</span>
       </span>
     </label>
     <label class='sc-check'>
-      <input type='checkbox' class='check' :checked='emptyTrash' @change='emptyTrash = $event.target.checked; dirty = true' />
+      <input type='checkbox' class='check' :checked='emptyTrash' :disabled='loading' @change='emptyTrash = $event.target.checked; dirty = true' />
       <span>
         <strong>Empty the Trash</strong>
         <span class='sc-check-note'>Off by default. This is the one step in an unattended run that cannot be undone.</span>
@@ -133,12 +141,12 @@
 
   <div class='sc-chips'>
     <template x-for='category in categories()' :key='category'>
-      <button class='cap tab' :class="categoryAllSelected(category) ? 'btn-active' : ''" @click='selectCategory(category)'
+      <button type='button' class='cap tab' :class="categoryAllSelected(category) ? 'btn-active' : ''" @click='selectCategory(category)'
         x-text="category + ' (' + categorySelectedCount(category) + '/' + categoryTotalCount(category) + ')'"></button>
     </template>
   </div>
 
-  <table>
+  <table class='sc-tbl'>
     <thead>
       <tr>
         <th style='width: 28px;'></th>
@@ -147,10 +155,20 @@
       </tr>
     </thead>
     <tbody>
+      <template x-for='n in [1, 2, 3, 4]' :key="'sc-skel-' + n">
+        <tr x-show='loading && targets.length === 0'>
+          <td><div class='tbl-skel-sub' style='width: 14px; height: 14px;'></div></td>
+          <td>
+            <div class='tbl-skel-bar' :style="'width: ' + (34 + n * 10) + '%'"></div>
+            <div class='tbl-skel-sub' :style="'width: ' + (52 + n * 6) + '%'"></div>
+          </td>
+          <td><div class='tbl-skel-sub' style='width: 72px;'></div></td>
+        </tr>
+      </template>
       <template x-for='target in visibleTargets()' :key='target.id'>
         <tr :class="isOn(target.id) ? 'sc-row-on' : ''">
           <td>
-            <input type='checkbox' class='check' :checked='isOn(target.id)' @click='toggle(target.id)'
+            <input type='checkbox' class='check' :checked='isOn(target.id)' :disabled='loading' @click='toggle(target.id)'
               :aria-label="'Include ' + target.name" />
           </td>
           <td>
@@ -166,24 +184,24 @@
     </tbody>
   </table>
 
-  <div class='empty-state' x-show='visibleTargets().length === 0' x-cloak>
+  <div class='empty-state' x-show='!loading && visibleTargets().length === 0' x-cloak>
       <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
-      <strong class='empty-title'>Nothing matches that filter</strong>
-      <p class='empty-body'>Clear the search filter to see every available target.</p>
-      <button class='btn btn-sm' style='margin-top: var(--space-2);' @click="filter = ''">Clear Filter</button>
+      <strong class='empty-title' x-text="filter.trim() ? 'Nothing matches that filter' : 'No safe targets available'">Nothing matches that filter</strong>
+      <p class='empty-body' x-text="filter.trim() ? 'Clear the search filter to see every available target.' : 'Try refreshing the schedule to reload targets.'"></p>
+      <button type='button' class='btn btn-sm' style='margin-top: var(--space-2);' x-show='filter.trim()' @click="filter = ''">Clear Filter</button>
   </div>
 
   <div class='sc-actions'>
-    <div class='sc-summary' x-show='!hasWork()' x-cloak>
+    <div class='sc-summary' x-show='!loading && !hasWork()' x-cloak>
       Nothing selected. Saving now turns automatic cleaning off.
     </div>
-    <div class='sc-summary' x-show='hasWork()'>
-      <span x-text='description'></span>
+    <div class='sc-summary' x-show='loading || hasWork()'>
+      <span x-text="loading ? 'Loading schedule…' : description"></span>
       <span class='badge badge-orange' style='margin-left: var(--space-2);' x-show='dirty' x-cloak>unsaved changes</span>
     </div>
-    <button class='btn btn-sm' @click='runNow()' :disabled='runningNow || !hasWork()'
+    <button type='button' class='btn btn-sm' @click='runNow()' :disabled='loading || runningNow || !hasWork()'
       x-text="runningNow ? 'Running…' : 'Run Now'">Run Now</button>
-    <button class='btn btn-icon' @click='save()' :disabled='saving'>
+    <button type='button' class='btn btn-icon' @click='save()' :disabled='loading || saving'>
       <span class='i-f7-checkmark-alt' aria-hidden='true'></span>
       <span x-text="saving ? 'Saving…' : 'Save Schedule'">Save Schedule</span>
     </button>
@@ -208,6 +226,7 @@
 </div>
 
 <style>
+.sc-err { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border: .5px solid color-mix(in srgb, var(--red) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); font-size: 12px; }
 .sc-switch { display: flex; align-items: center; gap: var(--space-tight); font-size: 12px; font-weight: 500; cursor: pointer; }
 .sc-when { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
 .sc-field { display: flex; flex-direction: column; gap: var(--space-1); }
@@ -219,7 +238,9 @@
 .sc-check { display: flex; align-items: flex-start; gap: var(--space-2); font-size: 12px; cursor: pointer; }
 .sc-check strong { display: block; font-weight: 500; }
 .sc-check-note { display: block; margin-top: var(--space-half); max-width: 72ch; color: var(--secondary); font-size: 11px; line-height: 1.5; }
-.sc-chips { display: flex; flex-wrap: wrap; gap: var(--space-tight); padding: var(--space-3) var(--space-4); }
+.sc-chips { display: flex; flex-wrap: wrap; gap: var(--space-tight); padding: var(--space-3) var(--space-4); min-height: 28px; }
+.sc-tbl { table-layout: fixed; width: 100%; }
+.sc-tbl td { overflow: hidden; text-overflow: ellipsis; }
 .sc-row-on { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .sc-actions { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: .5px solid var(--line); background: var(--surface-soft); }
 .sc-summary { margin-right: auto; color: var(--secondary); font-size: 11px; }

@@ -37,22 +37,34 @@
   lastStatus: null,
   log: '',
   loading: true,
+  loadError: '',
   saving: false,
   runningNow: false,
   dirty: false,
 
   init() {
+    this.reload();
+  },
+
+  reload() {
     var self = this;
+    this.loading = true;
+    this.loadError = '';
     Promise.all([
       this.post('/api/schedule'),
       this.post('/api/cleanup-targets'),
     ]).then(function(results) {
       var schedule = results[0];
       var targets = results[1];
-      if (schedule.success) self.apply(schedule);
-      if (targets.success) self.targets = (targets.targets || []).filter(function(t) { return t.risk !== 'caution'; });
+      if (schedule && schedule.success) self.apply(schedule);
+      else self.loadError = (schedule && schedule.error) || 'Could not load scheduled clean settings.';
+      if (targets && targets.success) self.targets = (targets.targets || []).filter(function(t) { return t.risk !== 'caution'; });
+      else if (!self.loadError) self.loadError = (targets && targets.error) || 'Could not load cleanup targets.';
       self.loading = false;
-    }).catch(function() { self.loading = false; });
+    }).catch(function(err) {
+      self.loadError = 'Could not load schedule: ' + (err && err.message ? err.message : 'network error');
+      self.loading = false;
+    });
   },
 
   post(endpoint, data) {
@@ -137,6 +149,17 @@
     this.dirty = true;
   },
 
+  selectVisible() {
+    var visible = this.visibleTargets().map(function(t) { return t.id; });
+    if (!visible.length) return;
+    var existing = {};
+    this.targetIds.forEach(function(id) { existing[id] = true; });
+    var add = visible.filter(function(id) { return !existing[id]; });
+    if (!add.length) return;
+    this.targetIds = this.targetIds.concat(add);
+    this.dirty = true;
+  },
+
   clearTargets() { this.targetIds = []; this.dirty = true; },
 
   hasWork() { return this.targetIds.length > 0 || this.includePrivacy || this.emptyTrash; },
@@ -214,8 +237,16 @@
 }">
 
 <div class='main-header'>
-  <div class='main-title'>Scheduled Clean</div>
-  <div class='main-subtitle'>Clean automatically, whether or not the app is open</div>
+  <div style='display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap;'>
+    <div>
+      <div class='main-title'>Scheduled Clean</div>
+      <div class='main-subtitle'>Clean automatically, whether or not the app is open</div>
+    </div>
+    <button type='button' class='btn btn-icon btn-sm' data-rescan @click='reload()' :disabled='loading || saving || runningNow' :aria-busy='loading'>
+      <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
+      <span x-text="loading ? 'Refreshing…' : 'Refresh'">Refresh</span>
+    </button>
+  </div>
 </div>
 <div class='main-content'>
   <div>
