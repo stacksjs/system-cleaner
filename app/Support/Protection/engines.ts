@@ -87,6 +87,7 @@ export interface MalwareScanReport {
   errors: number
   findings: MalwareScanFinding[]
   durationMs: number
+  /** The scan ended before it had looked at everything, so a clean result is not an all-clear. */
   truncated: boolean
 }
 
@@ -373,10 +374,6 @@ export async function readProtectionEnginesStatus(forceRefresh = false): Promise
   return status
 }
 
-export function invalidateProtectionCache(): void {
-  statusCache.clear()
-}
-
 /**
  * Parse JSON output from `zav host --json`. Exported for unit tests.
  */
@@ -504,6 +501,9 @@ export function parseZavScanLines(stdout: string, targetPath: string, dbPath: st
   }
 }
 
+/** Roughly 400,000 results. Past it the rest is dropped, and the scan counts as partial. */
+const MAX_SCAN_OUTPUT = 64 * 1024 * 1024
+
 export async function runMalwareScan(
   requestedPath?: string,
   options: { dbPath?: string, timeoutMs?: number } = {},
@@ -526,13 +526,22 @@ export async function runMalwareScan(
 
   const timeoutMs = Math.min(60_000, Math.max(3_000, options.timeoutMs ?? 25_000))
   const t0 = Date.now()
-  const res = await execFile([cliPath, 'scan', '--db', dbPath, '--allow-unsigned', '--json', targetPath], { timeout: timeoutMs })
+  const res = await execFile(
+    [cliPath, 'scan', '--db', dbPath, '--allow-unsigned', '--json', targetPath],
+    { timeout: timeoutMs, maxBuffer: MAX_SCAN_OUTPUT },
+  )
   const durationMs = Date.now() - t0
   const report = parseZavScanLines(res.stdout, targetPath, dbPath, durationMs)
-  report.truncated = res.exitCode === -1
+  // `zav scan` exits 0 when clean and 1 when it found something. Anything else
+  // means part of the target was never read, whatever the lines it did print say.
+  const finished = res.exitCode === 0 || res.exitCode === 1
+  report.truncated = !finished || Buffer.byteLength(res.stdout) >= MAX_SCAN_OUTPUT - 8
 
-  if (report.scanned === 0 && !res.ok && res.stderr.trim())
-    return { ok: false, error: res.stderr.trim() }
+  if (report.scanned === 0 && !finished) {
+    if (res.timedOut)
+      return { ok: false, error: `The scan ran out of time after ${Math.round(timeoutMs / 1000)} seconds, before it finished checking any files. Choose a smaller folder and scan again.` }
+    return { ok: false, error: res.stderr.trim() || 'The scan could not read that folder or file. Check that SystemCleaner has access to it.' }
+  }
 
   return { ok: true, report }
 }

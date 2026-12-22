@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import process from 'node:process'
 import {
   findCompanionApp,
   findEngineBinary,
@@ -100,6 +101,52 @@ describe('protection engines (zig-anti-virus & zig-waf)', () => {
     expect(typeof status.macFirewall.summary).toBe('string')
     expect(status.companionApps.guardian.name).toBe('Guardian')
     expect(status.companionApps.vpn.name).toBe('VPN')
+  })
+
+  // A stand-in engine, so the scan's ending can be chosen. It never opens the target.
+  async function scanWith(script: string, timeoutMs = 3_000) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-zav-'))
+    const before = { bin: process.env.ZAV_BIN, db: process.env.ZAV_DB }
+    try {
+      const bin = path.join(dir, 'zav')
+      fs.writeFileSync(bin, `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+      fs.writeFileSync(path.join(dir, 'test.zavdb'), '')
+      process.env.ZAV_BIN = bin
+      process.env.ZAV_DB = path.join(dir, 'test.zavdb')
+      return await runMalwareScan(os.homedir(), { timeoutMs })
+    }
+    finally {
+      for (const [key, value] of [['ZAV_BIN', before.bin], ['ZAV_DB', before.db]] as const) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const line = (file: string, status: string) => `echo '${JSON.stringify({ path: file, status, detail: null })}'`
+
+  describe.skipIf(process.platform === 'win32')('a scan that does not finish', () => {
+    it('keeps what it found before the time ran out, and says it is partial', async () => {
+      const res = await scanWith(`${line('/h/a', 'OK')}; ${line('/h/bad', 'FOUND')}; printf '{"path":"/h/cut","sta'; sleep 30`)
+      expect(res).toMatchObject({ ok: true, report: { scanned: 2, infected: 1, truncated: true, findings: [{ path: '/h/bad', status: 'INFECTED' }] } })
+    }, 15_000)
+
+    it('is an error when nothing was checked in time', async () => {
+      const res = await scanWith('sleep 30')
+      expect(res.ok).toBe(false)
+      expect(!res.ok && res.error).toContain('ran out of time after 3 seconds')
+    }, 15_000)
+
+    it('is not an all-clear when the engine could not read the folder', async () => {
+      // What `zav` does without access: a plain text line, and exit code 2.
+      expect((await scanWith(`echo '/h: AccessDenied ERROR'; exit 2`)).ok).toBe(false)
+      expect(await scanWith(`${line('/h/a', 'OK')}; exit 2`)).toMatchObject({ ok: true, report: { truncated: true } })
+    })
+
+    it('is complete when the engine says so, threats or not', async () => {
+      expect(await scanWith(line('/h/a', 'OK'))).toMatchObject({ ok: true, report: { truncated: false, infected: 0 } })
+      expect(await scanWith(`${line('/h/bad', 'FOUND')}; exit 1`)).toMatchObject({ ok: true, report: { truncated: false, infected: 1 } })
+    })
   })
 
   const hasZav = Boolean(findEngineBinary('zav'))
