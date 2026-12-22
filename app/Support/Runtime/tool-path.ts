@@ -17,7 +17,7 @@ export function withToolFolders(current: string | undefined, home: string, platf
   const tools = [
     ...(platform === 'darwin' ? ['/opt/homebrew/bin', '/opt/homebrew/sbin'] : ['/home/linuxbrew/.linuxbrew/bin']),
     '/usr/local/bin',
-    ...(path.isAbsolute(home) ? [path.join(home, '.local/share/pantry/global/bin'), path.join(home, '.local/bin')] : []),
+    ...(path.posix.isAbsolute(home) ? [path.posix.join(home, '.local/share/pantry/global/bin'), path.posix.join(home, '.local/bin')] : []),
   ]
   return [...folders, ...tools.filter(folder => !folders.includes(folder))].join(':')
 }
