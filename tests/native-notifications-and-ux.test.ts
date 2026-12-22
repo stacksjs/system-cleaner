@@ -352,7 +352,7 @@ describe('native macOS notifications across the app', () => {
     expect(apps).toContain('exportCsv()')
   })
 
-  it('delivers ordinary errors purely as native notifications without spawning in-app cards', async () => {
+  it('shows every error in the in-app card as well as Notification Center, and nothing else', async () => {
     const displayed: Array<Record<string, unknown>> = []
     const inAppReported: Array<Record<string, unknown>> = []
     const browser: Record<string, unknown> = {
@@ -382,14 +382,54 @@ describe('native macOS notifications across the app', () => {
 
     const nativeNotify = browser.nativeNotify as (msg: string, opts?: Record<string, unknown>) => Promise<boolean>
 
-    // Ordinary operational error -> native notification only, no in-app popup card.
+    // Ordinary operational error -> banner AND card: the banner alone is lost
+    // when notifications are off, and the action then looks like it worked.
     expect(await nativeNotify('Could not open Chrome', { type: 'error', subtitle: 'Browser Extensions' })).toBe(true)
     expect(displayed).toHaveLength(1)
-    expect(inAppReported).toHaveLength(0)
+    expect(inAppReported).toEqual([{
+      title: 'SystemCleaner Error',
+      message: 'Could not open Chrome',
+      technical: 'Could not open Chrome',
+      category: 'Browser Extensions',
+    }])
 
-    // Genuine internal JS crash -> native notification AND diagnostic report card.
+    // Genuine internal JS crash -> both as well.
     expect(await nativeNotify("TypeError: Cannot read properties of undefined (reading 'foo')", { type: 'error', subtitle: 'Disk Usage' })).toBe(true)
     expect(displayed).toHaveLength(2)
+    expect(inAppReported).toHaveLength(2)
+
+    // Successes and notes stay out of the window: one announcement each.
+    await nativeNotify('Trash emptied', { type: 'success' })
+    await nativeNotify('Path copied to clipboard', { type: 'info' })
+    expect(displayed).toHaveLength(4)
+    expect(inAppReported).toHaveLength(2)
+
+    // A caller with its own card on screen does not get a second one.
+    await nativeNotify('Permission denied', { type: 'error', card: false })
+    expect(displayed).toHaveLength(5)
+    expect(inAppReported).toHaveLength(2)
+  })
+
+  it('still shows the card when notifications are blocked', async () => {
+    const inAppReported: Array<Record<string, unknown>> = []
+    const browser: Record<string, unknown> = {
+      reportErrorNotice: (input: Record<string, unknown>) => { inAppReported.push(input) },
+      craft: { window: {}, notifications: { getPermissionStatus: async () => 'denied', requestPermission: async () => false, show: async () => {} } },
+    }
+    runInNewContext(await Bun.file('public/native-dialog.js').text(), {
+      window: browser,
+      globalThis: browser,
+      crypto,
+      document: { hasFocus: () => true },
+      location: { pathname: '/app/cleanup' },
+      fetch: async () => Response.json({ success: false }),
+      BroadcastChannel: class {
+        postMessage() {}
+        close() {}
+      },
+    })
+    const nativeNotify = browser.nativeNotify as (msg: string, opts?: Record<string, unknown>) => Promise<boolean>
+    await nativeNotify('Could not save that domain', { type: 'error', subtitle: 'Privacy' })
     expect(inAppReported).toHaveLength(1)
   })
 

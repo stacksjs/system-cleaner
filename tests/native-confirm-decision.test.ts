@@ -43,16 +43,19 @@ async function load(answers: unknown[], prefs: Record<string, boolean> = {}): Pr
   confirm: (o: typeof QUESTION & { recoverable?: boolean }) => Promise<boolean>
   sheets: () => number
   remaining: () => number
+  shown: Array<{ message: string, options?: Record<string, unknown> }>
 }> {
   const source = await Bun.file(BUNDLE).text()
   let asked = 0
   const queue = answers.slice()
+  const shown: Array<{ message: string, options?: Record<string, unknown> }> = []
 
   const win: Record<string, any> = {
     craft: {
       dialog: {
-        showConfirm: (_message: string) => {
+        showConfirm: (message: string, options?: Record<string, unknown>) => {
           asked++
+          shown.push({ message, options })
           const next = queue.shift()
           return next instanceof Error ? Promise.reject(next) : Promise.resolve(next)
         },
@@ -75,7 +78,7 @@ async function load(answers: unknown[], prefs: Record<string, boolean> = {}): Pr
   const run = new Function('window', 'document', 'navigator', 'globalThis', 'localStorage', `${source}\n;return window.nativeConfirm`)
   const confirm = run(win, win.document, win.navigator, win, win.localStorage)
 
-  return { confirm, sheets: () => asked, remaining: () => queue.length }
+  return { confirm, sheets: () => asked, remaining: () => queue.length, shown }
 }
 
 describe('nativeConfirm', () => {
@@ -87,6 +90,38 @@ describe('nativeConfirm', () => {
   it('deletes when a host honours the documented boolean', async () => {
     const { confirm } = await load([true])
     expect(await confirm(QUESTION)).toBe(true)
+  })
+
+  /**
+   * Craft answers `ok` for the first button only, and gives Escape to the one
+   * titled "Cancel". Swapping the order would turn Cancel into consent.
+   */
+  it('names the action on the first button and keeps Cancel second', async () => {
+    const { confirm, shown } = await load([{ ok: true }])
+    await confirm(QUESTION)
+    expect(shown[0].options).toEqual({
+      title: 'Delete 3 items?',
+      message: '1.7 GB is freed and cannot be recovered.',
+      style: 'warning',
+      buttons: ['Delete', 'Cancel'],
+    })
+    expect(shown[0].message, 'a host that ignores the options still shows the question').toContain('Delete 3 items?')
+  })
+
+  it('never leaves a screen on the generic OK', async () => {
+    const unnamed: string[] = []
+    let calls = 0
+    for (const pattern of ['resources/{views,components,scripts}/**/*.{stx,ts}', 'public/{disk-panel,updates-xdata,self-update-xdata}.js']) {
+      for await (const file of new Bun.Glob(pattern).scan('.')) {
+        const source = await Bun.file(file).text()
+        for (const call of source.matchAll(/await (?:window\.)?nativeConfirm\(\{([\s\S]*?)\n\s*\}\)/g)) {
+          calls++
+          if (!call[1].includes('confirmLabel:')) unnamed.push(`${file}: ${call[1].trim().slice(0, 60)}`)
+        }
+      }
+    }
+    expect(unnamed).toEqual([])
+    expect(calls).toBeGreaterThan(20)
   })
 
   it('declines on { ok: false } without asking again', async () => {

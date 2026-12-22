@@ -249,7 +249,8 @@ async function trackRemoval<T extends RemovalResult>(
       const subtitle = entry.target && entry.target !== title ? entry.target : undefined
       const detail = summary.state === 'complete' ? summary.detail : `${entry.target} · ${summary.detail}`
       if (summary.state === 'failed' && typeof window.nativeNotify === 'function')
-        void window.nativeNotify(detail, { title, subtitle, type: 'error' })
+        // With issues to list, the card above is already on screen.
+        void window.nativeNotify(detail, { title, subtitle, type: 'error', card: summary.issues.length === 0 })
       else
         void window.notifyCleanup(title, detail, subtitle)
     }
@@ -294,8 +295,9 @@ let lastErrorNoticeAt = 0
 
 /**
  * Show an in-app error notification card with a human-readable message.
- * Automatically forwards diagnostics to BugHQ when opted in, or offers a
- * direct "Notify BugHQ" button right inside the notification when opt-in is off.
+ * Internal defects are forwarded to BugHQ automatically when opted in. An
+ * ordinary error (a denied permission, a missing file) never is, whatever the
+ * setting: it is only sent if the user presses "Notify BugHQ" in the card.
  */
 function reportErrorNotice(input: ErrorNoticeInput): number | null {
   const formatted = formatReadableError(input.technical || input.message)
@@ -337,7 +339,8 @@ function reportErrorNotice(input: ErrorNoticeInput): number | null {
     if (!ok && entries.find(e => e.id === id)?.reportState === 'idle')
       update(id, { reportState: 'unavailable' })
   })
-  void sendBugHQReportForEntry(id, 'auto')
+  if (formatted.isInternalBug)
+    void sendBugHQReportForEntry(id, 'auto')
   return id
 }
 

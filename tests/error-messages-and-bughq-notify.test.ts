@@ -119,3 +119,103 @@ describe('error notification BugHQ button', () => {
     expect(disk).toContain('Notify BugHQ')
   })
 })
+
+/** Both bundles in one window, the way the app layout loads them. */
+async function loadErrorSurfaces() {
+  const shared: Array<Record<string, unknown>> = []
+  const banners: Array<Record<string, unknown>> = []
+  const win: Record<string, unknown> = {
+    craft: {
+      window: {},
+      notifications: {
+        getPermissionStatus: async () => 'authorized',
+        requestPermission: async () => true,
+        show: async (notice: Record<string, unknown>) => { banners.push(notice) },
+      },
+    },
+    // Opted in to automatic reports: whatever is asked for goes out.
+    shareBugHQReport: async (payload: Record<string, unknown>) => {
+      shared.push(payload)
+      return { success: true, configured: true }
+    },
+  }
+  const context = {
+    window: win,
+    globalThis: win,
+    crypto,
+    EventTarget,
+    Event,
+    Intl,
+    Date,
+    setInterval,
+    clearInterval,
+    setTimeout,
+    clearTimeout,
+    document: { hasFocus: () => true },
+    location: { pathname: '/app/cleanup' },
+    fetch: async () => Response.json({ success: true, configured: true, nativeTray: false }),
+    BroadcastChannel: class {
+      postMessage() {}
+      close() {}
+    },
+  }
+  runInNewContext(await Bun.file('public/native-dialog.js').text(), context)
+  runInNewContext(await Bun.file('public/removal-activity.js').text(), context)
+  const panel = (win.removalActivityPanel as () => { entries: Array<Record<string, unknown>>, init: () => void, stop: () => void })()
+  panel.init()
+  return {
+    shared,
+    banners,
+    panel,
+    nativeNotify: win.nativeNotify as (message: string, options?: Record<string, unknown>) => Promise<boolean>,
+    trackRemoval: win.trackRemoval as (options: Record<string, unknown>, run: () => Promise<Record<string, unknown>>) => Promise<unknown>,
+  }
+}
+
+describe('an error in the in-app card', () => {
+  it('never sends an ordinary error to BugHQ on its own, even when opted in', async () => {
+    const { shared, panel, nativeNotify } = await loadErrorSurfaces()
+    await nativeNotify('Could not open Chrome', { type: 'error', subtitle: 'Browser Extensions' })
+    await nativeNotify('EPERM: operation not permitted, open /Users/chris/Library/Safari', { type: 'error', subtitle: 'Privacy' })
+    await Bun.sleep(10)
+    panel.stop()
+    expect(panel.entries).toHaveLength(2)
+    expect(shared).toEqual([])
+  })
+
+  it('still sends an internal defect automatically when opted in', async () => {
+    const { shared, panel, nativeNotify } = await loadErrorSurfaces()
+    await nativeNotify('TypeError: x is not a function', { type: 'error', subtitle: 'Disk Usage' })
+    await Bun.sleep(10)
+    panel.stop()
+    expect(shared).toHaveLength(1)
+    expect(shared[0].consent).toBe('auto')
+  })
+
+  const removal = { title: 'Emptying the Trash…', finished: 'Trash emptied', target: 'Trash' }
+
+  for (const [name, run] of [
+    ['reports what failed', async () => ({ success: false, error: 'Permission denied' })],
+    ['reports no detail', async () => ({ success: false })],
+    ['throws', async () => { throw new Error('Permission denied') }],
+  ] as Array<[string, () => Promise<Record<string, unknown>>]>) {
+    it(`shows exactly one card and one banner when a removal ${name}`, async () => {
+      const { banners, panel, trackRemoval } = await loadErrorSurfaces()
+      await trackRemoval(removal, run).catch(() => {})
+      await Bun.sleep(10)
+      panel.stop()
+      expect(panel.entries).toHaveLength(1)
+      expect(panel.entries[0].state).toBe('failed')
+      expect(banners).toHaveLength(1)
+    })
+  }
+
+  it('adds no card for a removal that worked', async () => {
+    const { banners, panel, trackRemoval } = await loadErrorSurfaces()
+    await trackRemoval(removal, async () => ({ success: true, freedBytes: 5_000_000 }))
+    await Bun.sleep(10)
+    panel.stop()
+    expect(panel.entries).toEqual([])
+    expect(banners).toHaveLength(1)
+  })
+})

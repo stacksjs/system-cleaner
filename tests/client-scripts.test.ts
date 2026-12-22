@@ -97,7 +97,8 @@ describe('bundled client scripts', () => {
       // of the package to satisfy a test.
       expect(source, `${name} reaches for the bridge directly`).not.toMatch(/window\.craft\b/)
 
-      const usesNative = /showMessageBox|showOpenDialog|clipboard|notifications|nativeConfirm|nativeAlert/.test(source)
+      // `window.nativeConfirm` is native-dialog.ts, which does use the package.
+      const usesNative = /showMessageBox|showOpenDialog|clipboard|notifications|(?<!window\.)native(?:Confirm|Alert)/.test(source)
       if (usesNative)
         expect(source, `${name} uses native APIs without the package`).toContain('@stacksjs/desktop/browser')
     }

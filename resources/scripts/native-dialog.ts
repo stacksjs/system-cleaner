@@ -112,18 +112,28 @@ async function nativeConfirm(options: ConfirmOptions): Promise<boolean> {
   const CANCEL = 1
 
   const dialogApi = (window as unknown as {
-    craft?: { dialog?: { showConfirm?: (message: string) => Promise<unknown> } }
+    craft?: { dialog?: { showConfirm?: (message: string, options?: Record<string, unknown>) => Promise<unknown> } }
   }).craft?.dialog
 
   if (typeof dialogApi?.showConfirm === 'function') {
     const prompt = options.message
       ? `${options.title}\n\n${options.message}`
       : options.title
+    // The bridge merges these over the message and hands them to the NSAlert.
+    // The action has to stay first: the native side answers `ok` for the first
+    // button and nothing else. A host that ignores the options still shows the
+    // whole question from `prompt`, with OK and Cancel.
+    const sheet = {
+      title: options.title,
+      message: options.message ?? '',
+      style: options.destructive ? 'warning' : 'info',
+      buttons,
+    }
     let unreadable = false
     for (let attempt = 0; attempt < 2; attempt++) {
       let answer: unknown
       try {
-        answer = await whileUserDecides(() => dialogApi.showConfirm!(prompt))
+        answer = await whileUserDecides(() => dialogApi.showConfirm!(prompt, sheet))
       }
       catch {
         continue
@@ -386,6 +396,8 @@ export interface NativeNotifyOptions {
   type?: 'success' | 'error' | 'info'
   route?: string
   sound?: string
+  /** False when the caller already shows this error in its own in-app card. */
+  card?: boolean
 }
 
 /**
@@ -399,6 +411,10 @@ function isTransientProgressMessage(message: string, type: string): boolean {
 
 /**
  * Replace in-app web toasts with real macOS Notification Center notifications.
+ *
+ * Errors also open the in-app card. Notification Center can be switched off,
+ * silenced by a Focus or simply missed, and an action that failed must not
+ * look like one that worked. Everything else stays out of the window.
  */
 async function nativeNotify(message: string, options: NativeNotifyOptions | string = {}): Promise<boolean> {
   const text = String(message || '').trim()
@@ -428,20 +444,16 @@ async function nativeNotify(message: string, options: NativeNotifyOptions | stri
   if (type === 'error') {
     const formatted = formatReadableError(text)
     displayText = formatted.readable
-    // Only open the in-app diagnostic / BugHQ card for genuine internal bugs;
-    // ordinary operational errors deliver cleanly as native macOS notifications.
-    if (formatted.isInternalBug) {
-      const reporter = (typeof window !== 'undefined'
-        ? (window as unknown as { reportErrorNotice?: (input: { title?: string, message: string, technical?: string, category?: string }) => unknown }).reportErrorNotice
-        : undefined)
-      if (typeof reporter === 'function') {
-        reporter({
-          title,
-          message: formatted.readable,
-          technical: formatted.technical,
-          category: opts.subtitle || 'SystemCleaner',
-        })
-      }
+    const reporter = (typeof window !== 'undefined'
+      ? (window as unknown as { reportErrorNotice?: (input: { title?: string, message: string, technical?: string, category?: string }) => unknown }).reportErrorNotice
+      : undefined)
+    if (opts.card !== false && typeof reporter === 'function') {
+      reporter({
+        title,
+        message: formatted.readable,
+        technical: formatted.technical,
+        category: opts.subtitle || 'SystemCleaner',
+      })
     }
   }
 
