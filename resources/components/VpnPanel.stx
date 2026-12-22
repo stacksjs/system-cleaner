@@ -40,6 +40,21 @@
     </span>
   </div>
 
+  <div class='grid gap-4 vpn-content' x-show='!reading && !statusError' aria-hidden='true'>
+    <div class='vpn-surface' style='min-height: 220px;'>
+      <div class='tbl-skel-bar' style='width: 34%; margin-bottom: 16px;'></div>
+      <div class='tbl-skel-sub' style='width: 72%; margin-bottom: 20px;'></div>
+      <div class='tbl-skel-bar' style='width: 100%; height: 36px; margin-bottom: 14px;'></div>
+      <div class='tbl-skel-bar' style='width: 100%; height: 36px;'></div>
+    </div>
+    <div class='vpn-surface' style='min-height: 220px;'>
+      <div class='tbl-skel-bar' style='width: 44%; margin-bottom: 16px;'></div>
+      <div class='tbl-skel-sub' style='width: 68%; margin-bottom: 12px;'></div>
+      <div class='tbl-skel-sub' style='width: 56%; margin-bottom: 12px;'></div>
+      <div class='tbl-skel-sub' style='width: 62%;'></div>
+    </div>
+  </div>
+
   <div class='grid gap-4 vpn-content' x-show='reading' x-cloak>
     <section class='vpn-connection vpn-surface' aria-label='Connection' x-show='available()'>
       <div class='flex gap-3 items-start vpn-section-heading'>
@@ -122,7 +137,7 @@
         </div>
 
         <div class='flex gap-3 items-center vpn-actions'>
-          <button type='submit' class='vpn-button vpn-button--primary' :disabled='operation() || !coordinator.trim()'>
+          <button type='submit' class='vpn-button vpn-button--primary' :disabled='operation() || !coordinator.trim()' :aria-busy="operation() === 'connect'">
             <span class='i-f7-power' aria-hidden='true'></span>
             <span x-text="operation() === 'connect' ? 'Connecting…' : 'Connect'">Connect</span>
           </button>
@@ -200,8 +215,8 @@
         </div>
       </details>
       <div class='flex flex-wrap gap-2'>
-        <button type='button' class='vpn-button vpn-button--quiet' data-rescan @click='refresh(true)' :disabled='refreshing'>
-          <span class='i-f7-arrow-clockwise' aria-hidden='true'></span>
+        <button type='button' class='vpn-button vpn-button--quiet' data-rescan @click='refresh(true)' :disabled='refreshing' :aria-busy='refreshing'>
+          <span class='i-f7-arrow-clockwise rescan-icon' aria-hidden='true'></span>
           <span x-text="refreshing ? 'Checking…' : 'Refresh status'">Refresh status</span>
         </button>
         <button type='button' class='vpn-button vpn-button--quiet' onclick='window.openMacNetworkSettings && window.openMacNetworkSettings()'>

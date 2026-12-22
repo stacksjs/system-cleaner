@@ -74,6 +74,7 @@ async function request<T>(action: string, body: object, timeout: number): Promis
 function vpnXData() {
   const profile = savedProfile()
   let poll: number | undefined
+  let disposed = false
   let refreshRequest = 0
   let onFocus: (() => void) | undefined
   let onVisibility: (() => void) | undefined
@@ -96,21 +97,39 @@ function vpnXData() {
     notice: '',
     failed: false,
 
+    schedulePoll() {
+      window.clearTimeout(poll)
+      if (disposed) return
+      const active = Boolean(this.working || this.reading?.operation || this.reading?.connected)
+      const delay = active ? 2500 : 12_000
+      poll = window.setTimeout(() => {
+        if (!document.hidden && !this.working)
+          void this.refresh().finally(() => this.schedulePoll())
+        else
+          this.schedulePoll()
+      }, delay)
+    },
+
     init() {
+      disposed = false
       onFocus = () => {
-        if (!document.hidden && !this.working) void this.refresh()
+        if (!document.hidden && !this.working) {
+          void this.refresh().finally(() => this.schedulePoll())
+        }
       }
       onVisibility = () => {
-        if (!document.hidden && !this.working) void this.refresh()
+        if (!document.hidden && !this.working) {
+          void this.refresh().finally(() => this.schedulePoll())
+        }
       }
       window.addEventListener('focus', onFocus)
       document.addEventListener('visibilitychange', onVisibility)
-      poll = window.setInterval(onFocus, 4000)
-      void this.refresh()
+      void this.refresh().finally(() => this.schedulePoll())
     },
 
     stop() {
-      window.clearInterval(poll)
+      disposed = true
+      window.clearTimeout(poll)
       if (onFocus)
         window.removeEventListener('focus', onFocus)
       if (onVisibility)

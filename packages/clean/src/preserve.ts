@@ -122,7 +122,19 @@ export function removeContents(
 ): void {
   const base = real(dir)
   const realKeep = keep.map(real)
-  for (const entry of fs.readdirSync(dir)) {
+  let entries: string[]
+  try {
+    entries = fs.readdirSync(dir)
+  }
+  catch (err) {
+    if (errCode(err) === 'ENOENT') return
+    if (out.protectedSkipped && isPermErr(err))
+      out.protectedSkipped.push(path.basename(dir))
+    else
+      out.errors.push(`${path.basename(dir)}: ${err instanceof Error ? err.message : String(err)}`)
+    return
+  }
+  for (const entry of entries) {
     if (skip.some(r => r.test(entry))) {
       out.kept.push(entry)
       continue
@@ -178,7 +190,18 @@ export async function removeContentsAsync(
 ): Promise<void> {
   const base = real(dir)
   const realKeep = keep.map(real)
-  const entries = await fs.promises.readdir(dir)
+  let entries: string[]
+  try {
+    entries = await fs.promises.readdir(dir)
+  }
+  catch (err) {
+    if (errCode(err) === 'ENOENT') return
+    if (out.protectedSkipped && isPermErr(err))
+      out.protectedSkipped.push(path.basename(dir))
+    else
+      out.errors.push(`${path.basename(dir)}: ${err instanceof Error ? err.message : String(err)}`)
+    return
+  }
   const toRemove: Array<{ entry: string, entryPath: string }> = []
 
   for (const entry of entries) {

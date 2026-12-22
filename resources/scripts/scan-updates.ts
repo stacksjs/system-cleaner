@@ -206,21 +206,59 @@ async function streamScanRecords(
   onRecord: (record: Record<string, unknown>) => void,
   externalSignal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...data, stream: true }),
-    signal: externalSignal,
-  })
-  if (!response.ok)
+  const controller = new AbortController()
+  let timedOut = false
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+  const resetIdle = () => {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, STREAM_IDLE_TIMEOUT_MS)
+  }
+  const onExternalAbort = () => controller.abort(externalSignal?.reason)
+  if (externalSignal?.aborted) {
+    controller.abort(externalSignal.reason)
+  }
+  else {
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true })
+  }
+  resetIdle()
+
+  let response: Response
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...data, stream: true }),
+      signal: controller.signal,
+    })
+  }
+  catch (err) {
+    if (idleTimer) clearTimeout(idleTimer)
+    externalSignal?.removeEventListener('abort', onExternalAbort)
+    if (timedOut)
+      throw new Error('Scan timed out while waiting for the local agent')
+    throw err
+  }
+  if (!response.ok) {
+    if (idleTimer) clearTimeout(idleTimer)
+    externalSignal?.removeEventListener('abort', onExternalAbort)
     throw new Error(`HTTP ${response.status}`)
+  }
 
   const contentType = response.headers.get('content-type') || ''
   if (!contentType.includes('ndjson') || !response.body) {
-    const json = await response.json() as Record<string, unknown>
-    onRecord({ ...json, complete: true })
-    return json
+    try {
+      const json = await response.json() as Record<string, unknown>
+      onRecord({ ...json, complete: true })
+      return json
+    }
+    finally {
+      if (idleTimer) clearTimeout(idleTimer)
+      externalSignal?.removeEventListener('abort', onExternalAbort)
+    }
   }
 
   const reader = response.body.getReader()
@@ -238,6 +276,7 @@ async function streamScanRecords(
   }
   try {
     while (true) {
+      resetIdle()
       const { value, done } = await reader.read()
       pending += decoder.decode(value, { stream: !done })
       let end: number
@@ -251,7 +290,14 @@ async function streamScanRecords(
       }
     }
   }
+  catch (err) {
+    if (timedOut)
+      throw new Error('Scan timed out while waiting for the local agent')
+    throw err
+  }
   finally {
+    if (idleTimer) clearTimeout(idleTimer)
+    externalSignal?.removeEventListener('abort', onExternalAbort)
     try { reader.releaseLock() }
     catch {}
   }
