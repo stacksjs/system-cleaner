@@ -21,7 +21,8 @@ import {
   refusesDeletion,
   PLATFORM,
   getDirSize,
-  getDirSizes,
+  measureDirSize,
+  measureDirSizes,
   HOME,
   sanitizePackageName,
   sanitizePid,
@@ -925,6 +926,9 @@ export default async function (router: Router) {
 
       const generation = sizeCacheGeneration;
       const results: Record<string, number> = {};
+      // Folders too slow to size. Their number here is a floor, usually zero,
+      // and they are the ones most worth knowing about.
+      const unmeasured: string[] = [];
       // Bound parallelism so we don't fire 1024 simultaneous `du` walks.
       const CONCURRENCY = 8;
       for (let i = 0; i < paths.length; i += CONCURRENCY) {
@@ -936,7 +940,9 @@ export default async function (router: Router) {
             const resolved = path.resolve(p);
             if (!isWithinHome(resolved)) return;
             try {
-              results[p] = await getDirSize(resolved);
+              const size = await measureDirSize(resolved);
+              results[p] = size.bytes;
+              if (size.reason === 'timeout') unmeasured.push(p);
             }
             catch {
               results[p] = 0;
@@ -946,8 +952,8 @@ export default async function (router: Router) {
         );
       }
       const current = !signal?.aborted && sizeCacheGeneration === generation;
-      if (current) dirSizesCache.set(cacheKey, results);
-      return { success: true, sizes: results, cached: false, stale: !current };
+      if (current && unmeasured.length === 0) dirSizesCache.set(cacheKey, results);
+      return { success: true, sizes: results, unmeasured, cached: false, stale: !current };
     };
     if (body.stream === true) return measurementStream((publish, signal) => measure(publish, signal));
     return Response.json(await measure());
@@ -1836,22 +1842,24 @@ export default async function (router: Router) {
         .filter(p => isWithinHome(p));
       const { roots: targets } = dedupeNestedPaths(rawTargets, p => p);
 
-      // `getDirSizes`, not a `Promise.all` over `getDirSize`. Each measure is a
+      // `measureDirSizes`, not a `Promise.all` over `measureDirSize`. Each measure is a
       // `du` with a 15-second timeout that returns 0 (not an error) when it
       // runs out, so firing all of them at once makes them contend, time out,
       // and silently read as empty. That is how this endpoint came to answer
       // 28 MB, then 124 MB, for a machine that had not changed: the total was
       // a function of how many walks happened to finish. The batching here is
       // the same bound `/dir-sizes` applies for the same reason.
-      const sizes = await getDirSizes(targets);
+      const { sizes, unmeasured } = await measureDirSizes(targets);
       const measured = targets.map(p => sizes[p] ?? 0);
       return {
         bytes: measured.reduce((sum, n) => sum + n, 0),
         count: measured.filter(n => n > 0).length,
+        // Some folder ran out of time, so the total is a floor.
+        partial: Object.values(unmeasured).includes('timeout'),
       };
     });
 
-    if (generation === sizeCacheGeneration) safeToCleanCache.set('total', total);
+    if (generation === sizeCacheGeneration && !total.partial) safeToCleanCache.set('total', total);
     return Response.json({ success: true, ...total, cached: false });
   });
 
@@ -1952,6 +1960,7 @@ export default async function (router: Router) {
       risk: a.risk,
       sizeBytes: a.sizeBytes,
       sizeFormatted: a.sizeFormatted,
+      unmeasured: a.unmeasured === true,
     });
 
     if (body.refresh !== true) {
