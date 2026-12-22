@@ -8,8 +8,8 @@
  * catches the whole class.
  */
 
-/** Brew/Pantry package tokens: lowercase, digits, and `@._+-`. */
-const PACKAGE_NAME_RE = /^[a-z0-9@._+-]{1,128}$/i
+/** Brew/Pantry package tokens: lowercase, digits, and `@._+-`, never starting as an option would. */
+const PACKAGE_NAME_RE = /^(?!-)[a-z0-9@._+-]{1,128}$/i
 
 /**
  * Validate a Homebrew formula or cask token, or a Pantry package name.

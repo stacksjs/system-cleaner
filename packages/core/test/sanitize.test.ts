@@ -24,6 +24,11 @@ describe('sanitizePackageName', () => {
     expect(sanitizePackageName('foo\nbar')).toBeNull()
   })
 
+  it('rejects names the tool would read as an option', () => {
+    expect(sanitizePackageName('--force')).toBeNull()
+    expect(sanitizePackageName('-g')).toBeNull()
+  })
+
   it('rejects path traversal-flavoured tokens', () => {
     expect(sanitizePackageName('../etc/passwd')).toBeNull()
     expect(sanitizePackageName('foo/bar')).toBeNull()
