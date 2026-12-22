@@ -3,7 +3,8 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import type { DiskInfo, SystemInfo } from './types'
 import { bootMountPoint, listDisks } from './disks'
-import { NEEDS_PORTABLE_SIZER, sizeOfTree, sizeOfTreeAsync } from './dirsize'
+import { measureTreeAsync, NEEDS_PORTABLE_SIZER, sizeOfTree } from './dirsize'
+import type { RunResult } from './exec'
 import { exec, execFile, execSync } from './exec'
 
 const DU_BIN = fs.existsSync('/usr/bin/du') ? '/usr/bin/du' : 'du'
@@ -138,24 +139,97 @@ function parseDuBatch(stdout: string): Map<string, number> {
   return sizes
 }
 
+/** Why a size could not be established. */
+export type UnmeasuredReason = 'timeout' | 'unreadable'
+
+export interface DirSizeMeasurement {
+  /** Bytes counted. When `measured` is false this is a floor, often 0. */
+  bytes: number
+  /**
+   * False when the figure is not the folder's size: the time ran out, or the
+   * OS refused to list the folder. A folder that does not exist is measured,
+   * at 0.
+   */
+  measured: boolean
+  reason?: UnmeasuredReason
+}
+
+export interface DirSizesMeasurement {
+  /** Bytes per path, with an entry for every path asked about. */
+  sizes: Record<string, number>
+  /** The paths whose entry in `sizes` is not a real size, and why. */
+  unmeasured: Record<string, UnmeasuredReason>
+}
+
+/** The output up to its last newline: a killed `du` can stop mid-path. */
+function completeLines(result: RunResult): string {
+  if (!result.timedOut)
+    return result.stdout
+  return result.stdout.slice(0, result.stdout.lastIndexOf('\n') + 1)
+}
+
 /**
- * Get the size of a directory using `du` or a portable walk.
+ * Label a figure from a walk that finished but reported errors.
+ *
+ * `du` gives a folder it may not open nothing, or only its own directory
+ * entry, and says so just in its exit code. It exits the same way for one
+ * unreadable folder deep inside an otherwise good total, and for a batch where
+ * a different path was the problem, so ask about this path itself.
+ */
+async function judge(dirPath: string, bytes: number): Promise<DirSizeMeasurement> {
+  try {
+    const stat = await fs.promises.lstat(dirPath)
+    if (stat.isDirectory())
+      await fs.promises.readdir(dirPath)
+    return { bytes, measured: true }
+  }
+  catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    return code === 'ENOENT' || code === 'ENOTDIR'
+      ? { bytes, measured: true }
+      : { bytes, measured: false, reason: 'unreadable' }
+  }
+}
+
+/**
+ * Get the size of a directory, and whether it really was measured.
+ *
+ * A folder that takes too long reads as 0 bytes, and the folders that take too
+ * long are the largest ones. Callers that filter or sort by size need to tell
+ * that 0 from an empty folder.
  *
  * Windows does not have `du`. In the Store edition, walk granted folders
  * from the agent that holds access to them. Other builds invoke `du` directly
  * (no `sh -c ... | cut` pipeline, saving 2 subprocesses per call).
  */
-export async function getDirSize(dirPath: string, timeoutMs = 15_000): Promise<number> {
+export async function measureDirSize(dirPath: string, timeoutMs = 15_000): Promise<DirSizeMeasurement> {
   // The async form on purpose. `du` ran in another process, so a 15-second
   // measure cost this one nothing; an in-process walk awaited from a request
   // handler would freeze the agent that serves the UI for the whole duration.
-  if (NEEDS_PORTABLE_SIZER)
-    return await sizeOfTreeAsync(dirPath, { deadline: Date.now() + timeoutMs })
+  if (NEEDS_PORTABLE_SIZER) {
+    const walked = await measureTreeAsync(dirPath, { maxDepth: 0, deadline: Date.now() + timeoutMs })
+    const bytes = walked.records[0]?.bytes ?? 0
+    if (walked.timedOut)
+      return { bytes, measured: false, reason: 'timeout' }
+    return walked.unreadable === 0 && bytes > 0 ? { bytes, measured: true } : await judge(dirPath, bytes)
+  }
 
   const result = await execFile([DU_BIN, '-sk', '--', dirPath], { timeout: timeoutMs })
-  if (result.exitCode === -1)
-    return 0
-  return parseDuSingle(result.stdout)
+  const bytes = parseDuSingle(completeLines(result))
+  // `du -s` prints its one line last, so a line that arrived is the total even
+  // if the deadline passed a moment later.
+  if (result.timedOut)
+    return bytes > 0 ? { bytes, measured: true } : { bytes: 0, measured: false, reason: 'timeout' }
+  return result.ok ? { bytes, measured: true } : await judge(dirPath, bytes)
+}
+
+/**
+ * Get the size of a directory, with 0 standing in for "not measured".
+ *
+ * Use {@link measureDirSize} wherever that 0 would be shown or compared.
+ */
+export async function getDirSize(dirPath: string, timeoutMs = 15_000): Promise<number> {
+  return (await measureDirSize(dirPath, timeoutMs)).bytes
 }
 
 /**
@@ -176,11 +250,19 @@ export function getDirSizeSync(dirPath: string): number {
  * hundreds of project artifacts or app bundles uses a dozen spawns instead of
  * hundreds of `sh + du + cut` pipelines. If a batch times out, missing paths
  * fall back to individual measures so one huge folder cannot zero out siblings.
+ * A folder that still does not finish is named in `unmeasured`.
  */
-export async function getDirSizes(paths: string[], timeoutMs = 15_000): Promise<Record<string, number>> {
-  const results: Record<string, number> = {}
+export async function measureDirSizes(paths: string[], timeoutMs = 15_000): Promise<DirSizesMeasurement> {
+  const sizes: Record<string, number> = {}
+  const unmeasured: Record<string, UnmeasuredReason> = {}
   if (paths.length === 0)
-    return results
+    return { sizes, unmeasured }
+
+  function record(p: string, measurement: DirSizeMeasurement): void {
+    sizes[p] = measurement.bytes
+    if (!measurement.measured)
+      unmeasured[p] = measurement.reason ?? 'unreadable'
+  }
 
   if (NEEDS_PORTABLE_SIZER) {
     const BATCH = 8
@@ -188,11 +270,11 @@ export async function getDirSizes(paths: string[], timeoutMs = 15_000): Promise<
       const batch = paths.slice(i, i + BATCH)
       await Promise.all(
         batch.map(async (p) => {
-          results[p] = await getDirSize(p, timeoutMs)
+          record(p, await measureDirSize(p, timeoutMs))
         }),
       )
     }
-    return results
+    return { sizes, unmeasured }
   }
 
   const chunks: string[][] = []
@@ -219,19 +301,15 @@ export async function getDirSizes(paths: string[], timeoutMs = 15_000): Promise<
       if (index >= chunks.length) return
       const chunk = chunks[index]
       const res = await execFile([DU_BIN, '-sk', '--', ...chunk], { timeout: timeoutMs })
-      const parsed = parseDuBatch(res.stdout)
-      const timedOut = res.exitCode === -1
+      const parsed = parseDuBatch(completeLines(res))
       for (const p of chunk) {
         const bytes = parsed.get(p)
-        if (bytes !== undefined) {
-          results[p] = bytes
-        }
-        else if (timedOut) {
+        if (res.timedOut && bytes === undefined)
           fallback.push(p)
-        }
-        else {
-          results[p] = 0
-        }
+        else if (res.ok || res.timedOut)
+          sizes[p] = bytes ?? 0
+        else
+          record(p, await judge(p, bytes ?? 0))
       }
     }
   }))
@@ -243,27 +321,21 @@ export async function getDirSizes(paths: string[], timeoutMs = 15_000): Promise<
         const index = fbNext++
         if (index >= fallback.length) return
         const p = fallback[index]
-        results[p] = await getDirSize(p, timeoutMs)
+        record(p, await measureDirSize(p, timeoutMs))
       }
     }))
   }
 
-  return results
+  return { sizes, unmeasured }
 }
 
 /**
- * Check if running on Apple Silicon
+ * Get multiple directory sizes, with 0 standing in for "not measured".
+ *
+ * Use {@link measureDirSizes} wherever that 0 would be shown or compared.
  */
-export function isAppleSilicon(): boolean {
-  return os.arch() === 'arm64'
-}
-
-/**
- * Get the macOS major version number
- */
-export function getMacOSMajorVersion(): number {
-  const version = getCachedMacOSVersionSync()
-  return Number.parseInt(version.split('.')[0]) || 0
+export async function getDirSizes(paths: string[], timeoutMs = 15_000): Promise<Record<string, number>> {
+  return (await measureDirSizes(paths, timeoutMs)).sizes
 }
 
 /**

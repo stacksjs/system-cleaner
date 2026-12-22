@@ -16,36 +16,6 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * Format bytes into a compact string (no space)
- */
-export function formatBytesCompact(bytes: number): string {
-  if (bytes < 0)
-    return '0B'
-  if (bytes >= 1e12)
-    return `${(bytes / 1e12).toFixed(1)}TB`
-  if (bytes >= 1e9)
-    return `${(bytes / 1e9).toFixed(1)}GB`
-  if (bytes >= 1e6)
-    return `${(bytes / 1e6).toFixed(1)}MB`
-  if (bytes >= 1e3)
-    return `${(bytes / 1e3).toFixed(1)}KB`
-  return `${bytes}B`
-}
-
-/**
- * Parse a human-readable byte string back to bytes
- */
-export function parseBytes(str: string): number {
-  const match = str.trim().match(/^([\d.]+)\s*(TB|GB|MB|KB|B)?$/i)
-  if (!match)
-    return 0
-  const value = Number.parseFloat(match[1])
-  const unit = (match[2] || 'B').toUpperCase()
-  const multipliers: Record<string, number> = { TB: 1e12, GB: 1e9, MB: 1e6, KB: 1e3, B: 1 }
-  return Math.round(value * (multipliers[unit] || 1))
-}
-
-/**
  * Format seconds into a human-readable duration
  */
 export function formatDuration(seconds: number): string {
@@ -84,35 +54,6 @@ export function formatPercent(value: number, decimals = 0): string {
 }
 
 /**
- * Format a number with comma separators
- */
-export function formatNumber(value: number): string {
-  return value.toLocaleString('en-US')
-}
-
-/**
- * Format a date to a relative time string
- */
-export function formatRelativeTime(date: Date): string {
-  const now = Date.now()
-  const diff = now - date.getTime()
-
-  if (diff < 0)
-    return 'in the future'
-  if (diff < 60_000)
-    return 'just now'
-  if (diff < 3_600_000)
-    return `${Math.floor(diff / 60_000)}m ago`
-  if (diff < 86_400_000)
-    return `${Math.floor(diff / 3_600_000)}h ago`
-  if (diff < 604_800_000)
-    return `${Math.floor(diff / 86_400_000)}d ago`
-  if (diff < 2_592_000_000)
-    return `${Math.floor(diff / 604_800_000)}w ago`
-  return `${Math.floor(diff / 2_592_000_000)}mo ago`
-}
-
-/**
  * Format a rate (e.g., network speed) per second
  */
 export function formatRate(bytesPerSec: number): string {
@@ -144,4 +85,16 @@ export function truncate(str: string, maxLen: number): string {
   if (str.length <= maxLen)
     return str
   return `${str.slice(0, maxLen - 1)}…`
+}
+
+/**
+ * A size, or what is known of it.
+ *
+ * A folder nobody finished measuring is usually the largest one there, so it
+ * must not be shown as "0 B" or dropped to the bottom as if it were empty.
+ */
+export function formatMeasured(bytes: number, measured: boolean): string {
+  if (measured)
+    return formatBytes(bytes)
+  return bytes > 0 ? `Over ${formatBytes(bytes)}` : 'Not measured'
 }

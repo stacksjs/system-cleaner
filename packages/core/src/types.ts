@@ -100,6 +100,8 @@ export interface AppRemnant {
   path: string
   type: RemnantType
   sizeBytes: number
+  /** The folder took too long to measure, so `sizeBytes` is a floor. */
+  unmeasured?: boolean
   exists: boolean
 }
 
