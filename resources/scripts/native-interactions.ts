@@ -39,8 +39,49 @@ function setFocusedRow(el: HTMLElement | null): void {
   focusedRowEl = el
   if (el) {
     el.setAttribute('data-native-focused', 'true')
-    el.scrollIntoView({ block: 'nearest' })
   }
+}
+
+/** Every element the arrow keys can step through. */
+const ROW_SELECTOR = 'main [data-native-path], main [data-native-process]'
+/** Marks a row whose `tabindex` is ours to move, not the template's. */
+const ROVING_ATTR = 'data-native-roving'
+
+function visibleRows(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>(ROW_SELECTOR)).filter(row => row.offsetParent !== null)
+}
+
+function rowOf(target: EventTarget | null): HTMLElement | null {
+  return target instanceof Element ? target.closest<HTMLElement>(ROW_SELECTOR) : null
+}
+
+/**
+ * Make the list one Tab stop: the current row is reachable, the rest are only
+ * focusable by script. Rows whose template sets its own `tabindex` keep it.
+ *
+ * Run just before focus can move (Tab, a press on a row, an arrow) instead of
+ * from an observer, because these tables re-render on every scan and poll.
+ */
+function syncRowTabStops(current: HTMLElement | null): void {
+  const rows = visibleRows().filter((row) => {
+    if (row.hasAttribute(ROVING_ATTR)) return true
+    if (row.hasAttribute('tabindex') || row.matches('a[href], button')) return false
+    row.setAttribute(ROVING_ATTR, '')
+    return true
+  })
+  const stop = current && rows.includes(current)
+    ? current
+    : rows.find(row => row.getAttribute('tabindex') === '0') ?? rows[0]
+  for (const row of rows) {
+    const value = row === stop ? '0' : '-1'
+    if (row.getAttribute('tabindex') !== value) row.setAttribute('tabindex', value)
+  }
+}
+
+/** Controls that use the arrow keys themselves. A checkbox does not. */
+function usesArrowKeys(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return Boolean(target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable="true"], [role="menu"], [role="listbox"], [role="slider"]'))
 }
 
 function activePathTarget(): HTMLElement | null {
@@ -406,8 +447,73 @@ function wire(): void {
   let paletteMatches: PaletteItem[] = []
   let paletteIndex = 0
 
+  // The palette is a combobox: focus stays in the field, and the highlighted
+  // option is announced through `aria-activedescendant`.
+  if (paletteList) {
+    paletteList.id ||= 'native-palette-list'
+    paletteList.setAttribute('role', 'listbox')
+    paletteList.setAttribute('aria-label', 'Screens and actions')
+  }
+  if (paletteInput) {
+    paletteInput.setAttribute('role', 'combobox')
+    paletteInput.setAttribute('aria-label', 'Search screens and actions')
+    paletteInput.setAttribute('aria-autocomplete', 'list')
+    paletteInput.setAttribute('aria-haspopup', 'listbox')
+    paletteInput.setAttribute('aria-expanded', 'false')
+    if (paletteList) paletteInput.setAttribute('aria-controls', paletteList.id)
+  }
+
+  // One sheet is open at a time. While it is, everything behind it is inert
+  // and focus returns to where it was once the sheet closes.
+  let openSheet: HTMLElement | null = null
+  let sheetReturnFocus: HTMLElement | null = null
+  let sheetInerted: Element[] = []
+
+  function showSheet(sheet: HTMLElement, initialFocus: HTMLElement | null): void {
+    if (openSheet !== sheet) {
+      sheetReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      openSheet = sheet
+      sheet.setAttribute('role', 'dialog')
+      sheet.setAttribute('aria-modal', 'true')
+      for (let el: Element = sheet; el.parentElement && el !== document.body; el = el.parentElement) {
+        for (const sibling of Array.from(el.parentElement.children)) {
+          if (sibling === el || sibling.hasAttribute('inert')) continue
+          sibling.setAttribute('inert', '')
+          sheetInerted.push(sibling)
+        }
+      }
+    }
+    sheet.hidden = false
+    initialFocus?.focus()
+  }
+
+  function hideSheet(sheet: HTMLElement | null): void {
+    if (!sheet) return
+    sheet.hidden = true
+    if (openSheet !== sheet) return
+    openSheet = null
+    for (const el of sheetInerted) el.removeAttribute('inert')
+    sheetInerted = []
+    const target = sheetReturnFocus
+    sheetReturnFocus = null
+    if (target?.isConnected && target !== document.body) target.focus()
+    else if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  }
+
+  /** Keep Tab inside the open sheet, wrapping at both ends. */
+  function cycleSheetFocus(sheet: HTMLElement, backwards: boolean): void {
+    const stops = Array.from(sheet.querySelectorAll<HTMLElement>('input, button, [tabindex="0"]'))
+      .filter(el => el.getAttribute('tabindex') !== '-1' && !el.hasAttribute('disabled'))
+    if (!stops.length) return
+    const at = stops.findIndex(el => el === document.activeElement)
+    const next = at === -1
+      ? (backwards ? stops.length - 1 : 0)
+      : (at + (backwards ? -1 : 1) + stops.length) % stops.length
+    stops[next].focus()
+  }
+
   function closeShortcuts(): void {
-    if (shortcutsBackdrop) shortcutsBackdrop.hidden = true
+    hideSheet(shortcutsBackdrop)
   }
 
   function openShortcuts(): void {
@@ -433,13 +539,19 @@ function wire(): void {
         }
         shortcutsGrid.appendChild(section)
       }
+      // A Tab stop, so the list can be scrolled from the keyboard.
+      shortcutsGrid.setAttribute('role', 'group')
+      shortcutsGrid.setAttribute('aria-label', 'Shortcut list')
+      shortcutsGrid.setAttribute('tabindex', '0')
     }
-    shortcutsBackdrop.hidden = false
+    showSheet(shortcutsBackdrop, shortcutsClose)
     hapticSelection()
   }
 
   function closePalette(): void {
-    if (paletteBackdrop) paletteBackdrop.hidden = true
+    hideSheet(paletteBackdrop)
+    paletteInput?.setAttribute('aria-expanded', 'false')
+    paletteInput?.removeAttribute('aria-activedescendant')
   }
 
   function runPaletteItem(item: PaletteItem): void {
@@ -536,12 +648,31 @@ function wire(): void {
     }
   }
 
+  function paletteOptionId(idx: number): string {
+    return `native-palette-option-${idx}`
+  }
+
+  function markPaletteOption(): void {
+    if (!paletteList) return
+    Array.from(paletteList.children).forEach((child, idx) => {
+      child.setAttribute('aria-selected', idx === paletteIndex ? 'true' : 'false')
+    })
+    paletteInput?.setAttribute('aria-activedescendant', paletteOptionId(paletteIndex))
+  }
+
   function renderPaletteList(): void {
     if (!paletteList) return
     paletteList.textContent = ''
+    paletteInput?.setAttribute('aria-expanded', 'true')
     if (paletteMatches.length === 0) {
+      // A disabled option, so the empty result is announced like any other.
       const empty = document.createElement('div')
+      empty.id = paletteOptionId(0)
       empty.className = 'native-palette-empty'
+      empty.setAttribute('role', 'option')
+      empty.setAttribute('aria-disabled', 'true')
+      empty.setAttribute('aria-selected', 'false')
+      paletteInput?.setAttribute('aria-activedescendant', empty.id)
       empty.textContent = 'No matching screens or actions.'
       paletteList.appendChild(empty)
       return
@@ -551,8 +682,9 @@ function wire(): void {
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = 'native-palette-row'
+      btn.id = paletteOptionId(idx)
+      btn.setAttribute('tabindex', '-1')
       btn.setAttribute('role', 'option')
-      btn.setAttribute('aria-selected', idx === paletteIndex ? 'true' : 'false')
       const ico = document.createElement('span')
       ico.className = `native-palette-ico ${item.icon}`
       ico.setAttribute('aria-hidden', 'true')
@@ -575,25 +707,25 @@ function wire(): void {
       btn.addEventListener('mouseenter', () => {
         if (paletteIndex === idx) return
         paletteIndex = idx
-        Array.from(paletteList.children).forEach((child, childIdx) => {
-          child.setAttribute('aria-selected', childIdx === paletteIndex ? 'true' : 'false')
-        })
+        markPaletteOption()
       })
+      // Focus belongs to the field, also while an option is being pressed.
+      btn.addEventListener('mousedown', event => event.preventDefault())
       btn.addEventListener('click', () => runPaletteItem(item))
       paletteList.appendChild(btn)
     })
+    markPaletteOption()
     paletteList.children[paletteIndex]?.scrollIntoView({ block: 'nearest' })
   }
 
   function openPalette(): void {
     closeShortcuts()
     if (!paletteBackdrop || !paletteInput) return
-    paletteBackdrop.hidden = false
     paletteInput.value = ''
     paletteMatches = filterPaletteItems('')
     paletteIndex = 0
     renderPaletteList()
-    paletteInput.focus()
+    showSheet(paletteBackdrop, paletteInput)
     hapticSelection()
   }
 
@@ -602,19 +734,13 @@ function wire(): void {
     paletteIndex = 0
     renderPaletteList()
   })
-  paletteInput?.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown') {
+
+  function onPaletteKey(event: KeyboardEvent): void {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       if (paletteMatches.length > 0) {
-        paletteIndex = (paletteIndex + 1) % paletteMatches.length
-        renderPaletteList()
-        hapticSelection()
-      }
-    }
-    else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      if (paletteMatches.length > 0) {
-        paletteIndex = (paletteIndex - 1 + paletteMatches.length) % paletteMatches.length
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        paletteIndex = (paletteIndex + step + paletteMatches.length) % paletteMatches.length
         renderPaletteList()
         hapticSelection()
       }
@@ -624,11 +750,41 @@ function wire(): void {
       const selected = paletteMatches[paletteIndex]
       if (selected) runPaletteItem(selected)
     }
-    else if (event.key === 'Escape') {
+  }
+
+  // An open sheet owns the keyboard. Captured on the window, ahead of every
+  // other listener, so a shortcut such as ⌘⌫ cannot reach the screen behind:
+  // Disk Usage and the sidebar each listen for keys of their own.
+  window.addEventListener('keydown', (event) => {
+    if (!openSheet) return
+    event.stopImmediatePropagation()
+    if (event.isComposing) return
+
+    const commandOnly = event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey
+    if (event.key === 'Escape') {
       event.preventDefault()
-      closePalette()
+      if (openSheet === paletteBackdrop) closePalette()
+      else closeShortcuts()
     }
-  })
+    else if (event.key === 'Tab') {
+      event.preventDefault()
+      cycleSheetFocus(openSheet, event.shiftKey)
+    }
+    else if (commandOnly && (event.key === 'k' || event.key === 'K')) {
+      event.preventDefault()
+      if (openSheet === paletteBackdrop) closePalette()
+      else openPalette()
+    }
+    else if (commandOnly && (event.key === '/' || event.key === '?')) {
+      event.preventDefault()
+      if (openSheet === shortcutsBackdrop) closeShortcuts()
+      else openShortcuts()
+    }
+    else if (openSheet === paletteBackdrop) {
+      onPaletteKey(event)
+    }
+  }, true)
+
   paletteBackdrop?.addEventListener('click', (event) => {
     if (event.target === paletteBackdrop) closePalette()
   })
@@ -642,30 +798,15 @@ function wire(): void {
   document.addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.isComposing) return
 
-    if (event.key === 'Escape') {
-      if (paletteBackdrop && !paletteBackdrop.hidden) {
-        event.preventDefault()
-        closePalette()
-        return
-      }
-      if (shortcutsBackdrop && !shortcutsBackdrop.hidden) {
-        event.preventDefault()
-        closeShortcuts()
-        return
-      }
-    }
-
     if (event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey) {
       if (event.key === 'k' || event.key === 'K') {
         event.preventDefault()
-        if (paletteBackdrop && !paletteBackdrop.hidden) closePalette()
-        else openPalette()
+        openPalette()
         return
       }
       if (event.key === '/' || event.key === '?') {
         event.preventDefault()
-        if (shortcutsBackdrop && !shortcutsBackdrop.hidden) closeShortcuts()
-        else openShortcuts()
+        openShortcuts()
         return
       }
       if (event.key === '[') {
@@ -744,45 +885,41 @@ function wire(): void {
       }
     }
 
+    // Tab is about to move focus: leave exactly one row in its path.
+    if (event.key === 'Tab') {
+      syncRowTabStops(rowOf(document.activeElement))
+      return
+    }
+
     // Native keyboard row stepping (↑ / ↓) across file and process tables so
     // users can step through rows and press Space (Quick Look), ⌘⌥C, or ⌘⇧R.
-    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && !isEditable(event.target)) {
-      const sheetOpen = Boolean((paletteBackdrop && !paletteBackdrop.hidden) || (shortcutsBackdrop && !shortcutsBackdrop.hidden))
-      if (!sheetOpen) {
-        const rows = Array.from(document.querySelectorAll<HTMLElement>('main [data-native-path], main [data-native-process]'))
-          .filter(row => row.offsetParent !== null)
-        if (rows.length > 0) {
-          event.preventDefault()
-          const current = focusedRowEl && rows.includes(focusedRowEl) ? rows.indexOf(focusedRowEl) : -1
-          const nextIdx = event.key === 'ArrowDown'
-            ? (current < rows.length - 1 ? current + 1 : 0)
-            : (current > 0 ? current - 1 : rows.length - 1)
-          setFocusedRow(rows[nextIdx])
-          hapticSelection()
-          return
-        }
+    // Only from inside the list: anywhere else the arrows scroll the page.
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && !usesArrowKeys(event.target)) {
+      const row = rowOf(event.target)
+      const rows = row ? visibleRows() : []
+      const current = row ? rows.indexOf(row) : -1
+      if (current !== -1) {
+        event.preventDefault()
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        const next = rows[(current + step + rows.length) % rows.length]
+        syncRowTabStops(next)
+        next.focus({ preventScroll: true })
+        next.scrollIntoView({ block: 'nearest' })
+        hapticSelection()
+        return
       }
     }
 
     // Pressing Enter on a keyboard-focused row toggles its checkbox or triggers
     // its primary action button so full keyboard triage works across tables.
-    if (event.key === 'Enter' && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && !isInteractiveControl(event.target)) {
-      const sheetOpen = Boolean((paletteBackdrop && !paletteBackdrop.hidden) || (shortcutsBackdrop && !shortcutsBackdrop.hidden))
-      if (!sheetOpen && focusedRowEl?.isConnected && focusedRowEl.offsetParent !== null) {
-        const checkbox = focusedRowEl.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)')
-        if (checkbox) {
-          event.preventDefault()
-          checkbox.click()
-          hapticSelection()
-          return
-        }
-        const primary = focusedRowEl.querySelector<HTMLButtonElement>('button:not(:disabled)')
-        if (primary) {
-          event.preventDefault()
-          primary.click()
-          hapticSelection()
-          return
-        }
+    if (event.key === 'Enter' && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && focusedRowEl && event.target === focusedRowEl) {
+      const checkbox = focusedRowEl.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)')
+      const primary = checkbox ?? focusedRowEl.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      if (primary) {
+        event.preventDefault()
+        primary.click()
+        hapticSelection()
+        return
       }
     }
 
@@ -820,6 +957,19 @@ function wire(): void {
       hapticSelection()
     }
   })
+
+  // The highlight follows real focus, so it is always the row VoiceOver reads.
+  document.addEventListener('focusin', (event) => {
+    const row = rowOf(event.target)
+    setFocusedRow(row && row === event.target ? row : null)
+  })
+  document.addEventListener('focusout', clearFocusedRow)
+
+  // Clicking a row puts focus in the list, so the arrows continue from there.
+  document.addEventListener('pointerdown', (event) => {
+    const row = rowOf(event.target)
+    if (row) syncRowTabStops(row)
+  }, { passive: true })
 
   // Subtle tactile haptic feedback on native-style tabs, segmented controls, and switches.
   document.addEventListener('click', (event) => {
@@ -893,8 +1043,7 @@ function wire(): void {
 
   // Native macOS two-finger trackpad horizontal swipe Back / Forward.
   const handleSwipe = createSwipeNavigator((direction) => {
-    if ((paletteBackdrop && !paletteBackdrop.hidden) || (shortcutsBackdrop && !shortcutsBackdrop.hidden))
-      return
+    if (openSheet) return
     hapticSelection()
     if (direction === 'back') history.back()
     else history.forward()
