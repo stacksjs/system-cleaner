@@ -1,7 +1,7 @@
 import type { AppInfo, AppRemnant, RemnantType } from '@system-cleaner/core'
 import { existsSync } from 'node:fs'
 import * as path from 'node:path'
-import { formatBytes, getDirSize, HOME, TtlCache } from '@system-cleaner/core'
+import { formatMeasured, measureDirSize, HOME, TtlCache } from '@system-cleaner/core'
 import { discoverApps, findRemnantPaths, findRemnants, getAppInfo, remnantPresentation, summarizeRemnants } from '@system-cleaner/uninstall'
 import { bulkDelete, protectedPathSet } from './bulk-delete'
 import type { BulkDeleteOutcome, DeleteMode } from './bulk-delete'
@@ -94,19 +94,17 @@ export async function appSizes(
     if (signal?.aborted) break
     const batch = apps.slice(i, i + BATCH)
     const measured = await Promise.all(batch.map(async (app) => {
-      if (signal?.aborted) return [app.path, 0] as const
-      try {
-        const size = await getDirSize(app.path)
-        return [app.path, size] as const
-      }
-      catch {
-        return [app.path, 0] as const
-      }
+      if (signal?.aborted) return null
+      const size = await measureDirSize(app.path)
+      // Left out rather than sent as 0: the list shows a dash for a size it
+      // does not have, and nothing for an app that takes no space.
+      return size.measured || size.bytes > 0 ? [app.path, size.bytes] as const : null
     }))
     if (signal?.aborted) break
-    for (const [appPath, size] of measured)
+    const known = measured.filter(entry => entry !== null)
+    for (const [appPath, size] of known)
       sizes[appPath] = size
-    onUpdate?.(Object.fromEntries(measured))
+    onUpdate?.(Object.fromEntries(known))
   }
 
   if (!signal?.aborted) {
@@ -142,6 +140,8 @@ export interface RemnantRow {
    * system-wide receipt.
    */
   needsAdmin: boolean
+  /** True for data the user built up. Shown, and never ticked for them. */
+  holdsUserData: boolean
 }
 
 export interface AppScanResult {
@@ -170,14 +170,16 @@ export async function scanApp(appPath: string): Promise<AppScanResult | null> {
   if (!info?.bundleId || info.isSystemApp)
     return null
 
-  const [remnants, protectedPaths, bundleSize] = await Promise.all([
-    findRemnants(info),
+  const { apps } = await listInstalledApps()
+  const [remnants, protectedPaths, bundle] = await Promise.all([
+    findRemnants(info, { installedBundleIds: apps.map(entry => entry.bundleId) }),
     protectedPathSet(),
-    getDirSize(appPath).catch(() => 0),
+    measureDirSize(appPath),
   ])
 
-  const sized: AppInfo = { ...info, sizeBytes: bundleSize }
+  const sized: AppInfo = { ...info, sizeBytes: bundle.bytes }
   const summary = summarizeRemnants(sized, remnants)
+  const remnantsMeasured = remnants.every(remnant => !remnant.unmeasured)
 
   return {
     app: {
@@ -185,8 +187,8 @@ export async function scanApp(appPath: string): Promise<AppScanResult | null> {
       bundleId: info.bundleId,
       version: info.version,
       path: info.path,
-      sizeBytes: bundleSize,
-      sizeFormatted: formatBytes(bundleSize),
+      sizeBytes: bundle.bytes,
+      sizeFormatted: formatMeasured(bundle.bytes, bundle.measured),
     },
     remnants: remnants.map((remnant: AppRemnant) => {
       const presentation = remnantPresentation(remnant.type)
@@ -197,15 +199,16 @@ export async function scanApp(appPath: string): Promise<AppScanResult | null> {
         typeLabel: presentation.label,
         icon: presentation.icon,
         sizeBytes: remnant.sizeBytes,
-        sizeFormatted: formatBytes(remnant.sizeBytes),
+        sizeFormatted: formatMeasured(remnant.sizeBytes, !remnant.unmeasured),
         protected: protectedPaths.has(path.resolve(remnant.path)),
+        holdsUserData: remnant.holdsUserData === true,
         needsAdmin: !remnant.path.startsWith(`${HOME}/`) && !remnant.path.startsWith('/Applications/'),
       }
     }),
     totalRemnantBytes: summary.totalRemnantSize,
-    totalRemnantFormatted: summary.totalRemnantSizeFormatted,
+    totalRemnantFormatted: formatMeasured(summary.totalRemnantSize, remnantsMeasured),
     totalBytes: summary.totalSize,
-    totalFormatted: summary.totalSizeFormatted,
+    totalFormatted: formatMeasured(summary.totalSize, remnantsMeasured && bundle.measured),
   }
 }
 
@@ -226,7 +229,9 @@ export async function uninstall(
   if (!app?.bundleId || app.isSystemApp)
     return null
 
-  const allowed = new Set([app.path, ...findRemnantPaths(app).filter(existsSync)].map(target => path.resolve(target)))
+  const { apps } = await listInstalledApps()
+  const scope = { installedBundleIds: apps.map(entry => entry.bundleId) }
+  const allowed = new Set([app.path, ...findRemnantPaths(app, scope).filter(existsSync)].map(target => path.resolve(target)))
   const targets = requestedPaths
     .map(p => path.resolve(p))
     .filter(p => allowed.has(p))
@@ -234,7 +239,9 @@ export async function uninstall(
   if (targets.length === 0)
     return { outcome: { succeeded: [], failed: [], skipped: [], freedBytes: 0, freedFormatted: '0 B' }, app: app.name }
 
-  const outcome = await bulkDelete(targets, mode, 'uninstall')
+  const outcome = await bulkDelete(targets, mode, 'uninstall', {
+    first: { path: app.path, otherwise: `${app.name} could not be removed, so its files were kept.` },
+  })
 
   // The skip reason `isPathSafe` gives for `/Library/...` is "outside home
   // directory", which reads as a bug rather than as the permission boundary it

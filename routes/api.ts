@@ -2356,7 +2356,7 @@ export default async function (router: Router) {
   });
 
   await router.post('/app-scan', async (req: Request) => {
-    const body = await readJsonBody<{ path: unknown }>(req);
+    const body = await readJsonBody<{ path: unknown, launch?: unknown }>(req);
     if (body === null) return badJson();
     if (typeof body.path !== 'string' || !body.path) return badRequest('No app path provided');
 
@@ -2374,6 +2374,16 @@ export default async function (router: Router) {
       const programs = await discoverWindowsPrograms();
       const program = programs.find(entry => entry.key === body.path);
       if (!program) return badRequest('No such program is registered', 404);
+
+      // Reviewing an app must not start removing it. The screen shows what this
+      // is, asks, and sends the request again with `launch`.
+      if (body.launch !== true) {
+        return Response.json({
+          success: true,
+          confirmLaunch: true,
+          app: { name: program.name, version: program.version ?? '', path: body.path },
+        });
+      }
 
       const launch = await launchWindowsUninstaller(program);
       return Response.json({

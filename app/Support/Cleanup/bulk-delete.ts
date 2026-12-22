@@ -107,6 +107,28 @@ async function sizeOf(target: string): Promise<number> {
   }
 }
 
+export interface BulkDeleteOptions {
+  /**
+   * The item everything else depends on. It goes first, and if it cannot go
+   * nothing else is touched: an app that will not uninstall must keep its data.
+   */
+  first?: { path: string, otherwise: string }
+}
+
+async function removeOne(target: string, mode: DeleteMode): Promise<string | null> {
+  if (mode === 'permanent') {
+    try {
+      await fs.promises.rm(target, { recursive: true, force: true })
+      return null
+    }
+    catch (err) {
+      return err instanceof Error ? err.message : 'Delete failed'
+    }
+  }
+  const result = await moveManyToTrash([target])
+  return result.succeeded.includes(target) ? null : result.failed[0]?.error ?? 'Could not move it to the Trash'
+}
+
 /**
  * Delete many paths in one pass, recording the result as a {@link CleanupRun}.
  *
@@ -123,6 +145,7 @@ export async function bulkDelete(
   paths: string[],
   mode: DeleteMode,
   source: string,
+  options: BulkDeleteOptions = {},
 ): Promise<BulkDeleteOutcome> {
   const skipped: { path: string, reason: string }[] = []
   const failed: { path: string, error: string }[] = []
@@ -140,7 +163,7 @@ export async function bulkDelete(
   // both modes already surface, instead of failing the whole call.
   const disposition = await classifyByGit(unique)
 
-  const deletable: string[] = []
+  let deletable: string[] = []
   for (const target of unique) {
     const verdict = disposition.get(target) ?? 'unknown'
     if (refusesDeletion(verdict)) {
@@ -179,7 +202,25 @@ export async function bulkDelete(
 
   const succeeded: string[] = []
 
-  if (mode === 'permanent') {
+  const first = options.first ? path.resolve(options.first.path) : null
+  if (first && unique.includes(first)) {
+    const error = deletable.includes(first) ? await removeOne(first, mode) : ''
+    const rest = deletable.filter(target => target !== first)
+    if (error === null) {
+      succeeded.push(first)
+      deletable = rest
+    }
+    else {
+      if (error) failed.push({ path: first, error })
+      skipped.push(...rest.map(target => ({ path: target, reason: options.first!.otherwise })))
+      deletable = []
+    }
+  }
+
+  if (deletable.length === 0) {
+    // Everything was refused, or the only item was handled above.
+  }
+  else if (mode === 'permanent') {
     // Deepest first, grouped by path depth so children finish before parents
     // while sibling paths at the same depth delete concurrently via async rm.
     const byDepth = new Map<number, string[]>()
