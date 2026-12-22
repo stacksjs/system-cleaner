@@ -74,6 +74,11 @@ export interface BrowserProfile {
   browserIcon: string
   profilePath: string
   cachePaths: string[]
+  /**
+   * Caches every profile of this browser shares. Kept apart from `cachePaths`
+   * so a browser with four profiles does not count them four times.
+   */
+  sharedCachePaths: string[]
   cookiePaths: string[]
   historyPaths: string[]
   serviceWorkerPaths: string[]

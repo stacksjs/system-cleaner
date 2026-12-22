@@ -28,8 +28,8 @@ function chromiumProfile(
     browser,
     browserIcon,
     profilePath: profile,
+    sharedCachePaths: externalCache ? [externalCache] : [],
     cachePaths: [
-      ...(externalCache ? [externalCache] : []),
       path.join(profile, 'Cache'),
       path.join(profile, 'Code Cache'),
       path.join(profile, 'GPUCache'),
@@ -137,6 +137,27 @@ export function firefoxRoots(
   ]
 }
 
+/** The browsers built on Firefox, which share its databases and file layout. */
+const GECKO_BROWSERS = new Set((['macos', 'linux', 'windows'] as const).flatMap(platform => firefoxRoots(platform).map(root => root.browser)))
+
+export function isGeckoBrowser(browser: string): boolean {
+  return GECKO_BROWSERS.has(browser)
+}
+
+/**
+ * The offline copies a Firefox profile keeps, one folder per site.
+ *
+ * `storage/default/<site>` holds `cache` (service workers and the Cache API)
+ * beside `ls` and `idb`, which are the site's saved data. Naming the parent
+ * would sign people out of web apps under a label that says "offline copies".
+ */
+export function geckoServiceWorkerPaths(profilePath: string): string[] {
+  const root = path.join(profilePath, 'storage/default')
+  return safeReadDir(root)
+    .map(site => path.join(root, site, 'cache'))
+    .filter(candidate => pathExists(candidate))
+}
+
 export function detectBrowserProfiles(): BrowserProfile[] {
   const profiles: BrowserProfile[] = []
 
@@ -159,15 +180,15 @@ export function detectBrowserProfiles(): BrowserProfile[] {
         browser,
         browserIcon: icon,
         profilePath,
+        sharedCachePaths: cacheDir ? [cacheDir] : [],
         cachePaths: [
-          ...(cacheDir ? [cacheDir] : []),
           path.join(profilePath, 'cache2'),
           path.join(profilePath, 'OfflineCache'),
           path.join(profilePath, 'startupCache'),
         ],
         cookiePaths: [path.join(profilePath, 'cookies.sqlite')],
         historyPaths: [path.join(profilePath, 'places.sqlite')],
-        serviceWorkerPaths: [path.join(profilePath, 'storage/default')],
+        serviceWorkerPaths: geckoServiceWorkerPaths(profilePath),
         localStoragePaths: [path.join(profilePath, 'webappsstore.sqlite')],
       })
     }
@@ -181,6 +202,7 @@ export function detectBrowserProfiles(): BrowserProfile[] {
         browser: 'Safari',
         browserIcon: 'i-f7-compass-fill',
         profilePath: safariPath,
+        sharedCachePaths: [],
         cachePaths: [
           path.join(HOME, 'Library/Caches/com.apple.Safari'),
           path.join(HOME, 'Library/Caches/com.apple.Safari.SafeBrowsing'),
@@ -189,7 +211,8 @@ export function detectBrowserProfiles(): BrowserProfile[] {
         ],
         cookiePaths: [path.join(HOME, 'Library/Cookies/com.apple.Safari.cookies')],
         historyPaths: [path.join(safariPath, 'History.db')],
-        serviceWorkerPaths: [path.join(HOME, 'Library/WebKit/com.apple.Safari/WebsiteData')],
+        // Not `WebsiteData` itself: LocalStorage and IndexedDB sit beside these.
+        serviceWorkerPaths: ['ServiceWorkers', 'CacheStorage'].map(name => path.join(HOME, 'Library/WebKit/com.apple.Safari/WebsiteData', name)),
         localStoragePaths: [path.join(safariPath, 'LocalStorage')],
       })
     }
