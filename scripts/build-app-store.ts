@@ -13,7 +13,7 @@ if ('error' in build) throw build.error
 // Installer owns the installed bundle, so its migrations must be traversable by the app user.
 chmodSync(resolve(cwd, 'storage/framework/desktop-dist/resources/migrations'), 0o755)
 
-const store = Bun.spawnSync(['./buddy', 'desktop:apple:package', '--skip-build', ...process.argv.slice(2)], {
+const store = Bun.spawnSync(['./buddy', 'desktop:apple', 'package', '--skip-build', ...process.argv.slice(2)], {
   cwd,
   stdout: 'inherit',
   stderr: 'inherit',
