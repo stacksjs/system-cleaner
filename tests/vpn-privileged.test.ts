@@ -118,7 +118,7 @@ describe('verified VPN core', () => {
       expect(command).toContain('"$core/localtunnels"')
       expect(command).not.toContain('/Users/me/v1/localtunnels')
       // The user's file is read as the user, and only ever read.
-      expect(command).toMatch(/\/usr\/bin\/sudo -n -u '#\d+' \/bin\/cat '\/Users\/me\/v1\/release\.zip'/)
+      expect(command).toContain(`/usr/bin/sudo -n -u '#${process.getuid?.() ?? -1}' /bin/cat '/Users/me/v1/release.zip'`)
       expect(command.split('/Users/me/v1').length).toBe(2)
     }
   })
