@@ -20,7 +20,10 @@ export async function findDsStoreFiles(): Promise<{ paths: string[], count: numb
     + `-path "*/node_modules" -prune -o `
     + `-path "*/.git" -prune -o `
     + `-path "*/Library/Caches" -prune -o `
-    + `-type f -name ".DS_Store" -print 2>/dev/null`,
+    // `find` exits 1 when it meets one folder it may not read, which every home
+    // folder has. The paths it did print are still right, so only a timeout
+    // counts as a failure.
+    + `-type f -name ".DS_Store" -print 2>/dev/null; true`,
     { timeout: 30_000 },
   )
 
@@ -67,7 +70,7 @@ export async function cleanDsStoreFiles(): Promise<{ removed: number, errors: nu
 export async function findIncompleteDownloads(): Promise<{ path: string, name: string, sizeBytes: number }[]> {
   const downloadsDir = path.join(HOME, 'Downloads')
   const result = await exec(
-    `find ${shellEscape(downloadsDir)} -maxdepth 1 -type f \\( -name "*.download" -o -name "*.crdownload" -o -name "*.part" \\) 2>/dev/null`,
+    `find ${shellEscape(downloadsDir)} -maxdepth 1 -type f \\( -name "*.download" -o -name "*.crdownload" -o -name "*.part" \\) 2>/dev/null; true`,
     { timeout: 5000 },
   )
 
