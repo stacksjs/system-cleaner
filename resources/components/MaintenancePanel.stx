@@ -14,9 +14,9 @@
   </div>
   <div class='card'>
     <div class='card-label'>Tasks available</div>
-    <div class='card-value' x-text='tasks.length'>0</div>
+    <div class='card-value' x-text="loading ? '…' : tasks.length">…</div>
     <div class='card-detail'
-      x-text="tasks.filter(function(t) { return !t.requiresSudo; }).length + ' run from here, the rest need ' + elevationNeeded()"></div>
+      x-text="loading ? 'Loading system routines…' : (tasks.filter(function(t) { return !t.requiresSudo; }).length + ' run from here, the rest need ' + elevationNeeded())"></div>
   </div>
   <div class='card'>
     <div class='card-label'>Snapshots</div>
@@ -40,7 +40,7 @@
     </div>
     <button class='btn btn-icon btn-sm' data-rescan @click='refreshJunk(true)' :disabled='junkLoading'><span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>Rescan</button>
   </div>
-  <table>
+  <table style='table-layout: fixed;'>
     <tbody>
       <tr>
         <td>
@@ -50,9 +50,9 @@
           </div>
           <div class='item-sub'>Finder's per-folder view settings, scattered through your home folder and into every archive you share</div>
         </td>
-        <td style='width: 120px; font-variant-numeric: tabular-nums;'
-            x-text="junkLoading ? '…' : (dsStoreCount === null ? '-' : dsStoreCount + ' files')">…</td>
-        <td class='action-cell' style='width: 110px;'>
+        <td class='num-cell' style='width: 140px;'
+            x-text="junkLoading ? '…' : (dsStoreCount === null ? '-' : dsStoreCount + (dsStoreCount === 1 ? ' file' : ' files'))">…</td>
+        <td class='action-cell' style='width: 112px;'>
           <button class='btn btn-sm' @click='cleanDsStore()' :disabled='junkBusy || !dsStoreCount'>Remove</button>
         </td>
       </tr>
@@ -64,8 +64,8 @@
           </div>
           <div class='item-sub'>Half-downloaded <strong>.download</strong> and <strong>.crdownload</strong> files. Anything still downloading is skipped</div>
         </td>
-        <td style='font-variant-numeric: tabular-nums;'
-            x-text="junkLoading ? '…' : (incompleteDownloads.length + ' files · ' + fmtBytes(incompleteBytes))">…</td>
+        <td class='num-cell'
+            x-text="junkLoading ? '…' : (incompleteDownloads.length + (incompleteDownloads.length === 1 ? ' file' : ' files') + ' · ' + fmtBytes(incompleteBytes))">…</td>
         <td class='action-cell'>
           <button class='btn btn-sm' @click='cleanIncomplete()' :disabled='junkBusy || incompleteDownloads.length === 0'>Delete</button>
         </td>
@@ -97,15 +97,24 @@
   <!-- Three states, not two. An empty list is a fact about the Mac; an
        unreadable one is a fact about this app, and on a screen about
        reclaimable space they must not look the same. -->
-  <div class='mt-snap-note' x-show='snapLoading'>Asking APFS what it is holding&hellip;</div>
+  <div class='tbl-live-strip' role='status' x-show='snapLoading' x-cloak>
+    <span class='tbl-live-dot' aria-hidden='true'></span>
+    <span>Asking APFS what local snapshots it is holding&hellip;</span>
+  </div>
   <div class='mt-snap-note' x-show='!snapLoading && snapUnavailable' x-cloak x-text='snapReason'></div>
   <div class='mt-snap-note' x-show='!snapLoading && !snapUnavailable && snapshots.length === 0' x-cloak>
     No local snapshots. Nothing is pinning blocks that deleting files would
     otherwise return.
   </div>
 
-  <table x-show='!snapLoading && !snapUnavailable && snapshots.length > 0' x-cloak>
+  <table x-show='snapLoading || (!snapUnavailable && snapshots.length > 0)' x-cloak>
     <tbody>
+      <template x-if='snapLoading'>
+        <tr aria-hidden='true'>
+          <td style='width: 34px;'><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 36%;'></span><span class='tbl-skel-sub' style='width: 52%;'></span></td>
+        </tr>
+      </template>
       <template x-for='snapshot in deletableSnaps()' :key='snapshot.uuid || snapshot.name'>
         <tr>
           <td style='width: 34px;'>
@@ -153,6 +162,24 @@
     removed here; an update snapshot is what lets you roll a bad macOS release
     back, and the one this Mac boots from is not ours to touch.
   </div>
+</div>
+
+<div class='tbl-wrap' x-show='loading && categories().length === 0' aria-hidden='true'>
+  <div class='tbl-bar'><span class='tbl-title'>Maintenance Tasks</span></div>
+  <table>
+    <tbody>
+      <tr>
+        <td><span class='tbl-skel-bar' style='width: 34%;'></span><span class='tbl-skel-sub' style='width: 60%;'></span></td>
+        <td style='width: 120px;'><span class='tbl-skel-bar' style='width: 52px;'></span></td>
+        <td style='width: 132px;'><span class='tbl-skel-bar' style='width: 72px;'></span></td>
+      </tr>
+      <tr>
+        <td><span class='tbl-skel-bar' style='width: 42%;'></span><span class='tbl-skel-sub' style='width: 52%;'></span></td>
+        <td style='width: 120px;'><span class='tbl-skel-bar' style='width: 52px;'></span></td>
+        <td style='width: 132px;'><span class='tbl-skel-bar' style='width: 72px;'></span></td>
+      </tr>
+    </tbody>
+  </table>
 </div>
 
 <template x-for='category in categories()' :key='category'>
