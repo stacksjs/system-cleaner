@@ -97,7 +97,7 @@ export const SECTIONS: Section[] = [
     icon: 'i-f7-trash-fill',
     headline: 'Clear out the junk',
     headlineMetric: { metric: 'junk', template: '{value} of junk to clean' },
-    lede: 'Caches, logs, build output and what uninstalled apps left behind. Everything here rebuilds itself or belongs to nothing.',
+    lede: 'Caches, logs, build output and what uninstalled apps left behind. The few items nothing rebuilds are marked before you clean them.',
     primary: { label: 'Start Quick Clean', short: 'Clean', href: '/app/cleanup' },
     panels: [
       { id: 'cleanup-history', title: 'Recent cleanups' },

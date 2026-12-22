@@ -50,8 +50,9 @@ export function t(
 
 /**
  * A target holding content the machine cannot get back on its own — session
- * transcripts, downloaded models, VM boxes. Same shape as `t()`, marked so the
- * UI can keep it out of "Select All" and label it.
+ * transcripts, device backups, Docker volumes, downloaded models, VM boxes.
+ * Same shape as `t()`, marked so the UI can keep it out of "Select All" and
+ * label it.
  */
 export function c(
   id: string,

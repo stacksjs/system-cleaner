@@ -94,7 +94,7 @@ export function buildLinuxTargets(env: Record<string, string | undefined> = proc
     // ═══════════════════════════════════════════════════════════════
     // TRASH (FreeDesktop.org Trash Spec)
     // ═══════════════════════════════════════════════════════════════
-    t('trash', 'Trash', l.trashFiles, 'trash', 'Files in your FreeDesktop Trash', true),
+    c('trash', 'Trash', l.trashFiles, 'trash', 'Files in your FreeDesktop Trash', true),
   ]
 }
 

@@ -26,8 +26,11 @@ const IS_HOME_APP = typeof (globalThis as Record<string, unknown>).__zigjs_requi
 export interface PreserveRule {
   /** Absolute folder the pattern is relative to. */
   root: string
-  /** Path segments below `root`; `*` matches any one entry. */
-  pattern: string[]
+  /**
+   * Path segments below `root`. `*` matches any one folder; a RegExp matches
+   * entries of any kind by name.
+   */
+  pattern: Array<string | RegExp>
   /** Why it is kept, for the next person reading this list. */
   why: string
 }
@@ -37,6 +40,13 @@ export const PRESERVE_RULES: PreserveRule[] = [
     root: path.join(HOME, '.claude', 'projects'),
     pattern: ['*', 'memory'],
     why: 'Claude Code memory: notes kept across sessions that nothing rebuilds',
+  },
+  {
+    // The recents lists and the Finder sidebar share this folder. Anything not
+    // named as a recents list is something the user arranged by hand.
+    root: path.join(HOME, 'Library/Application Support/com.apple.sharedfilelist'),
+    pattern: [/^(?!.*Recent)/],
+    why: 'Finder sidebar favourites, servers and tags, which nothing rebuilds',
   },
 ]
 
@@ -55,7 +65,7 @@ function expand(rule: PreserveRule): string[] {
   for (const segment of rule.pattern) {
     const next: string[] = []
     for (const dir of found) {
-      if (segment === '*') {
+      if (segment === '*' || segment instanceof RegExp) {
         let entries: fs.Dirent[] = []
         try {
           entries = fs.readdirSync(dir, { withFileTypes: true })
@@ -64,7 +74,7 @@ function expand(rule: PreserveRule): string[] {
           continue
         }
         for (const e of entries) {
-          if (e.isDirectory())
+          if (segment instanceof RegExp ? segment.test(e.name) : e.isDirectory())
             next.push(path.join(dir, e.name))
         }
       }

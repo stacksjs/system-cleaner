@@ -124,16 +124,17 @@ describe('Linux monitor parsers', () => {
 
   it('parses GNU ps output from Linux with spaces in args', () => {
     const sample = [
-      'ada       1234 42.5  3.2 /usr/bin/google-chrome --enable-features=Vulkan',
-      'root         1  0.0  0.0 /sbin/init splash',
-      'ada       5678  1.2  0.8 /usr/bin/bun run server.ts',
+      'ada       1234 42.5  3.2 512000 /usr/bin/google-chrome --enable-features=Vulkan',
+      'root         1  0.0  0.0  12288 /sbin/init splash',
+      'ada       5678  1.2  0.8 128000 /usr/bin/bun run server.ts',
     ].join('\n')
 
-    const procs = parseUnixPsOutput(sample, 16_000_000_000, true, 10)
+    const procs = parseUnixPsOutput(sample, true, 10)
     expect(procs.length).toBe(2)
     expect(procs[0].name).toBe('google-chrome')
     expect(procs[0].pid).toBe(1234)
     expect(procs[0].cpuPercent).toBe(42.5)
+    expect(procs[0].memoryMB).toBe(Math.round(512000 * 1024 / 1e6))
     expect(procs[1].name).toBe('bun')
   })
 })

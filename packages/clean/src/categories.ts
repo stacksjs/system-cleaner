@@ -132,8 +132,10 @@ const MACOS_TARGETS: CleanTarget[] = [
   // DEVELOPER — Xcode & Apple
   // ═══════════════════════════════════════════════════════════════
   t('xcode-deriveddata', 'Xcode DerivedData', `${HOME}/Library/Developer/Xcode/DerivedData`, 'developer', 'Xcode build artifacts and indexes', true),
-  t('xcode-archives', 'Xcode Archives', `${HOME}/Library/Developer/Xcode/Archives`, 'developer', 'Xcode build archives', true),
-  t('xcode-simulators', 'iOS Simulators', `${HOME}/Library/Developer/CoreSimulator/Devices`, 'developer', 'iOS simulator runtime data', true),
+  // An archive holds the dSYMs of a build that shipped. Rebuilding the same
+  // source does not produce them again, so old crash reports stay unreadable.
+  c('xcode-archives', 'Xcode Archives', `${HOME}/Library/Developer/Xcode/Archives`, 'developer', 'Archived builds, with the symbols needed to read crash reports from shipped versions', true),
+  c('xcode-simulators', 'iOS Simulators', `${HOME}/Library/Developer/CoreSimulator/Devices`, 'developer', 'Every simulator, with the apps and data installed in it', true),
   t('xcode-caches', 'Xcode Caches', `${HOME}/Library/Caches/com.apple.dt.Xcode`, 'developer', 'Xcode IDE caches', true),
   t('xcode-device-logs', 'Xcode Device Logs', `${HOME}/Library/Developer/Xcode/iOS Device Logs`, 'developer', 'iOS device logs', true),
   t('xcode-watch-logs', 'Xcode watchOS Logs', `${HOME}/Library/Developer/Xcode/watchOS Device Logs`, 'developer', 'watchOS device logs', true),
@@ -158,7 +160,8 @@ const MACOS_TARGETS: CleanTarget[] = [
   t('mypy-cache', 'MyPy Cache', `${HOME}/.cache/mypy`, 'developer', 'MyPy type checker cache', true),
   t('pytest-cache', 'Pytest Cache', `${HOME}/.pytest_cache`, 'developer', 'Pytest test runner cache', true),
   t('jupyter-runtime', 'Jupyter Runtime', `${HOME}/.jupyter/runtime`, 'developer', 'Jupyter notebook runtime cache', true),
-  t('huggingface-cache', 'Hugging Face Cache', `${HOME}/.cache/huggingface`, 'developer', 'Hugging Face model cache (can be very large)', true),
+  // `hub` only. The folder above it also holds the login token.
+  c('huggingface-cache', 'Hugging Face Models', `${HOME}/.cache/huggingface/hub`, 'developer', 'Downloaded Hugging Face models and datasets, often several gigabytes each', true),
   t('torch-cache', 'PyTorch Cache', `${HOME}/.cache/torch`, 'developer', 'PyTorch model and hub cache', true),
   t('tensorflow-cache', 'TensorFlow Cache', `${HOME}/.cache/tensorflow`, 'developer', 'TensorFlow model cache', true),
   t('conda-cache', 'Conda Cache', `${HOME}/.conda/pkgs`, 'developer', 'Conda package cache', true),
@@ -193,7 +196,7 @@ const MACOS_TARGETS: CleanTarget[] = [
   // ═══════════════════════════════════════════════════════════════
   // DEVELOPER — Docker, Cloud, DevOps
   // ═══════════════════════════════════════════════════════════════
-  t('docker-data', 'Docker Data', `${HOME}/Library/Containers/com.docker.docker`, 'developer', 'Docker images, volumes, and build cache', true),
+  c('docker-data', 'Docker Data', `${HOME}/Library/Containers/com.docker.docker`, 'developer', 'All Docker images, containers and volumes, including any databases stored in them', true),
   t('docker-buildx', 'Docker BuildX Cache', `${HOME}/.docker/buildx/cache`, 'developer', 'Docker BuildX build cache', true),
   t('kubectl-cache', 'Kubernetes Cache', `${HOME}/.kube/cache`, 'developer', 'Kubernetes client cache', true),
   t('aws-cli-cache', 'AWS CLI Cache', `${HOME}/.aws/cli/cache`, 'developer', 'AWS CLI request cache', true),
@@ -208,9 +211,12 @@ const MACOS_TARGETS: CleanTarget[] = [
   // ═══════════════════════════════════════════════════════════════
   // DEVELOPER — Ruby, PHP, Dart/Flutter, Misc
   // ═══════════════════════════════════════════════════════════════
-  t('gem-cache', 'RubyGems Cache', `${HOME}/.gem`, 'developer', 'Ruby gems package cache', true),
+  // Not `~/.gem`: that also holds installed gems and the push credentials.
+  t('gem-cache', 'RubyGems Index Cache', `${HOME}/.gem/specs`, 'developer', 'Downloaded RubyGems package index', true),
   t('composer-cache', 'Composer Cache', `${HOME}/Library/Caches/composer`, 'developer', 'PHP Composer package cache', true),
-  t('flutter-cache', 'Flutter Cache', `${HOME}/.pub-cache`, 'developer', 'Flutter/Dart pub package cache', true),
+  // Not `~/.pub-cache`: that also holds globally activated tools and publish
+  // credentials.
+  t('flutter-cache', 'Flutter Cache', `${HOME}/.pub-cache/hosted`, 'developer', 'Flutter/Dart pub package cache', true),
   t('android-cache', 'Android Cache', `${HOME}/.android/cache`, 'developer', 'Android SDK and build cache', true),
 
   // ═══════════════════════════════════════════════════════════════
@@ -377,10 +383,12 @@ const MACOS_TARGETS: CleanTarget[] = [
   // SYSTEM — Deep system cleaning
   // ═══════════════════════════════════════════════════════════════
   t('saved-state', 'Saved Application State', macPaths.savedState, 'system', 'Application window positions and restore data', true),
-  t('ios-backups', 'iOS Backups', `${HOME}/Library/Application Support/MobileSync/Backup`, 'system', 'iOS device backup files (can be very large)', true),
+  c('ios-backups', 'iOS Backups', `${HOME}/Library/Application Support/MobileSync/Backup`, 'system', 'Backups of your iPhone and iPad, often the only copy', true),
   t('ios-updates', 'iOS Software Updates', `${HOME}/Library/iTunes/iPhone Software Updates`, 'system', 'Downloaded iOS update IPSW files', true),
-  t('mail-attachments', 'Mail Attachments', `${HOME}/Library/Containers/com.apple.mail/Data/Library/Mail Downloads`, 'system', 'Mail.app downloaded attachment cache', true),
-  t('mail-downloads', 'Mail Downloads', `${HOME}/Library/Mail Downloads`, 'system', 'Old Mail downloaded attachments', true),
+  // Attachments opened from Mail are edited in place here, so a saved change
+  // may exist nowhere else.
+  c('mail-attachments', 'Mail Attachments', `${HOME}/Library/Containers/com.apple.mail/Data/Library/Mail Downloads`, 'system', 'Attachments opened from Mail, including any edits saved to them', true),
+  c('mail-downloads', 'Mail Downloads', `${HOME}/Library/Mail Downloads`, 'system', 'Attachments opened in older versions of Mail, including any edits saved to them', true),
   t('recent-items', 'Recent Items Lists', `${HOME}/Library/Application Support/com.apple.sharedfilelist`, 'system', 'Recent apps, documents, and servers lists', true),
   t('crashreporter-support', 'Crash Reporter Data', `${HOME}/Library/Application Support/CrashReporter`, 'system', 'Crash reporter working files', true),
   t('geoservices-cache', 'Maps & Location Cache', `${HOME}/Library/Caches/GeoServices`, 'system', 'Downloaded map tiles and location lookups', true),
@@ -404,7 +412,8 @@ const MACOS_TARGETS: CleanTarget[] = [
   // ═══════════════════════════════════════════════════════════════
   // TRASH
   // ═══════════════════════════════════════════════════════════════
-  t('trash', 'Trash', macPaths.trash, 'trash', 'Files in your Trash', true),
+  // `caution`: these are the user's own files, and nothing rebuilds them.
+  c('trash', 'Trash', macPaths.trash, 'trash', 'Files in your Trash', true),
 ]
 
 /**

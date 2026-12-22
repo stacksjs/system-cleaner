@@ -80,8 +80,8 @@ describe('clean target risk', () => {
     const ids = PLATFORM === 'windows'
       ? ['user-temp', 'npm-cache', 'chrome-cache']
       : PLATFORM === 'linux'
-        ? ['linux-thumbnails', 'npm-cache', 'chrome-cache', 'trash']
-        : ['user-caches', 'npm-cache', 'chrome-cache', 'trash']
+        ? ['linux-thumbnails', 'npm-cache', 'chrome-cache']
+        : ['user-caches', 'npm-cache', 'chrome-cache']
 
     for (const id of ids) {
       const target = getCleanTarget(id)

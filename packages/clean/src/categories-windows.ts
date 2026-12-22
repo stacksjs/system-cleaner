@@ -1,7 +1,7 @@
 import type { CleanTarget } from './types'
 import * as path from 'node:path'
 import process from 'node:process'
-import { buildWinPaths, HOME } from '@system-cleaner/core'
+import { buildWinPaths, HOME, safeReadDir } from '@system-cleaner/core'
 import { c, t } from './target-factory'
 
 /**
@@ -52,6 +52,31 @@ function chromium(idPrefix: string, label: string, userData: string): CleanTarge
 }
 
 /**
+ * The cache folders inside a tool that keeps one directory per version.
+ *
+ * The version names are read rather than guessed, and only the listed folders
+ * inside each are offered: the version directory also holds settings, plugins
+ * and, for JetBrains, Local History.
+ */
+function versionedCaches(
+  idPrefix: string,
+  label: string,
+  base: string,
+  folders: string[],
+  description: string,
+  list: (dir: string) => string[],
+): CleanTarget[] {
+  return list(base).flatMap(version => folders.map(folder => t(
+    `${idPrefix}-${version}-${folder}`.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    `${label} (${version}, ${folder})`,
+    path.win32.join(base, version, folder),
+    'developer',
+    description,
+    true,
+  )))
+}
+
+/**
  * Build the table from an environment.
  *
  * A function rather than a module-level array so a test can inject a real
@@ -60,7 +85,10 @@ function chromium(idPrefix: string, label: string, userData: string): CleanTarge
  * `/Users/glenn/AppData/Local\npm-cache` — which is harmless, because the
  * selector never picks it off Windows, and untestable, which is not.
  */
-export function buildWindowsTargets(env: Record<string, string | undefined> = process.env): CleanTarget[] {
+export function buildWindowsTargets(
+  env: Record<string, string | undefined> = process.env,
+  list: (dir: string) => string[] = safeReadDir,
+): CleanTarget[] {
   const w = buildWinPaths(env)
 
   /**
@@ -142,8 +170,10 @@ export function buildWindowsTargets(env: Record<string, string | undefined> = pr
     t('vscode-cache', 'VS Code Cache', roaming('Code', 'Cache'), 'developer', 'VS Code network cache', true),
     t('vscode-cached-data', 'VS Code Cached Data', roaming('Code', 'CachedData'), 'developer', 'VS Code compiled script cache, regenerated per version', true),
     t('vscode-crash', 'VS Code Crash Reports', roaming('Code', 'Crashpad'), 'developer', 'VS Code crash dumps', true),
-    t('vs-component-cache', 'Visual Studio Caches', local('Microsoft', 'VisualStudio'), 'developer', 'Visual Studio MEF component and design-time caches', true),
-    t('jetbrains-caches', 'JetBrains Caches', local('JetBrains'), 'developer', 'IntelliJ, WebStorm and Rider index caches', true),
+    // One folder per installed version, each holding settings and Local History
+    // beside its caches. Only the cache folders are named.
+    ...versionedCaches('vs-component-cache', 'Visual Studio Cache', local('Microsoft', 'VisualStudio'), ['ComponentModelCache', 'ImageLibrary'], 'Visual Studio component and image caches, rebuilt at the next launch', list),
+    ...versionedCaches('jetbrains-caches', 'JetBrains Cache', local('JetBrains'), ['caches', 'index', 'log'], 'IntelliJ, WebStorm and Rider index caches, rebuilt when a project opens', list),
     t('docker-logs', 'Docker Desktop Logs', local('Docker', 'log'), 'developer', 'Docker Desktop logs', true),
     t('electron-builder', 'electron-builder Cache', local('electron-builder', 'Cache'), 'developer', 'Downloaded Electron and app-builder binaries', true),
     t('electron-cache', 'Electron Cache', local('electron', 'Cache'), 'developer', 'Electron release downloads', true),
@@ -158,7 +188,8 @@ export function buildWindowsTargets(env: Record<string, string | undefined> = pr
     t('discord-cache', 'Discord Cache', roaming('discord', 'Cache'), 'application', 'Discord cache', true),
     t('spotify-cache', 'Spotify Cache', local('Spotify', 'Storage'), 'application', 'Spotify offline storage cache', true),
     t('steam-htmlcache', 'Steam Web Cache', local('Steam', 'htmlcache'), 'application', 'Steam client web cache', true),
-    t('zoom-cache', 'Zoom Cache', roaming('Zoom', 'data'), 'application', 'Zoom cached data', true),
+    // Not `data`: chat history and saved settings live there.
+    t('zoom-cache', 'Zoom Logs', roaming('Zoom', 'logs'), 'log', 'Zoom client logs', true),
     t('onedrive-logs', 'OneDrive Logs', local('Microsoft', 'OneDrive', 'logs'), 'log', 'OneDrive sync logs', true),
 
     // ═══════════════════════════════════════════════════════════════
