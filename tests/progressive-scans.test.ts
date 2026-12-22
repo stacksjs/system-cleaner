@@ -17,12 +17,12 @@ afterEach(() => {
 
 it('publishes useful large files before finishing without corrupting the top-N heap', () => {
   const root = fixture()
-  for (let i = 1; i <= 30; i++) fs.writeFileSync(path.join(root, `${String(i).padStart(2, '0')}.bin`), Buffer.alloc(i * 1024))
+  for (let i = 1; i <= 30; i++) fs.writeFileSync(path.join(root, `${String(i).padStart(2, '0')}.bin`), Buffer.alloc(i * 16 * 1024))
   const snapshots: ReturnType<typeof scanLargeFiles>[] = []
   const result = scanLargeFiles({ roots: [root], minSizeBytes: 1, limit: 5, onSnapshot: snapshot => snapshots.push(snapshot) })
   expect(snapshots[0].scanned).toBeLessThan(result.scanned)
   expect(snapshots[0].files).toHaveLength(1)
-  expect(result.files.map(file => file.sizeBytes)).toEqual([30, 29, 28, 27, 26].map(n => n * 1024))
+  expect(result.files.map(file => file.sizeBytes)).toEqual([30, 29, 28, 27, 26].map(n => n * 16 * 1024))
   expect(snapshots[0].files).toHaveLength(1)
 })
 

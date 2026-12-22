@@ -34,27 +34,19 @@
   refreshing: false,
   cleaning: false,
   newDomain: '',
+  scanError: '',
 
   init() { this.refresh(false); },
 
-  post(endpoint, data) {
-    return fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data || {}),
-    }).then(function(r) {
-      if (!r.ok && r.status !== 400 && r.status !== 403) throw new Error('HTTP ' + r.status);
-      return r.json();
-    });
-  },
-
   refresh(isRescan) {
     var self = this;
+    this.scanError = '';
     if (isRescan) this.refreshing = true;
-    this.post('/api/privacy-scan').then(function(r) {
+    if (this.items.length === 0) this.loading = true;
+    postJson('/api/privacy-scan', { refresh: isRescan === true }).then(function(r) {
+      if (!r.success) throw new Error(r.error);
       self.loading = false;
       self.refreshing = false;
-      if (!r.success) return;
       self.items = r.items || [];
       self.running = r.running || [];
       self.keptDomains = r.keptDomains || [];
@@ -62,7 +54,13 @@
       var present = {};
       self.items.forEach(function(item) { if (!self.isBusy(item)) present[item.id] = true; });
       self.selected = self.selected.filter(function(id) { return present[id]; });
-    }).catch(function() { self.loading = false; self.refreshing = false; });
+    }).catch(function(err) {
+      self.loading = false;
+      self.refreshing = false;
+      self.scanError = (self.items.length > 0
+        ? 'Could not read browser data again, so this is the last result. '
+        : 'Could not read browser data. ') + errorText(err);
+    });
   },
 
   isBusy(item) { return this.running.indexOf(item.browser) !== -1; },
@@ -126,9 +124,9 @@
     var sensitive = this.selectedSensitive().map(function(item) { return item.browser + ' ' + item.label.toLowerCase(); });
     if (!await window.nativeConfirm({
       title: 'Clear ' + this.selected.length + (this.selected.length === 1 ? ' item?' : ' items?'),
-      message: sensitive.length > 0
+      message: 'Frees about ' + this.fmtBytes(this.selectedBytes()) + '. ' + (sensitive.length > 0
         ? 'This cannot be undone. It includes ' + sensitive.slice(0, 3).join(', ') + (sensitive.length > 3 ? ' and more' : '') + ', so you will lose those logins or tabs.'
-        : 'This cannot be undone. Nothing here is a document - it is cache, history and site data browsers rebuild as you use them.',
+        : 'This cannot be undone. Nothing here is a document - it is cache, history and site data browsers rebuild as you use them.'),
       confirmLabel: 'Clear',
       destructive: true,
     })) return;
@@ -140,9 +138,9 @@
       finished: 'Browsing data cleared',
       target: 'Browsing Data',
       verb: 'cleared',
-    }, () => self.post('/api/privacy-clean', { ids: ids })).then(function(r) {
+    }, () => postJson('/api/privacy-clean', { ids: ids })).then(function(r) {
       self.cleaning = false;
-      var removed = (r && Array.isArray(r.succeeded)) ? r.succeeded : ids;
+      var removed = r.cleaned || [];
       self.selected = self.selected.filter(function(id) { return removed.indexOf(id) === -1; });
       self.refresh(true);
     }).catch(function() { self.cleaning = false; });
@@ -152,43 +150,31 @@
     var value = this.newDomain.trim();
     if (!value) return;
     var self = this;
-    this.post('/api/keep-cookie', { domain: value }).then(function(r) {
-      if (!r.success) { self.toast(r.error || 'That does not look like a domain', 'error'); return; }
+    postJson('/api/keep-cookie', { domain: value }).then(function(r) {
       self.newDomain = '';
       self.toast('Keeping cookies for ' + r.domain, 'success');
       self.refreshKept();
-    }).catch(function() { self.toast('Could not save that domain', 'error'); });
+    }).catch(function(err) { self.toast('Could not save that domain. ' + errorText(err), 'error'); });
   },
 
   removeDomain(domain) {
     var self = this;
-    this.post('/api/unkeep-cookie', { domain: domain }).then(function(r) {
-      if (r && r.success === false) {
-        self.toast(r.error || 'Could not remove that domain', 'error');
-        return;
-      }
+    postJson('/api/unkeep-cookie', { domain: domain }).then(function() {
       self.toast('Stopped keeping cookies for ' + domain, 'info');
       self.refreshKept();
-    }).catch(function() { self.toast('Could not remove that domain', 'error'); });
+    }).catch(function(err) { self.toast('Could not remove that domain. ' + errorText(err), 'error'); });
   },
 
   refreshKept() {
     var self = this;
-    this.post('/api/kept-cookies').then(function(r) {
+    postJson('/api/kept-cookies').then(function(r) {
       if (!r.success) return;
       self.keptDomains = r.domains || [];
       self.keptCookieCount = r.keptCookieCount || 0;
     }).catch(function() {});
   },
 
-  fmtBytes(b) {
-    if (!b) return '0 B';
-    if (b >= 1e12) return (b/1e12).toFixed(1)+' TB';
-    if (b >= 1e9) return (b/1e9).toFixed(1)+' GB';
-    if (b >= 1e6) return (b/1e6).toFixed(1)+' MB';
-    if (b >= 1e3) return (b/1e3).toFixed(1)+' KB';
-    return b+' B';
-  },
+  fmtBytes(b) { return formatSize(b); },
 
   toast(msg, type) {
     if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Privacy' });

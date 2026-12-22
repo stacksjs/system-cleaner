@@ -38,6 +38,12 @@
   </button>
 </div>
 
+<div class='sc-err' role='alert' x-show='scanError' x-cloak>
+  <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+  <span x-text='scanError'></span>
+  <button type='button' class='btn btn-sm' style='margin-left: auto;' :disabled='loading || refreshing' @click='refresh(true)'>Try Again</button>
+</div>
+
 <!-- Open browsers, named. A row that cannot be cleaned needs to say why on the
      row itself; this is the summary for the ones that are open right now. -->
 <div class='pv-running' x-show='running.length > 0' x-cloak>
@@ -71,7 +77,7 @@
   </table>
 </div>
 
-<div class='tbl-wrap' x-show='!loading && items.length === 0' x-cloak>
+<div class='tbl-wrap' x-show='!loading && !scanError && items.length === 0' x-cloak>
   <div class='empty-state'>
     <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
     <strong class='empty-title'>No browser data found</strong>

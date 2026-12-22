@@ -43,6 +43,7 @@
   selected: [],
   cleaning: {},
   loading: true,
+  scanError: '',
   scanStatusText: 'Checking installed apps…',
 
   init() {
@@ -66,7 +67,7 @@
       if (mode === 'age-desc') return (b.daysSinceModified || 0) - (a.daysSinceModified || 0);
       if (mode === 'name-asc') return String(a.bundleId || '').localeCompare(String(b.bundleId || ''));
       if (mode === 'kind-asc') return String(a.type || '').localeCompare(String(b.type || '')) || (b.sizeBytes || 0) - (a.sizeBytes || 0);
-      return (b.sizeBytes || 0) - (a.sizeBytes || 0);
+      return Number(!!b.unmeasured) - Number(!!a.unmeasured) || (b.sizeBytes || 0) - (a.sizeBytes || 0);
     });
   },
 
@@ -86,7 +87,7 @@
       subtitle: 'Leftover Data',
       headers: ['Bundle ID', 'Kind', 'Size', 'Bytes', 'Days Unused', 'May Hold Documents', 'Protected', 'Path'],
       rows: list.map(function(i) {
-        return [i.bundleId || '', self.typeLabel(i.type), self.fmtBytes(i.sizeBytes || 0), i.sizeBytes || 0, i.daysSinceModified || 0, i.holdsUserData ? 'Yes' : 'No', i.protected ? 'Yes' : 'No', i.path || ''];
+        return [i.bundleId || '', self.typeLabel(i.type), self.sizeLabel(i), i.sizeBytes || 0, i.daysSinceModified || 0, i.holdsUserData ? 'Yes' : 'No', i.protected ? 'Yes' : 'No', i.path || ''];
       }),
     });
   },
@@ -96,19 +97,15 @@
   toggleProtect(item) {
     var self = this;
     var endpoint = item.protected ? '/api/unprotect-path' : '/api/protect-path';
-    fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: item.path, reason: 'Marked from Leftover Data' }),
-    }).then(function(r) { return r.json(); }).then(function(r) {
-      if (!r || !r.success) { self.toast('Could not update protection', 'error'); return; }
+    postJson(endpoint, { path: item.path, reason: 'Marked from Leftover Data' }).then(function() {
       var next = !item.protected;
       self.items = self.items.map(function(i) {
         return i.path === item.path ? Object.assign({}, i, { protected: next }) : i;
       });
+      window.__orphansLatest = self.items;
       if (next) self.selected = self.selected.filter(function(p) { return p !== item.path; });
       self.toast(next ? 'Protected ' + item.bundleId : 'Unprotected ' + item.bundleId, 'success');
-    }).catch(function() { self.toast('Could not update protection', 'error'); });
+    }).catch(function(err) { self.toast('Could not update protection. ' + errorText(err), 'error'); });
   },
 
   toggle(p) {
@@ -117,6 +114,11 @@
     this.selected = this.selected.indexOf(p) === -1 ? this.selected.concat([p]) : this.selected.filter(function(x) { return x !== p; });
   },
   isOn(p) { return this.selected.includes(p); },
+  pruneSelection() {
+    var here = {};
+    this.items.forEach(function(i) { if (!i.protected) here[i.path] = true; });
+    this.selected = this.selected.filter(function(p) { return here[p]; });
+  },
 
   safePaths() { return this.visibleItems().filter(function(i) { return !i.holdsUserData && !i.protected; }).map(function(i) { return i.path; }); },
   allSafeSelected() { var s = this.selected; var ids = this.safePaths(); return ids.length > 0 && ids.every(function(p) { return s.indexOf(p) !== -1; }); },
@@ -132,7 +134,7 @@
   },
 
   selectedBytes() { var s = this.selected; return this.items.reduce(function(n, i) { return s.indexOf(i.path) !== -1 ? n + i.sizeBytes : n; }, 0); },
-  selectedFormatted() { return this.fmtBytes(this.selectedBytes()); },
+  selectedFormatted() { var s = this.selected; return formatMeasured(this.selectedBytes(), !this.items.some(function(i) { return i.unmeasured && s.indexOf(i.path) !== -1; })); },
   selectedUserData() { var s = this.selected; return this.items.filter(function(i) { return s.indexOf(i.path) !== -1 && i.holdsUserData; }).length; },
 
   markCleaning(p) { this.cleaning = Object.assign({}, this.cleaning, { [p]: true }); },
@@ -155,7 +157,8 @@
     if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Leftover Data' });
   },
 
-  fmtBytes(b) { if (b >= 1e12) return (b/1e12).toFixed(1)+' TB'; if (b >= 1e9) return (b/1e9).toFixed(1)+' GB'; if (b >= 1e6) return (b/1e6).toFixed(1)+' MB'; if (b >= 1e3) return (b/1e3).toFixed(1)+' KB'; return b+' B'; }
+  fmtBytes(b) { return formatSize(b); },
+  sizeLabel(i) { return formatMeasured(i.sizeBytes, !i.unmeasured); }
 }">
 
 <div class='main-header'>
@@ -166,17 +169,17 @@
 <div class='main-content'>
   <div>
     <div class='filter-row'>
-      <button class='btn btn-sm' :class="safetyFilter === 'all' ? 'btn-active' : ''" @click="safetyFilter = 'all'">All</button>
-      <button class='btn btn-sm' :class="safetyFilter === 'safe' ? 'btn-active' : ''" @click="safetyFilter = 'safe'">Rebuildable</button>
-      <button class='btn btn-sm' :class="safetyFilter === 'userdata' ? 'btn-active' : ''" @click="safetyFilter = 'userdata'">May hold documents</button>
-      <button class='btn btn-sm' :class="safetyFilter === 'protected' ? 'btn-active' : ''" @click="safetyFilter = 'protected'">Protected</button>
+      <button class='btn btn-sm' :class="safetyFilter === 'all' ? 'btn-active' : ''" :aria-pressed="safetyFilter === 'all'" @click="safetyFilter = 'all'">All</button>
+      <button class='btn btn-sm' :class="safetyFilter === 'safe' ? 'btn-active' : ''" :aria-pressed="safetyFilter === 'safe'" @click="safetyFilter = 'safe'">Rebuildable</button>
+      <button class='btn btn-sm' :class="safetyFilter === 'userdata' ? 'btn-active' : ''" :aria-pressed="safetyFilter === 'userdata'" @click="safetyFilter = 'userdata'">May hold documents</button>
+      <button class='btn btn-sm' :class="safetyFilter === 'protected' ? 'btn-active' : ''" :aria-pressed="safetyFilter === 'protected'" @click="safetyFilter = 'protected'">Protected</button>
     </div>
     <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap; min-height: 32px;'>
       <button class='btn' data-native-select-all :disabled='itemCount === 0' @click='toggleAllSafe()'>
         <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Rebuildable'">Select All Rebuildable</span>
       </button>
       <button class='btn btn-sm' x-cloak x-show='selected.length > 0' @click='selected = []'>Clear</button>
-      <button class='btn btn-icon btn-warning' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='Object.keys(cleaning).length > 0' :disabled='Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
+      <button class='btn btn-icon btn-warning' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='Object.keys(cleaning).length > 0' :disabled='loading || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
         <span :class="Object.keys(cleaning).length > 0 ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
         <span x-show='Object.keys(cleaning).length === 0'>Move to Trash (<span x-text='selected.length'>0</span>) &middot; <span x-text='selectedFormatted()'>0 B</span></span>
         <span x-cloak x-show='Object.keys(cleaning).length > 0'>Moving to Trash&hellip;</span>
@@ -193,6 +196,12 @@
         <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
         <span x-text="loading ? 'Scanning…' : 'Rescan'">Rescan</span>
       </button>
+    </div>
+
+    <div class='sc-err' role='alert' x-show='scanError' x-cloak>
+      <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+      <span x-text='scanError'></span>
+      <button type='button' class='btn btn-sm' style='margin-left: auto;' :disabled='loading' onclick='scanOrphans(true)'>Try Again</button>
     </div>
 
     <div class='tbl-wrap'>
@@ -213,7 +222,7 @@
       <table style='table-layout: fixed;'>
         <thead>
           <tr>
-            <th style='width: 36px;'><input type='checkbox' class='check' :checked='allSafeSelected()' :disabled='itemCount === 0' @click='toggleAllSafe()' /></th>
+            <th style='width: 36px;'><input type='checkbox' class='check' :checked='allSafeSelected()' :disabled='itemCount === 0' @click='toggleAllSafe()' aria-label='Select all rebuildable leftovers' /></th>
             <th>App</th>
             <th style='width: 112px;'>Kind</th>
             <th style='width: 96px;'>Size</th>
@@ -254,7 +263,7 @@
           </template>
           <template x-for='i in visibleItems()' :key='i.path'>
             <tr :data-path='i.path' :data-native-path='i.path' :data-native-bundle-id='i.bundleId' :data-native-protected="i.protected ? 'true' : 'false'" data-native-open='0'>
-              <td><input type='checkbox' class='check' :disabled='i.protected' :checked='isOn(i.path)' @change='toggle(i.path)' /></td>
+              <td><input type='checkbox' class='check' :disabled='i.protected' :checked='isOn(i.path)' @change='toggle(i.path)' :aria-label="'Select ' + i.bundleId + ' at ' + i.displayPath" /></td>
               <td>
                 <span x-text='i.bundleId'></span>
                 <span class='badge badge-orange' x-cloak x-show='i.holdsUserData'>may hold documents</span>
@@ -262,7 +271,7 @@
                 <div class='item-path' :title='i.path' x-text='i.displayPath'></div>
               </td>
               <td><span class='badge' x-text='typeLabel(i.type)'></span></td>
-              <td class='num-cell' x-text='fmtBytes(i.sizeBytes)'></td>
+              <td class='num-cell' x-text='sizeLabel(i)'></td>
               <td class='num-cell' x-text='unusedLabel(i.daysSinceModified)'></td>
               <td class='action-cell'>
                 <button class='btn btn-sm' @click='reveal(i.path)'>Reveal</button>
@@ -273,7 +282,7 @@
           </template>
         </tbody>
       </table>
-      <div x-cloak x-show='!loading && itemCount === 0' class='empty-state'>
+      <div x-cloak x-show='!loading && !scanError && itemCount === 0' class='empty-state'>
         <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
         <strong class='empty-title'>Nothing left behind</strong>
         <p class='empty-body'>Every support folder on this Mac belongs to an app that is still installed.</p>
@@ -308,22 +317,6 @@ function _exec(stmt) {
   catch (e) { /* stx logs it */ }
 }
 
-function _api(endpoint, data, signal) {
-  return fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}), signal: signal })
-    .then(function(r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    });
-}
-
-function _fmtBytes(b) {
-  if (b >= 1e12) return (b/1e12).toFixed(1)+' TB';
-  if (b >= 1e9) return (b/1e9).toFixed(1)+' GB';
-  if (b >= 1e6) return (b/1e6).toFixed(1)+' MB';
-  if (b >= 1e3) return (b/1e3).toFixed(1)+' KB';
-  return b+' B';
-}
-
 if (!window._orphansNavCleanup) {
   window._orphansNavCleanup = true;
   window.addEventListener('stx:navigate', function() {
@@ -334,25 +327,47 @@ if (!window._orphansNavCleanup) {
   });
 }
 
+function showRows(list, totalBytes) {
+  const sorted = list.slice().sort(bySize);
+  const reclaimable = sorted.reduce(function(n, i) { return i.holdsUserData ? n : n + (i.sizeBytes || 0); }, 0);
+  window.__orphansLatest = sorted;
+  _exec('items = window.__orphansLatest');
+  _exec('itemCount = ' + sorted.length);
+  _exec('totalFormatted = ' + JSON.stringify(formatMeasured(totalBytes, allMeasured(list))));
+  _exec('reclaimableFormatted = ' + JSON.stringify(formatMeasured(reclaimable, allMeasured(list.filter(function(i) { return !i.holdsUserData; })))));
+}
+
+// A folder too slow to size is likely the largest one, so it leads.
+function bySize(a, b) { return Number(!!b.unmeasured) - Number(!!a.unmeasured) || (b.sizeBytes || 0) - (a.sizeBytes || 0); }
+function allMeasured(list) { return !list.some(function(i) { return i.unmeasured; }); }
+function sumBytes(list) { return list.reduce(function(n, i) { return n + (i.sizeBytes || 0); }, 0); }
+
+// Rows that are gone leave in place. A rescan here would take the scroll
+// position with it and make a one-item delete cost a full walk.
+function forgetRows(paths) {
+  const gone = new Set(paths);
+  const left = (window.__orphansLatest || []).filter(function(row) { return !gone.has(row.path); });
+  showRows(left, sumBytes(left));
+  _exec('pruneSelection()');
+  // A scan already under way may have listed them before they went.
+  if (_scope()?.__stx_state.loading) scanOrphans(true);
+}
+
 function scanOrphans(refresh) {
   if (window._orphansAbort) window._orphansAbort.abort();
   const controller = new AbortController();
   window._orphansAbort = controller;
   let streamed = [];
-  if (refresh) {
-    window.__orphansLatest = [];
-    _exec("items = []; itemCount = 0; totalFormatted = '0 B'; reclaimableFormatted = '0 B'");
-  }
-  _exec("loading = true; scanStatusText = 'Checking installed apps and leftovers…'");
-  const applySnapshot = function(list, totalBytes) {
-    const sorted = list.slice().sort(function(a, b) { return (b.sizeBytes || 0) - (a.sizeBytes || 0); });
-    const reclaimable = sorted.reduce(function(n, i) { return i.holdsUserData ? n : n + (i.sizeBytes || 0); }, 0);
-    window.__orphansLatest = sorted;
-    _exec('items = window.__orphansLatest');
-    _exec('itemCount = ' + sorted.length);
-    _exec('totalFormatted = ' + JSON.stringify(_fmtBytes(totalBytes || 0)));
-    _exec('reclaimableFormatted = ' + JSON.stringify(_fmtBytes(reclaimable)));
+  // The last list stays up until there is a whole new one to replace it, so a
+  // scan that fails leaves what was already known instead of an all-clear.
+  const known = (window.__orphansLatest || []).slice();
+  const fail = function(message) {
+    _exec('loading = false; scanError = ' + JSON.stringify(known.length
+      ? 'Could not finish scanning, so this is the last result. ' + message
+      : 'Could not finish scanning, so this list may be incomplete. ' + message));
   };
+  _exec("loading = true; scanError = ''; scanStatusText = 'Checking installed apps and leftovers…'");
+  if (known.length > 0) showRows(known, sumBytes(known));
   const onRecord = function(r) {
     if (window._orphansAbort !== controller) return;
     if (r.progress && typeof r.progress.total === 'number') {
@@ -362,25 +377,23 @@ function scanOrphans(refresh) {
     if (Array.isArray(r.batch) && r.batch.length > 0) {
       const seen = new Set(streamed.map(function(x) { return x.path; }));
       r.batch.forEach(function(item) { if (!seen.has(item.path)) streamed.push(item); });
-      applySnapshot(streamed, r.totalBytes || 0);
+      if (known.length === 0) showRows(streamed, r.totalBytes || 0);
     }
     if (r.complete) {
       if (window._orphansAbort === controller) window._orphansAbort = null;
       if (!r.success) {
-        _exec('loading = false');
-        _exec("toast('Scan failed', 'error')");
+        fail(errorText(r.error));
         return;
       }
-      applySnapshot(r.items || streamed, r.totalBytes || 0);
-      _exec('loading = false');
+      showRows(r.items || streamed, r.totalBytes || 0);
+      _exec('loading = false; pruneSelection()');
     }
   };
   window.streamScanRecords('/api/orphaned-data', { refresh: refresh === true }, onRecord, controller.signal)
     .catch(function(err) {
       if (window._orphansAbort === controller) window._orphansAbort = null;
       if (err && err.name === 'AbortError') return;
-      _exec('loading = false');
-      _exec("toast('Scan failed', 'error')");
+      fail(errorText(err));
     });
 }
 
@@ -393,21 +406,21 @@ async function doCleanSelected() {
   if (!scope || !scope.__stx_state) return;
   const state = scope.__stx_state;
   const paths = (state.selected || []).slice();
-  if (paths.length === 0) return;
+  if (state.loading || paths.length === 0) return;
 
   const chosen = (state.items || []).filter(function(i) { return paths.indexOf(i.path) !== -1; });
-  const bytes = chosen.reduce(function(n, i) { return n + i.sizeBytes; }, 0);
+  const hidden = filterNote(paths, state.visibleItems().map(function(i) { return i.path; }));
   const userData = chosen.filter(function(i) { return i.holdsUserData; }).length;
 
   let ok = false;
   try {
     ok = await window.nativeConfirm({
       title: 'Move ' + paths.length + (paths.length === 1 ? ' item' : ' items') + ' to the Trash?',
-      message: 'Moves about ' + _fmtBytes(bytes) + ' to the Trash. '
+      message: 'Moves ' + aboutSize(sumBytes(chosen), allMeasured(chosen)) + ' to the Trash. '
         + (userData > 0
           ? userData + (userData === 1 ? ' of these is support data' : ' of these are support data') + ' rather than a cache, and may hold documents only the uninstalled app could read. '
           : 'Each one is a cache or log an app would rebuild. ')
-        + 'They go to the Trash, so you can put them back until you empty it.',
+        + 'They go to the Trash, so you can put them back until you empty it.' + hidden,
       confirmLabel: 'Move to Trash',
       destructive: true,
       recoverable: true,
@@ -427,12 +440,10 @@ async function doCleanSelected() {
     finished: 'App leftovers moved to the Trash',
     target: 'App Leftovers',
     trash: true,
-  }, () => _api('/api/clean-orphans', { paths: paths, mode: 'trash' })).then(function(r) {
+  }, () => postJson('/api/clean-orphans', { paths: paths, mode: 'trash' })).then(function(r) {
     window.__orphansBatchPaths = paths;
     _exec('clearCleaningMany(window.__orphansBatchPaths)');
-    var removed = (r && Array.isArray(r.succeeded)) ? r.succeeded : [];
-    _exec('selected = selected.filter(p => !' + JSON.stringify(removed) + '.includes(p))');
-    scanOrphans(true);
+    forgetRows(Array.isArray(r.succeeded) ? r.succeeded : []);
   }).catch(function() {
     window.__orphansBatchPaths = paths;
     _exec('clearCleaningMany(window.__orphansBatchPaths)');

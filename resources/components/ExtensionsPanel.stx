@@ -16,7 +16,7 @@
   <div class='card'>
     <div class='card-label'>Total size</div>
     <div class='card-value' x-text="sizesPending ? '-' : fmtBytes(totalBytes())">-</div>
-    <div class='card-detail' x-text="sizesPending ? 'Measuring…' : 'On disk'">Measuring…</div>
+    <div class='card-detail' x-text="sizesPending ? 'Measuring…' : (browserExtensions.some(function(e) { return e.sizeBytes == null; }) ? 'Not all measured' : 'On disk')">Measuring…</div>
   </div>
   <div class='card'>
     <div class='card-label'>Selected</div>
@@ -26,9 +26,9 @@
 </div>
 
 <div class='filter-row' x-show='browsers().length > 1' x-cloak>
-  <button class='btn btn-sm' :class="browserFilter === 'all' ? 'btn-active' : ''" @click="browserFilter = 'all'">All (<span x-text='browserExtensions.length'>0</span>)</button>
+  <button class='btn btn-sm' :class="browserFilter === 'all' ? 'btn-active' : ''" :aria-pressed="browserFilter === 'all'" @click="browserFilter = 'all'">All (<span x-text='browserExtensions.length'>0</span>)</button>
   <template x-for='b in browsers()' :key='b'>
-    <button class='btn btn-sm' :class="browserFilter === b ? 'btn-active' : ''" @click='browserFilter = b' x-text="b + ' (' + countFor(b) + ')'"></button>
+    <button class='btn btn-sm' :class="browserFilter === b ? 'btn-active' : ''" :aria-pressed="browserFilter === b" @click='browserFilter = b' x-text="b + ' (' + countFor(b) + ')'"></button>
   </template>
 </div>
 
@@ -49,6 +49,12 @@
     <span :class="removing ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
     <span x-text="removing ? 'Removing…' : 'Remove Selected'">Remove Selected</span>
   </button>
+</div>
+
+<div class='sc-err' role='alert' x-show='scanError' x-cloak>
+  <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+  <span x-text='scanError'></span>
+  <button type='button' class='btn btn-sm' style='margin-left: auto;' :disabled='loading || sizesPending' @click='refresh()'>Try Again</button>
 </div>
 
 <!-- Same rule as the privacy clean: a live profile is being written to, and
@@ -147,7 +153,7 @@
       </tbody>
     </table>
     </div>
-    <div class='empty-state' x-show='visibleExtensions().length === 0' x-cloak>
+    <div class='empty-state' x-show='browserExtensions.length > 0 && visibleExtensions().length === 0' x-cloak>
       <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
       <strong class='empty-title'>No extensions match your filter</strong>
       <p class='empty-body'>Clear the search or browser filter to see all <span x-text='browserExtensions.length'>0</span> extensions.</p>
@@ -156,7 +162,7 @@
   </div>
 </div>
 
-<div x-show='!loading && browserExtensions.length === 0' x-cloak>
+<div x-show='!loading && !scanError && browserExtensions.length === 0' x-cloak>
   <div class='tbl-wrap'>
     <div class='empty-state'>
       <span class='empty-mark'><span class='i-f7-square-stack-3d-up-fill' aria-hidden='true'></span></span>

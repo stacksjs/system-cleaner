@@ -32,25 +32,20 @@
   loading: true,
   sizesPending: true,
   removing: false,
+  scanError: '',
 
   init() { this.refresh(true); },
 
-  post(endpoint, data) {
-    return fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data || {}),
-    }).then(function(r) {
-      if (!r.ok && r.status !== 400 && r.status !== 404) throw new Error('HTTP ' + r.status);
-      return r.json();
-    });
-  },
-
   refresh(initial) {
     var self = this;
-    if (!initial) this.sizesPending = true;
-    this.post('/api/extensions-list', { refresh: !initial }).then(function(d) {
-      if (d.success) self.browserExtensions = d.extensions || [];
+    var listed = false;
+    this.scanError = '';
+    this.sizesPending = true;
+    if (this.browserExtensions.length === 0) this.loading = true;
+    postJson('/api/extensions-list', { refresh: !initial }).then(function(d) {
+      if (!d.success) throw new Error(d.error);
+      listed = true;
+      self.browserExtensions = d.extensions || [];
       self.loading = false;
       return streamMeasurements('/api/extensions-list', {}, function(sizes) {
         self.browserExtensions = self.browserExtensions.map(function(extension) { return Object.assign({}, extension, { sizeBytes: sizes[extension.id] === undefined ? extension.sizeBytes : sizes[extension.id] }); });
@@ -61,7 +56,15 @@
       var present = {};
       self.browserExtensions.forEach(function(e) { if (!self.isBusy(e)) present[e.id] = true; });
       self.selected = self.selected.filter(function(id) { return present[id]; });
-    }).catch(function() { self.loading = false; self.sizesPending = false; });
+    }).catch(function(err) {
+      self.loading = false;
+      self.sizesPending = false;
+      self.scanError = (listed
+        ? 'Could not measure every extension. '
+        : self.browserExtensions.length > 0
+          ? 'Could not read the extensions again, so this is the last list. '
+          : 'Could not read your browser extensions. ') + errorText(err);
+    });
   },
 
   isBusy(ext) { return this.running.indexOf(ext.browser) !== -1; },
@@ -171,16 +174,19 @@
     var rows = this.browserExtensions.filter(function(e) { return picked[e.id]; });
     var syncable = rows.filter(function(e) { return e.mayReturn; });
     var names = rows.map(function(e) { return e.name; });
+    var bytes = rows.reduce(function(sum, e) { return sum + (e.sizeBytes || 0); }, 0);
+    var frees = 'Frees ' + aboutSize(bytes, rows.every(function(e) { return e.sizeBytes != null; })) + '. ';
+    var hidden = filterNote(ids, this.visibleExtensions().map(function(e) { return e.id; }));
 
     if (!await window.nativeConfirm({
       title: rows.length === 1
         ? 'Remove ' + names[0] + '?'
         : 'Remove ' + rows.length + ' extensions?',
-      message: syncable.length > 0
+      message: frees + (syncable.length > 0
         ? this.syncWarning(rows.length, syncable.length)
         : (rows.length === 1
           ? 'Its files are deleted now. It did not come from the Web Store, so nothing will bring it back.'
-          : 'Their files are deleted now. None of them came from the Web Store, so nothing will bring them back.'),
+          : 'Their files are deleted now. None of them came from the Web Store, so nothing will bring them back.')) + hidden,
       confirmLabel: 'Remove',
       destructive: true,
     })) return;
@@ -191,32 +197,28 @@
       title: 'Removing browser extensions…',
       finished: 'Browser extensions removed',
       target: 'Browser Extensions',
-    }, () => self.post('/api/remove-extensions', { ids: ids })).then(function(r) {
+    }, () => postJson('/api/remove-extensions', { ids: ids })).then(function(r) {
       self.removing = false;
       var returning = (r.removed || []).filter(function(e) { return e.mayReturn; });
       if (returning.length > 0)
         self.toast(returning.length + (returning.length === 1 ? ' extension' : ' extensions') + ' may return if browser sync is on.', 'info');
-      self.selected = [];
-      self.refresh();
+      var gone = (r.removed || []).map(function(e) { return e.id; });
+      self.browserExtensions = self.browserExtensions.filter(function(e) { return gone.indexOf(e.id) === -1; });
+      self.selected = self.selected.filter(function(id) { return gone.indexOf(id) === -1; });
+      if ((r.skipped || []).length > 0) self.refresh();
     }).catch(function() { self.removing = false; });
   },
 
   openBrowser(browser) {
     var self = this;
-    this.post('/api/open-extensions-page', { browser: browser }).then(function(r) {
-      if (!r.success) self.toast(r.error || 'Could not open ' + browser, 'error');
-    }).catch(function() { self.toast('Could not open ' + browser, 'error'); });
+    postJson('/api/open-extensions-page', { browser: browser }).then(function(r) {
+      if (!r.success) throw new Error(r.error);
+    }).catch(function(err) { self.toast('Could not open ' + browser + '. ' + errorText(err), 'error'); });
   },
 
   reveal(p) { revealPath(p); },
 
-  fmtBytes(b) {
-    if (!b) return '0 B';
-    if (b >= 1e9) return (b/1e9).toFixed(1)+' GB';
-    if (b >= 1e6) return (b/1e6).toFixed(1)+' MB';
-    if (b >= 1e3) return (b/1e3).toFixed(1)+' KB';
-    return b+' B';
-  },
+  fmtBytes(b) { return formatSize(b); },
 
   toast(msg, type) {
     if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Browser Extensions' });

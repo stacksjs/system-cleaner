@@ -30,6 +30,7 @@ function esc(str) { return escapeHtml(str || '') }
   batchBusy: false,
   disabledItems: [],
   removedItems: [],
+  scanError: '',
 
   init() {
     this.loadItems(false);
@@ -37,26 +38,27 @@ function esc(str) { return escapeHtml(str || '') }
 
   loadItems(refresh) {
     var self = this;
-    if (refresh) this.refreshing = true;
-    else this.loading = true;
-    fetch('/api/startup-items', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh: !!refresh }),
-    })
-      .then(function(r) { return r.json(); })
+    this.scanError = '';
+    this.refreshing = !!refresh;
+    this.loading = this.startupItems.length === 0;
+    postJson('/api/startup-items', { refresh: !!refresh })
       .then(function(d) {
-        if (d && d.success) {
-          self.startupItems = d.items || [];
-          self.disabledItems = (d.items || []).filter(function(i) { return i.disabled; }).map(function(i) { return i.id; });
-          self.removedItems = [];
-          var validIds = self.startupItems.map(function(i) { return i.id; });
-          self.selected = self.selected.filter(function(id) { return validIds.indexOf(id) !== -1; });
-        }
+        if (!d.success) throw new Error(d.error);
+        self.startupItems = d.items || [];
+        self.disabledItems = (d.items || []).filter(function(i) { return i.disabled; }).map(function(i) { return i.id; });
+        self.removedItems = [];
+        var validIds = self.startupItems.map(function(i) { return i.id; });
+        self.selected = self.selected.filter(function(id) { return validIds.indexOf(id) !== -1; });
         self.loading = false;
         self.refreshing = false;
       })
-      .catch(function() { self.loading = false; self.refreshing = false; });
+      .catch(function(err) {
+        self.loading = false;
+        self.refreshing = false;
+        self.scanError = (self.startupItems.length > 0
+          ? 'Could not refresh the startup items, so this is the last list. '
+          : 'Could not read the startup items. ') + errorText(err);
+      });
   },
 
   markBusy(id) { this.busy = Object.assign({}, this.busy, { [id]: true }); },
@@ -110,9 +112,27 @@ function esc(str) { return escapeHtml(str || '') }
     if (this.startupFilter === 'system') return item.category === 'system';
     return true;
   },
-  visibleCount() {
+  visibleItems() {
     var self = this;
-    return this.startupItems.filter(function(i) { return !self.isRemoved(i.id) && self.rowVisible(i); }).length;
+    return this.startupItems.filter(function(i) { return !self.isRemoved(i.id) && self.rowVisible(i); });
+  },
+  visibleCount() { return this.visibleItems().length; },
+  listedCount() { return this.startupItems.length - this.removedItems.length; },
+
+  async exportCsv() {
+    var self = this;
+    var list = this.visibleItems();
+    if (!list.length || typeof window.saveNativeCSV !== 'function') return;
+    await window.saveNativeCSV({
+      title: 'Export Startup Items',
+      defaultPath: 'systemcleaner-startup-items.csv',
+      subtitle: 'Startup Items',
+      headers: ['Name', 'Vendor', 'Scope', 'Status', 'Run at Load', 'Program', 'Path'],
+      rows: list.map(function(i) {
+        var status = i.targetMissing ? 'Dead' : (self.isDisabled(i.id) ? 'Disabled' : 'Active');
+        return [i.name || '', i.vendor || '', i.scope === 'user' ? 'User' : 'System', status, i.runAtLoad ? 'Yes' : 'No', i.program || '', i.filepath || ''];
+      }),
+    });
   },
 
   toast(msg, type) {
@@ -132,14 +152,6 @@ function esc(str) { return escapeHtml(str || '') }
 </div>
 
 <script data-stx-scoped>
-function _api(endpoint, data) {
-  return fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) })
-    .then(function(r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    });
-}
-
 function _exec(stmt) {
   var el = document.querySelector('[data-startup-page]');
   if (el && el.__stx_execute) el.__stx_execute(stmt);
@@ -147,8 +159,7 @@ function _exec(stmt) {
 
 function _toastErr(label) {
   return function(err) {
-    var msg = (err && err.message) ? err.message : 'network error';
-    _exec("toast(" + JSON.stringify(label + ': ' + msg) + ", 'error')");
+    _exec("toast(" + JSON.stringify(label + '. ' + errorText(err)) + ", 'error')");
   };
 }
 
@@ -162,7 +173,7 @@ async function doToggle(fp, name, action, itemId) {
     confirmLabel: verb,
   })) return;
   _exec('markBusy(' + JSON.stringify(itemId) + ')');
-  _api('/api/toggle-startup', { filepath: fp, label: name, action: action }).then(function(r) {
+  postJson('/api/toggle-startup', { filepath: fp, label: name, action: action }).then(function(r) {
     if (r.success) {
       var method = action === 'disable'
         ? 'disabledItems = disabledItems.includes(' + JSON.stringify(itemId) + ') ? disabledItems : disabledItems.concat([' + JSON.stringify(itemId) + '])'
@@ -170,9 +181,9 @@ async function doToggle(fp, name, action, itemId) {
       _exec(method);
       _exec("toast(" + JSON.stringify(name + ' ' + action + 'd') + ", 'success')");
     } else {
-      _exec("toast(" + JSON.stringify('Failed: ' + (r.error || 'Unknown')) + ", 'error')");
+      _toastErr('Could not ' + action + ' ' + name)(r.error);
     }
-  }).catch(_toastErr(verb + ' failed')).finally(function() {
+  }).catch(_toastErr('Could not ' + action + ' ' + name)).finally(function() {
     _exec('clearBusy(' + JSON.stringify(itemId) + ')');
   });
 }
@@ -189,37 +200,40 @@ async function doToggleSelected(action) {
   var verb = action === 'disable' ? 'Disable' : 'Enable';
   if (!await window.nativeConfirm({
     title: verb + ' ' + items.length + (items.length === 1 ? ' startup item?' : ' startup items?'),
-    message: 'This updates what runs automatically when you log in.',
+    message: 'This updates what runs automatically when you log in.'
+      + filterNote(items.map(function(i) { return i.id; }), state.visibleItems().map(function(i) { return i.id; })),
     confirmLabel: verb,
   })) return;
   _exec('batchBusy = true');
   var ok = 0;
-  var fail = 0;
+  var failed = [];
+  var reason = '';
   for (var i = 0; i < items.length; i++) {
     var item = items[i];
     _exec('markBusy(' + JSON.stringify(item.id) + ')');
     try {
-      var r = await _api('/api/toggle-startup', { filepath: item.filepath, label: item.name, action: action });
-      if (r && r.success) {
+      var r = await postJson('/api/toggle-startup', { filepath: item.filepath, label: item.name, action: action });
+      if (r.success) {
         ok++;
         var stmt = action === 'disable'
           ? 'disabledItems = disabledItems.includes(' + JSON.stringify(item.id) + ') ? disabledItems : disabledItems.concat([' + JSON.stringify(item.id) + '])'
           : 'disabledItems = disabledItems.filter(function(x){ return x !== ' + JSON.stringify(item.id) + ' })';
         _exec(stmt);
       } else {
-        fail++;
+        throw new Error(r.error);
       }
     } catch (e) {
-      fail++;
+      failed.push(item.id);
+      reason = reason || errorText(e);
     } finally {
       _exec('clearBusy(' + JSON.stringify(item.id) + ')');
     }
   }
-  _exec('selected = []');
+  _exec('selected = ' + JSON.stringify(failed));
   _exec('batchBusy = false');
-  if (ok > 0 && fail === 0) _exec('toast(' + JSON.stringify(verb + 'd ' + ok + (ok === 1 ? ' startup item' : ' startup items')) + ", 'success')");
-  else if (ok > 0) _exec('toast(' + JSON.stringify(verb + 'd ' + ok + ', ' + fail + ' failed') + ", 'error')");
-  else _exec('toast(' + JSON.stringify('Could not ' + action + ' selected items') + ", 'error')");
+  if (failed.length === 0) _exec('toast(' + JSON.stringify(verb + 'd ' + ok + (ok === 1 ? ' startup item' : ' startup items')) + ", 'success')");
+  else if (ok > 0) _exec('toast(' + JSON.stringify(verb + 'd ' + ok + ', ' + failed.length + ' failed. ' + reason) + ", 'error')");
+  else _exec('toast(' + JSON.stringify('Could not ' + action + ' the selected items. ' + reason) + ", 'error')");
 }
 
 async function doRemove(fp, name, itemId) {
@@ -236,7 +250,7 @@ async function doRemove(fp, name, itemId) {
     title: 'Deleting startup item…',
     finished: 'Startup item deleted',
     target: name,
-  }, () => _api('/api/remove-startup', { filepath: fp })).then(function(r) {
+  }, () => postJson('/api/remove-startup', { filepath: fp })).then(function(r) {
     if (r.success) {
       _exec("removedItems = [...removedItems, " + JSON.stringify(itemId) + "]");
       _exec('selected = selected.filter(function(x){ return x !== ' + JSON.stringify(itemId) + ' })');
@@ -271,7 +285,7 @@ async function doRemoveDead(paths, ids, names) {
     title: 'Removing unused startup items…',
     finished: 'Unused startup items removed',
     target: 'Startup Items',
-  }, () => _api('/api/remove-dead-startup', { filepaths: paths })).then(function(r) {
+  }, () => postJson('/api/remove-dead-startup', { filepaths: paths })).then(function(r) {
     const removed = ids.filter(function(id, idx) { return (r.succeeded || []).indexOf(paths[idx]) !== -1; });
     if (removed.length) {
       _exec('removedItems = [...removedItems, ...' + JSON.stringify(removed) + ']');

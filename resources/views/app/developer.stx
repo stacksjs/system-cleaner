@@ -42,6 +42,7 @@
   cleaning: {},
   cleaningBatch: false,
   loading: true,
+  scanError: '',
   scanStatusText: 'Preparing project scan…',
 
   init() {
@@ -64,11 +65,12 @@
       if (mode === 'size-asc') return (a.sizeBytes || 0) - (b.sizeBytes || 0);
       if (mode === 'project-asc') return String(a.project || '').localeCompare(String(b.project || '')) || (b.sizeBytes || 0) - (a.sizeBytes || 0);
       if (mode === 'type-asc') return String(a.type || '').localeCompare(String(b.type || '')) || (b.sizeBytes || 0) - (a.sizeBytes || 0);
-      return (b.sizeBytes || 0) - (a.sizeBytes || 0);
+      return Number(!!b.unmeasured) - Number(!!a.unmeasured) || (b.sizeBytes || 0) - (a.sizeBytes || 0);
     });
   },
 
   async exportCsv() {
+    var self = this;
     var list = this.visibleArtifacts();
     if (!list.length || typeof window.saveNativeCSV !== 'function') return;
     await window.saveNativeCSV({
@@ -77,17 +79,12 @@
       subtitle: 'Developer Junk',
       headers: ['Directory', 'Project', 'Type', 'Risk', 'Size', 'Bytes', 'Path'],
       rows: list.map(function(a) {
-        return [a.name || '', a.project || '', a.type || '', a.risk || '', a.sizeFormatted || '', a.sizeBytes || 0, a.path || ''];
+        return [a.name || '', a.project || '', a.type || '', a.risk || '', self.sizeLabel(a), a.sizeBytes || 0, a.path || ''];
       }),
     });
   },
 
-  shortPath(p) {
-    if (!p || p.indexOf('/Users/') !== 0) return p;
-    var rest = p.slice(7);
-    var slash = rest.indexOf('/');
-    return '~' + (slash >= 0 ? rest.slice(slash) : '');
-  },
+  shortPath(p) { return homePath(p); },
 
   reveal(p) { revealPath(p); },
 
@@ -97,6 +94,11 @@
     this.selected = this.selected.indexOf(p) === -1 ? this.selected.concat([p]) : this.selected.filter(function(x) { return x !== p; });
   },
   isOn(p) { return this.selected.includes(p); },
+  pruneSelection() {
+    var here = {};
+    this.artifacts.forEach(function(a) { if (a.risk !== 'blocked') here[a.path] = true; });
+    this.selected = this.selected.filter(function(p) { return here[p]; });
+  },
 
   safePaths() { return this.visibleArtifacts().filter(function(a) { return a.risk === 'safe'; }).map(function(a) { return a.path; }); },
   blockedCount() { return this.artifacts.filter(function(a) { return a.risk === 'blocked'; }).length; },
@@ -114,7 +116,7 @@
   },
 
   selectedBytes() { var s = this.selected; return this.artifacts.reduce(function(n, a) { return s.indexOf(a.path) !== -1 ? n + a.sizeBytes : n; }, 0); },
-  selectedFormatted() { return this.fmtBytes(this.selectedBytes()); },
+  selectedFormatted() { var s = this.selected; return formatMeasured(this.selectedBytes(), !this.artifacts.some(function(a) { return a.unmeasured && s.indexOf(a.path) !== -1; })); },
 
   markCleaning(p) { this.cleaning = Object.assign({}, this.cleaning, { [p]: true }); },
   clearCleaning(p) { var next = Object.assign({}, this.cleaning); delete next[p]; this.cleaning = next; },
@@ -123,7 +125,8 @@
     if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Developer Junk' });
   },
 
-  fmtBytes(b) { if (b >= 1e12) return (b/1e12).toFixed(1)+' TB'; if (b >= 1e9) return (b/1e9).toFixed(1)+' GB'; if (b >= 1e6) return (b/1e6).toFixed(1)+' MB'; if (b >= 1e3) return (b/1e3).toFixed(1)+' KB'; return b+' B'; }
+  fmtBytes(b) { return formatSize(b); },
+  sizeLabel(a) { return formatMeasured(a.sizeBytes, !a.unmeasured); }
 }">
 
 <div class='main-header'>
@@ -134,10 +137,10 @@
 <div class='main-content'>
   <div>
     <div class='filter-row'>
-      <button class='btn btn-sm' :class="riskFilter === 'all' ? 'btn-active' : ''" @click="riskFilter = 'all'">All</button>
-      <button class='btn btn-sm' :class="riskFilter === 'safe' ? 'btn-active' : ''" @click="riskFilter = 'safe'">Safe</button>
-      <button class='btn btn-sm' :class="riskFilter === 'caution' ? 'btn-active' : ''" @click="riskFilter = 'caution'">Keep?</button>
-      <button class='btn btn-sm' :class="riskFilter === 'blocked' ? 'btn-active' : ''" @click="riskFilter = 'blocked'" x-show='blockedCount() > 0' x-cloak>In Git (<span x-text='blockedCount()'>0</span>)</button>
+      <button class='btn btn-sm' :class="riskFilter === 'all' ? 'btn-active' : ''" :aria-pressed="riskFilter === 'all'" @click="riskFilter = 'all'">All</button>
+      <button class='btn btn-sm' :class="riskFilter === 'safe' ? 'btn-active' : ''" :aria-pressed="riskFilter === 'safe'" @click="riskFilter = 'safe'">Safe</button>
+      <button class='btn btn-sm' :class="riskFilter === 'caution' ? 'btn-active' : ''" :aria-pressed="riskFilter === 'caution'" @click="riskFilter = 'caution'">Keep?</button>
+      <button class='btn btn-sm' :class="riskFilter === 'blocked' ? 'btn-active' : ''" :aria-pressed="riskFilter === 'blocked'" @click="riskFilter = 'blocked'" x-show='blockedCount() > 0' x-cloak>In Git (<span x-text='blockedCount()'>0</span>)</button>
     </div>
 
     <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap; min-height: 32px;'>
@@ -145,7 +148,7 @@
         <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Safe'">Select All Safe</span>
       </button>
       <button class='btn btn-sm' x-cloak x-show='selected.length > 0' @click='selected = []'>Clear</button>
-      <button class='btn btn-danger btn-icon' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='cleaningBatch' :disabled='cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
+      <button class='btn btn-danger btn-icon' data-native-delete-action x-cloak x-show='selected.length > 0' :aria-busy='cleaningBatch' :disabled='loading || cleaningBatch || Object.keys(cleaning).length > 0' onclick='doCleanSelected()'>
         <span :class="cleaningBatch ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-xmark-circle-fill'" aria-hidden='true'></span>
         <span x-show='!cleaningBatch'>Clean Selected (<span x-text='selected.length'>0</span>) &middot; <span x-text='selectedFormatted()'>0 B</span></span>
         <span x-cloak x-show='cleaningBatch'>Cleaning&hellip;</span>
@@ -163,6 +166,12 @@
         <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
         <span x-text="loading ? 'Scanning…' : 'Rescan'">Rescan</span>
       </button>
+    </div>
+
+    <div class='sc-err' role='alert' x-show='scanError' x-cloak>
+      <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+      <span x-text='scanError'></span>
+      <button type='button' class='btn btn-sm' style='margin-left: auto;' :disabled='loading' onclick='scanArtifacts(true)'>Try Again</button>
     </div>
 
     <div class='tbl-wrap'>
@@ -183,7 +192,7 @@
       <table style='table-layout: fixed;'>
         <thead>
           <tr>
-            <th style='width: 36px;'><input type='checkbox' class='check' :checked='allSafeSelected()' :disabled='artifactCount === 0' @click='toggleAllSafe()' /></th>
+            <th style='width: 36px;'><input type='checkbox' class='check' :checked='allSafeSelected()' :disabled='artifactCount === 0' @click='toggleAllSafe()' aria-label='Select all safe artifacts' /></th>
             <th>Directory</th>
             <th style='width: 180px;'>Project</th>
             <th style='width: 96px;'>Size</th>
@@ -220,7 +229,7 @@
           </template>
           <template x-for='a in visibleArtifacts()' :key='a.path'>
             <tr :class="cleaning[a.path] ? 'is-cleaning-row' : ''" :data-path='a.path' :data-native-path='a.path' data-native-open='0' :data-label='a.label' :data-risk='a.risk'>
-              <td><input type='checkbox' class='check' :checked='isOn(a.path)' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'" @change='toggle(a.path)' /></td>
+              <td><input type='checkbox' class='check' :checked='isOn(a.path)' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'" @change='toggle(a.path)' :aria-label="'Select ' + a.name + ' at ' + shortPath(a.path)" /></td>
               <td>
                 <div class='item-row'>
                   <span class='item-name' x-text='a.name'></span>
@@ -231,7 +240,7 @@
                 <div class='item-path' :title='a.path' x-text='shortPath(a.path)'></div>
               </td>
               <td style='overflow: hidden; text-overflow: ellipsis; white-space: nowrap;' x-text='a.project'></td>
-              <td class='num-cell' x-text='a.sizeFormatted'></td>
+              <td class='num-cell' x-text='sizeLabel(a)'></td>
               <td class='action-cell'>
                 <button class='btn btn-sm' @click='reveal(a.path)'>Reveal</button>
                 <button class='btn btn-icon btn-sm' :aria-busy='!!cleaning[a.path]' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'"
@@ -245,7 +254,7 @@
           </template>
         </tbody>
       </table>
-      <div x-cloak x-show='!loading && artifactCount === 0' class='empty-state'>
+      <div x-cloak x-show='!loading && !scanError && artifactCount === 0' class='empty-state'>
         <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
         <strong class='empty-title'>No build output found</strong>
         <p class='empty-body'>Your projects are clean, or they live somewhere this does not look yet.</p>
@@ -281,24 +290,6 @@ function _exec(stmt) {
   catch (e) { /* stx logs it */ }
 }
 
-function _api(endpoint, data, signal) {
-  return fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}), signal: signal })
-    .then(async function(r) {
-      let body = null;
-      try { body = await r.json(); } catch {}
-      if (!r.ok) throw new Error((body && body.error) || ('HTTP ' + r.status));
-      return body;
-    });
-}
-
-function _fmtBytes(b) {
-  if (b >= 1e12) return (b/1e12).toFixed(1)+' TB';
-  if (b >= 1e9) return (b/1e9).toFixed(1)+' GB';
-  if (b >= 1e6) return (b/1e6).toFixed(1)+' MB';
-  if (b >= 1e3) return (b/1e3).toFixed(1)+' KB';
-  return b+' B';
-}
-
 if (!window._developerNavCleanup) {
   window._developerNavCleanup = true;
   window.addEventListener('stx:navigate', function() {
@@ -309,25 +300,56 @@ if (!window._developerNavCleanup) {
   });
 }
 
+// A folder too slow to size is likely the largest one, so it leads.
+function bySize(a, b) { return Number(!!b.unmeasured) - Number(!!a.unmeasured) || (b.sizeBytes || 0) - (a.sizeBytes || 0); }
+function allMeasured(list) { return !list.some(function(a) { return a.unmeasured; }); }
+function sumBytes(list) { return list.reduce(function(n, a) { return n + (a.sizeBytes || 0); }, 0); }
+
+function showRows(list, totalBytes, safeBytes) {
+  window.__devArtifactsLatest = list.slice().sort(bySize);
+  _exec('artifacts = window.__devArtifactsLatest');
+  _exec('artifactCount = ' + list.length);
+  _exec('totalBytes = ' + totalBytes);
+  _exec('totalFormatted = ' + JSON.stringify(formatMeasured(totalBytes, allMeasured(list))));
+  _exec('safeBytes = ' + safeBytes);
+  _exec('safeFormatted = ' + JSON.stringify(formatMeasured(safeBytes, allMeasured(list.filter(function(a) { return a.risk === 'safe'; })))));
+}
+
+function showKnown(list) {
+  showRows(list, sumBytes(list), sumBytes(list.filter(function(a) { return a.risk === 'safe'; })));
+}
+
+// The rows change in place. A rescan here would walk every project folder and
+// take the scroll position with it. A folder that was only partly cleaned
+// stays, at the size that is left.
+function settleRow(p, result) {
+  const freed = result.freedBytes || 0;
+  showKnown((window.__devArtifactsLatest || []).flatMap(function(row) {
+    if (row.path !== p) return [row];
+    if (result.success) return [];
+    const left = Math.max(0, (row.sizeBytes || 0) - freed);
+    return [Object.assign({}, row, { sizeBytes: left, unmeasured: row.unmeasured || result.measured === false })];
+  }));
+  _exec('pruneSelection()');
+  // A scan already under way may have measured the folder before it went.
+  if (_scope()?.__stx_state.loading) scanArtifacts(true);
+}
+
 function scanArtifacts(refresh) {
   if (window._developerAbort) window._developerAbort.abort();
   const controller = new AbortController();
   window._developerAbort = controller;
   let streamed = [];
-  if (refresh) {
-    window.__devArtifactsLatest = [];
-    _exec("artifacts = []; artifactCount = 0; totalBytes = 0; totalFormatted = '0 B'; safeBytes = 0; safeFormatted = '0 B'");
-  }
-  _exec("loading = true; scanStatusText = 'Scanning project folders…'");
-  const applySnapshot = function(list, totalBytes, safeBytes) {
-    window.__devArtifactsLatest = list.slice().sort(function(a, b) { return (b.sizeBytes || 0) - (a.sizeBytes || 0); });
-    _exec('artifacts = window.__devArtifactsLatest');
-    _exec('artifactCount = ' + list.length);
-    _exec('totalBytes = ' + (totalBytes || 0));
-    _exec('totalFormatted = ' + JSON.stringify(_fmtBytes(totalBytes || 0)));
-    _exec('safeBytes = ' + (safeBytes || 0));
-    _exec('safeFormatted = ' + JSON.stringify(_fmtBytes(safeBytes || 0)));
+  // The last list stays up until there is a whole new one to replace it, so a
+  // scan that fails leaves what was already known instead of an all-clear.
+  const known = (window.__devArtifactsLatest || []).slice();
+  const fail = function(message) {
+    _exec('loading = false; scanError = ' + JSON.stringify(known.length
+      ? 'Could not finish scanning, so this is the last result. ' + message
+      : 'Could not finish scanning, so this list may be incomplete. ' + message));
   };
+  _exec("loading = true; scanError = ''; scanStatusText = 'Scanning project folders…'");
+  if (known.length > 0) showKnown(known);
   const onRecord = function(r) {
     if (window._developerAbort !== controller) return;
     if (r.progress && r.progress.root) {
@@ -337,25 +359,23 @@ function scanArtifacts(refresh) {
     if (Array.isArray(r.batch) && r.batch.length > 0) {
       const seen = new Set(streamed.map(function(x) { return x.path; }));
       r.batch.forEach(function(item) { if (!seen.has(item.path)) streamed.push(item); });
-      applySnapshot(streamed, r.totalBytes || 0, r.safeBytes || 0);
+      if (known.length === 0) showRows(streamed, r.totalBytes || 0, r.safeBytes || 0);
     }
     if (r.complete) {
       if (window._developerAbort === controller) window._developerAbort = null;
       if (!r.success) {
-        _exec('loading = false');
-        _exec("toast('Scan failed', 'error')");
+        fail(errorText(r.error));
         return;
       }
-      applySnapshot(r.artifacts || streamed, r.totalBytes || 0, r.safeBytes || 0);
-      _exec('loading = false');
+      showRows(r.artifacts || streamed, r.totalBytes || 0, r.safeBytes || 0);
+      _exec('loading = false; pruneSelection()');
     }
   };
   window.streamScanRecords('/api/project-artifacts', { refresh: refresh === true }, onRecord, controller.signal)
     .catch(function(err) {
       if (window._developerAbort === controller) window._developerAbort = null;
       if (err && err.name === 'AbortError') return;
-      _exec('loading = false');
-      _exec("toast('Scan failed', 'error')");
+      fail(errorText(err));
     });
 }
 
@@ -366,11 +386,13 @@ function scanArtifacts(refresh) {
 async function doCleanOne(p, label, risk) {
   const state = _scope()?.__stx_state;
   if (!p || !state || state.cleaningBatch || state.cleaning[p]) return;
+  const row = (state.artifacts || []).find(function(a) { return a.path === p; });
+  const size = row ? ' (' + aboutSize(row.sizeBytes, !row.unmeasured) + ')' : '';
   if (!await window.nativeConfirm({
     title: 'Delete ' + (label || 'this directory') + '?',
     message: risk === 'caution'
-      ? 'Removes ' + p + '. This is the kind of directory a release can be cut from, and nothing here proves a build reproduces it. There is no undo and it does not go to the Trash.'
-      : 'Removes ' + p + '. A build regenerates it; nothing else does.',
+      ? 'Removes ' + p + size + '. This is the kind of directory a release can be cut from, and nothing here proves a build reproduces it. There is no undo and it does not go to the Trash.'
+      : 'Removes ' + p + size + '. A build regenerates it; nothing else does.',
     confirmLabel: 'Delete',
     destructive: true,
   })) return;
@@ -380,11 +402,8 @@ async function doCleanOne(p, label, risk) {
     title: 'Cleaning ' + (label || 'project directory') + '…',
     finished: 'Project directory cleaned',
     target: label || 'Project Directory',
-  }, () => _api('/api/clean-dir', { path: p })).then(function(r) {
-    if (r.success || r.freedBytes || r.measured === false) {
-      _exec('selected = selected.filter(x => x !== ' + JSON.stringify(p) + ')');
-      scanArtifacts(true);
-    }
+  }, () => postJson('/api/clean-dir', { path: p, source: 'developer' })).then(function(r) {
+    settleRow(p, r);
   }).catch(function() {}).finally(function() { _exec('clearCleaning(' + JSON.stringify(p) + ')'); });
 }
 
@@ -393,21 +412,21 @@ async function doCleanSelected() {
   if (!scope || !scope.__stx_state) return;
   const state = scope.__stx_state;
   const paths = (state.selected || []).slice();
-  if (paths.length === 0) return;
+  if (state.loading || paths.length === 0) return;
 
   const chosen = (state.artifacts || []).filter(function(a) { return paths.indexOf(a.path) !== -1; });
-  const bytes = chosen.reduce(function(n, a) { return n + a.sizeBytes; }, 0);
+  const hidden = filterNote(paths, state.visibleArtifacts().map(function(a) { return a.path; }));
   const cautionCount = chosen.filter(function(a) { return a.risk === 'caution'; }).length;
 
   let ok = false;
   try {
     ok = await window.nativeConfirm({
       title: 'Clean ' + paths.length + (paths.length === 1 ? ' directory?' : ' directories?'),
-      message: 'Frees about ' + _fmtBytes(bytes) + '. '
+      message: 'Frees ' + aboutSize(sumBytes(chosen), allMeasured(chosen)) + '. '
         + (cautionCount > 0
           ? cautionCount + (cautionCount === 1 ? ' of these is marked' : ' of these are marked') + ' keep?, meaning a build may not reproduce it. '
           : 'Each one is rebuilt by a build command. ')
-        + 'Nothing goes to the Trash and there is no undo.',
+        + 'Nothing goes to the Trash and there is no undo.' + hidden,
       confirmLabel: 'Clean',
       destructive: true,
     });
@@ -420,6 +439,7 @@ async function doCleanSelected() {
 
   _exec('cleaningBatch = true');
   const completed = [];
+  const run = newRunId();
   trackRemoval({
     title: 'Cleaning project directories…',
     finished: 'Project directories cleaned',
@@ -430,6 +450,7 @@ async function doCleanSelected() {
     let done = 0;
     let freedBytes = 0;
     let heldOpen = false;
+    let measured = true;
     const failed = [];
     const queue = chosen.slice();
     const CONCURRENCY = Math.min(2, queue.length);
@@ -444,12 +465,12 @@ async function doCleanSelected() {
         try {
           let result;
           try {
-            result = await _api('/api/clean-dir', { path: p });
+            result = await postJson('/api/clean-dir', { path: p, run: run, source: 'developer' });
           }
           catch (firstErr) {
             const msg = String((firstErr && firstErr.message) || '');
             if (msg === 'Load failed' || msg === 'Failed to fetch') {
-              result = await _api('/api/clean-dir', { path: p });
+              result = await postJson('/api/clean-dir', { path: p, run: run, source: 'developer' });
             }
             else {
               throw firstErr;
@@ -457,7 +478,9 @@ async function doCleanSelected() {
           }
           freedBytes += result.freedBytes || 0;
           heldOpen = heldOpen || result.heldOpen;
+          if (result.measured === false) measured = false;
           if (result.success || result.freedBytes || result.measured === false) completed.push(p);
+          settleRow(p, result);
           if (!result.success) failed.push({ path: p, error: (result.errors || []).join('; ') || result.error || 'Could not clean this directory.' });
         }
         catch (error) { failed.push({ path: p, error: error.message }); }
@@ -465,10 +488,7 @@ async function doCleanSelected() {
         advance(++done, { current: itemLabel, freedBytes });
       }
     }));
-    return { succeeded: completed, failed, freedBytes, heldOpen };
-  }).then(function() {
-    _exec('selected = selected.filter(p => !' + JSON.stringify(completed) + '.includes(p))');
-    scanArtifacts(true);
+    return { succeeded: completed, failed, freedBytes, measured, heldOpen };
   }).catch(function() {}).finally(function() { _exec('cleaningBatch = false'); });
 }
 
