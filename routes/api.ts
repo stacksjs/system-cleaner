@@ -50,6 +50,7 @@ import { diskSuggestions } from '../app/Support/Cleanup/disk-suggestions';
 import { DAY_MS, overlapsProtectedPath, removeAIWorktree, WORKTREE_BATCH } from '../app/Support/Cleanup/disk-worktrees';
 import { activityReport, recordScreenVisit } from '../app/Support/Activity/history';
 import { measurementStream } from '../app/Support/measurement-stream';
+import { oneAtATime } from '../app/Support/one-at-a-time';
 import { lastScanResult, runDiskScan, runDuplicateScan, runLargeFileScan, runSimilarScan, scanJobs, scanProgress } from '../app/Workers/scan-pool';
 import { findAppBundle, findAppBundleForCask, getSystemInfoSync, ICON_SIZES, listApplicationEntries, readAppVersion, renderAppIcon } from '@system-cleaner/core';
 import * as nodeOs from 'node:os';
@@ -447,14 +448,7 @@ export default async function (router: Router) {
     });
   });
 
-  await router.post('/disk-scan', async (req: Request) => {
-    if (diskScanInFlight) {
-      return Response.json(
-        { success: false, error: 'A disk scan is already in progress' },
-        { status: 409 },
-      );
-    }
-
+  await router.post('/disk-scan', oneAtATime('A disk scan is already in progress', async (req: Request) => {
     const body = await readJsonBody<{ path?: string, maxDepth?: number, backgroundRefresh?: boolean }>(req);
     if (body === null) return badJson();
 
@@ -492,7 +486,6 @@ export default async function (router: Router) {
     const HARD_TIMEOUT_MS = 240_000;
     const WORKER_TIMEOUT_MS = 180_000;
 
-    diskScanInFlight = true;
     try {
       const result = await runDiskScan(
         { home: scanRoot, maxDepth, timeoutMs: WORKER_TIMEOUT_MS },
@@ -520,10 +513,7 @@ export default async function (router: Router) {
       }).catch(() => {});
       return Response.json({ success: false, error: msg });
     }
-    finally {
-      diskScanInFlight = false;
-    }
-  });
+  }));
 
   /**
    * How far the running scan has got.
@@ -983,20 +973,8 @@ export default async function (router: Router) {
 
   // ── Large files: find, protect, bulk-delete ──────────────────
 
-  /**
-   * Single-flight gate, same reasoning as `/disk-scan`: one full-home walk at
-   * a time is plenty, and the two share a worker anyway.
-   */
-  let largeFileScanInFlight = false;
-
-  await router.post('/large-files', async (req: Request) => {
-    if (largeFileScanInFlight) {
-      return Response.json(
-        { success: false, error: 'A scan is already in progress' },
-        { status: 409 },
-      );
-    }
-
+  // One full-home walk at a time is plenty, and the scans share a worker anyway.
+  await router.post('/large-files', oneAtATime('A scan is already in progress', async (req: Request) => {
     const body = await readJsonBody<{
       path?: unknown
       minSizeMB?: unknown
@@ -1039,7 +1017,6 @@ export default async function (router: Router) {
     const HARD_TIMEOUT_MS = 60_000;
     const WORKER_TIMEOUT_MS = 45_000;
 
-    largeFileScanInFlight = true;
     try {
       const [result, protectedPaths] = await Promise.all([
         runLargeFileScan(
@@ -1095,10 +1072,7 @@ export default async function (router: Router) {
         : err?.message || 'Scan failed';
       return Response.json({ success: false, error: message });
     }
-    finally {
-      largeFileScanInFlight = false;
-    }
-  });
+  }));
 
   await router.post('/bulk-delete', async (req: Request) => {
     const body = await readJsonBody<{ paths: unknown, mode?: unknown, source?: unknown }>(req);
@@ -2180,12 +2154,8 @@ export default async function (router: Router) {
     keepers: Set<string>;
   } | null = null;
 
-  let similarScanInFlight = false;
 
-  await router.post('/similar-images-scan', async (req: Request) => {
-    if (similarScanInFlight)
-      return Response.json({ success: false, error: 'A scan is already in progress' }, { status: 409 });
-
+  await router.post('/similar-images-scan', oneAtATime('A scan is already in progress', async (req: Request) => {
     const body = await readJsonBody<{ path?: unknown, threshold?: unknown }>(req);
     if (body === null) return badJson();
 
@@ -2205,53 +2175,47 @@ export default async function (router: Router) {
       ? Math.round(body.threshold)
       : undefined;
 
-    similarScanInFlight = true;
-    try {
-      const result = await runSimilarScan({ roots: [root], threshold, timeoutMs: 120_000 }, 150_000, { path: body.path || '', threshold });
-      if (!result.success)
-        return Response.json({ success: false, error: result.error || 'Similar image scan failed' });
-      const groups = result.groups ?? [];
-      similarScan = {
-        paths: new Set(groups.flatMap(g => g.files.map(f => f.path))),
-        keepers: new Set(groups.map(g => g.keeperPath)),
-      };
+    const result = await runSimilarScan({ roots: [root], threshold, timeoutMs: 120_000 }, 150_000, { path: body.path || '', threshold });
+    if (!result.success)
+      return Response.json({ success: false, error: result.error || 'Similar image scan failed' });
+    const groups = result.groups ?? [];
+    similarScan = {
+      paths: new Set(groups.flatMap(g => g.files.map(f => f.path))),
+      keepers: new Set(groups.map(g => g.keeperPath)),
+    };
 
-      return Response.json({
-        success: true,
-        supported: result.supported,
-        cancelled: result.cancelled,
-        scanId: result.scanId,
-        root,
-        candidates: result.candidates,
-        hashed: result.hashed,
-        grouped: result.grouped,
-        truncated: result.truncated,
-        scanTimeMs: result.scanTimeMs,
-        totalWastedBytes: result.totalWastedBytes,
-        totalWastedFormatted: result.totalWastedFormatted,
-        groups: groups.map(g => ({
-          id: g.id,
-          count: g.count,
-          keeperPath: g.keeperPath,
-          spread: g.spread,
-          wastedBytes: g.wastedBytes,
-          wastedFormatted: g.wastedFormatted,
-          files: g.files.map(f => ({
-            path: f.path,
-            name: f.name,
-            sizeBytes: f.sizeBytes,
-            sizeFormatted: f.sizeFormatted,
-            width: f.width,
-            height: f.height,
-            distance: f.distance,
-          })),
+    return Response.json({
+      success: true,
+      supported: result.supported,
+      cancelled: result.cancelled,
+      scanId: result.scanId,
+      root,
+      candidates: result.candidates,
+      hashed: result.hashed,
+      grouped: result.grouped,
+      truncated: result.truncated,
+      scanTimeMs: result.scanTimeMs,
+      totalWastedBytes: result.totalWastedBytes,
+      totalWastedFormatted: result.totalWastedFormatted,
+      groups: groups.map(g => ({
+        id: g.id,
+        count: g.count,
+        keeperPath: g.keeperPath,
+        spread: g.spread,
+        wastedBytes: g.wastedBytes,
+        wastedFormatted: g.wastedFormatted,
+        files: g.files.map(f => ({
+          path: f.path,
+          name: f.name,
+          sizeBytes: f.sizeBytes,
+          sizeFormatted: f.sizeFormatted,
+          width: f.width,
+          height: f.height,
+          distance: f.distance,
         })),
-      });
-    }
-    finally {
-      similarScanInFlight = false;
-    }
-  });
+      })),
+    });
+  }));
 
   /**
    * A thumbnail of one image from the last scan.
@@ -3074,16 +3038,8 @@ export default async function (router: Router) {
 
   // ── Duplicate finder ────────────────────────────────────────
 
-  let duplicateScanInFlight = false;
 
-  await router.post('/duplicates-scan', async (req: Request) => {
-    if (duplicateScanInFlight) {
-      return Response.json(
-        { success: false, error: 'A scan is already in progress' },
-        { status: 409 },
-      );
-    }
-
+  await router.post('/duplicates-scan', oneAtATime('A scan is already in progress', async (req: Request) => {
     const body = await readJsonBody<{ path?: unknown, minSizeMB?: unknown, limit?: unknown, includeDependencies?: unknown }>(req);
     if (body === null) return badJson();
 
@@ -3111,7 +3067,6 @@ export default async function (router: Router) {
     const HARD_TIMEOUT_MS = 180_000;
     const WORKER_TIMEOUT_MS = 150_000;
 
-    duplicateScanInFlight = true;
     try {
       const result = await runDuplicateScan(
         { roots: [root], minSizeBytes: Math.round(minSizeMB * 1024 * 1024), limit, timeoutMs: WORKER_TIMEOUT_MS, includeDependencies },
@@ -3135,10 +3090,7 @@ export default async function (router: Router) {
         : err?.message || 'Scan failed';
       return Response.json({ success: false, error: message });
     }
-    finally {
-      duplicateScanInFlight = false;
-    }
-  });
+  }));
 
   // ── Maintenance ─────────────────────────────────────────────
 
