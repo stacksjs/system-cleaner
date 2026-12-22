@@ -1623,6 +1623,7 @@ useEventListener('dblclick', zoomWindowFrom, { target: document })
 <script src="/app-toolbar.js"></script>
 <script src="/auto-update.js"></script>
 <script src="/schedule-notice.js"></script>
+<script src="/package-jobs.js"></script>
 <script src="/hub-metrics.js"></script>
 <script src="/activity-visits.js"></script>
 <script src="/prefetch.js"></script>

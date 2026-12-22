@@ -30,6 +30,7 @@ import {
   TtlCache,
 } from '@system-cleaner/core';
 import { invalidateUpdatesCaches, getCachedUpdates, getUpdatesSummary, runUpdatesCheck } from './updates-check';
+import { packageJobs } from '../app/Support/Packages/jobs';
 import {
   getStartupItemsCached,
   getExtensionsCached,
@@ -127,6 +128,7 @@ import {
 } from '../app/Support/Cleanup/bulk-delete';
 import {
   appSizes,
+  invalidateAppCaches,
   listInstalledApps,
   scanApp,
   uninstall,
@@ -1278,7 +1280,28 @@ export default async function (router: Router) {
     });
   });
 
-  // ── Brew update endpoints ──────────────────────────────────
+  // ── Package upgrades ───────────────────────────────────────
+
+  /**
+   * These start a job and answer at once with `{ success, job }`. The client
+   * follows it through `/package-jobs` and can stop it with
+   * `/package-job-cancel`; see app/Support/Packages/jobs.ts for why an upgrade
+   * must not live inside a request.
+   */
+  const packagesSettled = () => {
+    invalidateUpdatesCaches();
+    invalidateAppCaches();
+  };
+
+  /** The version Homebrew now has, for the "updated to" message. */
+  const brewVersion = (type: 'formula' | 'cask', name: string) => async () => {
+    const flags = type === 'cask' ? ['--cask', '--json=v2'] : ['--json=v2'];
+    const res = await execFile(['brew', 'info', ...flags, name], { timeout: 20_000 });
+    const info = JSON.parse(res.stdout);
+    return type === 'cask'
+      ? info.casks?.[0]?.version?.split(',')?.[0] || 'latest'
+      : info.formulae?.[0]?.versions?.stable || 'latest';
+  };
 
   await router.post('/brew-update', async (req: Request) => {
     const limited = refuseInSandbox('homebrew');
@@ -1290,66 +1313,21 @@ export default async function (router: Router) {
     if (name === null) return badRequest('Invalid package name');
     if (body.type !== 'formula' && body.type !== 'cask') return badRequest('Invalid package type');
 
-    try {
-      // argv form — no shell expansion, name can never become its own command.
-      const upgradeArgs = body.type === 'cask'
-        ? ['brew', 'upgrade', '--cask', name]
-        : ['brew', 'upgrade', name];
-      const upgrade = await execFile(upgradeArgs, { timeout: 300_000 });
-      const output = [upgrade.stdout, upgrade.stderr].filter(Boolean).join('\n').trim();
-
-      if (!upgrade.ok) {
-        return Response.json({ success: false, error: output.split('\n').pop() || 'Upgrade failed' });
-      }
-
-      const verArgs = body.type === 'cask'
-        ? ['brew', 'info', '--cask', '--json=v2', name]
-        : ['brew', 'info', '--json=v2', name];
-      const verRes = await execFile(verArgs, { timeout: 20_000 });
-      let version = 'latest';
-      try {
-        const info = JSON.parse(verRes.stdout);
-        if (body.type === 'cask') {
-          version = info.casks?.[0]?.version?.split(',')?.[0] || 'latest';
-        }
-        else {
-          version = info.formulae?.[0]?.versions?.stable || 'latest';
-        }
-      }
-      catch {}
-
-      return Response.json({ success: true, version });
-    }
-    catch (err: any) {
-      return Response.json({ success: false, error: err.message || 'Upgrade failed' });
-    }
-    finally {
-      invalidateUpdatesCaches();
-    }
+    const job = packageJobs.start({
+      key: `${body.type}:${name}`,
+      commands: [body.type === 'cask' ? ['brew', 'upgrade', '--cask', name] : ['brew', 'upgrade', name]],
+      version: brewVersion(body.type, name),
+      onSettled: packagesSettled,
+    });
+    return Response.json({ success: true, job });
   });
 
   await router.post('/brew-update-all', async () => {
     const limited = refuseInSandbox('homebrew');
     if (limited) return limited;
-    try {
-      const upgrade = await execFile(['brew', 'upgrade'], { timeout: 600_000 });
-      const output = [upgrade.stdout, upgrade.stderr].filter(Boolean).join('\n').trim();
-
-      return Response.json({
-        success: upgrade.ok,
-        output: output.split('\n').slice(-5).join('\n'),
-        error: !upgrade.ok ? (output.split('\n').pop() || 'Some packages failed to update') : undefined,
-      });
-    }
-    catch (err: any) {
-      return Response.json({ success: false, error: err.message || 'Upgrade failed' });
-    }
-    finally {
-      invalidateUpdatesCaches();
-    }
+    const job = packageJobs.start({ key: 'brew:all', commands: [['brew', 'upgrade']], onSettled: packagesSettled });
+    return Response.json({ success: true, job });
   });
-
-  // ── Pantry update endpoint ─────────────────────────────────
 
   await router.post('/pantry-update', async (req: Request) => {
     const limited = refuseInSandbox('homebrew');
@@ -1360,27 +1338,9 @@ export default async function (router: Router) {
     const name = sanitizePackageName(body.name);
     if (name === null) return badRequest('Invalid package name');
 
-    try {
-      // argv form (no shell). Stderr is captured separately so the failure
-      // line doesn't get lost in the success-path "tail".
-      const update = await execFile(['pantry', 'update', name], { timeout: 300_000 });
-      const output = [update.stdout, update.stderr].filter(Boolean).join('\n').trim();
-
-      return Response.json({
-        success: update.ok,
-        output: output.split('\n').slice(-3).join('\n'),
-        error: !update.ok ? (output.split('\n').pop() || 'Update failed') : undefined,
-      });
-    }
-    catch (err: any) {
-      return Response.json({ success: false, error: err.message || 'Update failed' });
-    }
-    finally {
-      invalidateUpdatesCaches();
-    }
+    const job = packageJobs.start({ key: `pantry:${name}`, commands: [['pantry', 'update', name]], onSettled: packagesSettled });
+    return Response.json({ success: true, job });
   });
-
-  // ── Desktop app update endpoint ──────────────────────────────
 
   await router.post('/app-update', async (req: Request) => {
     const limited = refuseInSandbox('homebrew');
@@ -1388,46 +1348,28 @@ export default async function (router: Router) {
     const body = await readJsonBody<{ name?: unknown, caskToken: unknown }>(req);
     if (body === null) return badJson();
 
-    const safeCaskToken = sanitizePackageName(body.caskToken);
-    if (safeCaskToken === null) return badRequest('Invalid cask token');
+    const token = sanitizePackageName(body.caskToken);
+    if (token === null) return badRequest('Invalid cask token');
 
-    try {
-      // argv form, no shell.
-      const runBrew = async (action: 'upgrade' | 'install') => {
-        const res = await execFile(['brew', action, '--cask', safeCaskToken], { timeout: 300_000 });
-        return { output: [res.stdout, res.stderr].filter(Boolean).join('\n').trim(), exitCode: res.exitCode };
-      };
+    // The same key as the Homebrew table: it is the same cask, listed twice.
+    const job = packageJobs.start({
+      key: `cask:${token}`,
+      commands: [['brew', 'upgrade', '--cask', token], ['brew', 'install', '--cask', token]],
+      // Installed some other way, so Homebrew has nothing to upgrade yet.
+      retryWhen: output => output.includes('not installed') || output.includes('No available'),
+      version: brewVersion('cask', token),
+      onSettled: packagesSettled,
+    });
+    return Response.json({ success: true, job });
+  });
 
-      let { output, exitCode } = await runBrew('upgrade');
-      if (exitCode !== 0 && (output.includes('not installed') || output.includes('No available'))) {
-        ({ output, exitCode } = await runBrew('install'));
-      }
+  await router.post('/package-jobs', async () => Response.json({ success: true, jobs: packageJobs.list() }));
 
-      if (exitCode !== 0) {
-        return Response.json({
-          success: false,
-          error: output.split('\n').pop() || 'Update failed',
-        });
-      }
-
-      const verRes = await execFile(['brew', 'info', '--cask', '--json=v2', safeCaskToken], { timeout: 20_000 });
-      let version = 'latest';
-      try {
-        const info = JSON.parse(verRes.stdout);
-        version = info.casks?.[0]?.version?.split(',')?.[0] || 'latest';
-      }
-      catch {}
-
-      systemAppsListCache.clear();
-      systemAppsSizesCache.clear();
-      return Response.json({ success: true, version });
-    }
-    catch (err: any) {
-      return Response.json({ success: false, error: err.message || 'Update failed' });
-    }
-    finally {
-      invalidateUpdatesCaches();
-    }
+  await router.post('/package-job-cancel', async (req: Request) => {
+    const body = await readJsonBody<{ id: unknown }>(req);
+    if (typeof body?.id !== 'string') return badRequest('Missing job id');
+    if (!packageJobs.cancel(body.id)) return Response.json({ success: false, error: 'That update has already finished' });
+    return Response.json({ success: true });
   });
 
   // ── Dashboard stats (cached, client-fetched) ─────────────────
