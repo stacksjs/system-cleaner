@@ -162,10 +162,11 @@
 
   clearTargets() { this.targetIds = []; this.dirty = true; },
 
+  ready() { return !this.loading && !this.loadError; },
   hasWork() { return this.targetIds.length > 0 || this.includePrivacy || this.emptyTrash; },
 
   save(silent) {
-    if (this.saving) return Promise.resolve(false);
+    if (this.saving || !this.ready()) return Promise.resolve(false);
     var self = this;
     this.saving = true;
     return this.post('/api/schedule-save', {
@@ -190,7 +191,7 @@
   },
 
   async runNow() {
-    if (this.runningNow || !this.hasWork()) return;
+    if (this.runningNow || !this.ready() || !this.hasWork()) return;
     if (!await window.nativeConfirm({
       title: 'Run the scheduled clean now?',
       message: (this.dirty ? 'Saves your changes first, then removes ' : 'Removes ') + 'exactly what the schedule below would remove, immediately. Cleaned items are not recoverable from the Trash.',
@@ -224,12 +225,7 @@
     return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   },
 
-  shortPath(p) {
-    if (!p || p.indexOf('/Users/') !== 0) return p;
-    var rest = p.slice(7);
-    var slash = rest.indexOf('/');
-    return '~' + (slash >= 0 ? rest.slice(slash) : '');
-  },
+  shortPath(p) { return homePath(p); },
 
   toast(msg, type) {
     if (window.nativeNotify) window.nativeNotify(msg, { type: type || 'info', subtitle: 'Scheduled Clean' });

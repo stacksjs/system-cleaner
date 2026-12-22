@@ -38,7 +38,7 @@
       <span class='badge badge-orange' style='margin-left: var(--space-2);' x-show='dirty' x-cloak>unsaved changes</span>
     </div>
     <label class='sc-switch'>
-      <input type='checkbox' class='check' :checked='spec.enabled' :disabled='loading' @change="set('enabled', $event.target.checked)" />
+      <input type='checkbox' class='check' :checked='spec.enabled' :disabled='!ready()' @change="set('enabled', $event.target.checked)" />
       <span x-text="spec.enabled ? 'Enabled' : 'Disabled'">Disabled</span>
     </label>
   </div>
@@ -46,7 +46,7 @@
   <div class='sc-when'>
     <label class='sc-field'>
       <span class='sc-field-label'>Frequency</span>
-      <select class='sc-input' :value='spec.frequency' :disabled='loading' @change="set('frequency', $event.target.value)">
+      <select class='sc-input' :value='spec.frequency' :disabled='!ready()' @change="set('frequency', $event.target.value)">
         <option value='daily'>Every day</option>
         <option value='weekly'>Every week</option>
         <option value='monthly'>Every month</option>
@@ -55,7 +55,7 @@
 
     <label class='sc-field' x-show="spec.frequency === 'weekly'" x-cloak>
       <span class='sc-field-label'>Day</span>
-      <select class='sc-input' :value='spec.weekday' :disabled='loading' @change="set('weekday', Number($event.target.value))">
+      <select class='sc-input' :value='spec.weekday' :disabled='!ready()' @change="set('weekday', Number($event.target.value))">
         <option value='0'>Sunday</option>
         <option value='1'>Monday</option>
         <option value='2'>Tuesday</option>
@@ -70,7 +70,7 @@
          in February, so a monthly clean would skip most of the year. -->
     <label class='sc-field' x-show="spec.frequency === 'monthly'" x-cloak>
       <span class='sc-field-label'>Date</span>
-      <select class='sc-input' :value='spec.day' :disabled='loading' @change="set('day', Number($event.target.value))">
+      <select class='sc-input' :value='spec.day' :disabled='!ready()' @change="set('day', Number($event.target.value))">
         <template x-for='n in monthDays()' :key='n'>
           <option :value='n' x-text='n'></option>
         </template>
@@ -82,7 +82,7 @@
       <!-- Built from an array rather than `x-for='n in 24'`: the stx runtime
            iterates arrays, not integer ranges, and a numeric range renders no
            options at all — a dropdown that looks enabled and is empty. -->
-      <select class='sc-input' :value='spec.hour' :disabled='loading' @change="set('hour', Number($event.target.value))">
+      <select class='sc-input' :value='spec.hour' :disabled='!ready()' @change="set('hour', Number($event.target.value))">
         <template x-for='hour in hours()' :key='hour.value'>
           <option :value='hour.value' x-text='hour.label'></option>
         </template>
@@ -91,7 +91,7 @@
 
     <label class='sc-field'>
       <span class='sc-field-label'>Minute</span>
-      <select class='sc-input' :value='spec.minute' :disabled='loading' @change="set('minute', Number($event.target.value))">
+      <select class='sc-input' :value='spec.minute' :disabled='!ready()' @change="set('minute', Number($event.target.value))">
         <option value='0'>00</option>
         <option value='15'>15</option>
         <option value='30'>30</option>
@@ -117,31 +117,31 @@
     </div>
     <div style='display: flex; gap: var(--space-tight); align-items: center;'>
       <input class='sc-input' style='width: 180px;' type='search' placeholder='Filter targets' x-model='filter' aria-label='Filter targets' />
-      <button type='button' class='btn btn-sm' data-native-select-all @click='selectVisible()' :disabled='loading || visibleTargets().length === 0'>Select Visible</button>
-      <button type='button' class='btn btn-sm' @click='clearTargets()' :disabled='loading || targetIds.length === 0'>Clear</button>
+      <button type='button' class='btn btn-sm' data-native-select-all @click='selectVisible()' :disabled='!ready() || visibleTargets().length === 0'>Select Visible</button>
+      <button type='button' class='btn btn-sm' @click='clearTargets()' :disabled='!ready() || targetIds.length === 0'>Clear</button>
     </div>
   </div>
 
   <div class='sc-extras'>
     <label class='sc-check'>
-      <input type='checkbox' class='check' :checked='includePrivacy' :disabled='loading' @change='includePrivacy = $event.target.checked; dirty = true' />
+      <input type='checkbox' class='check' :checked='includePrivacy' :disabled='!ready()' @change='includePrivacy = $event.target.checked; dirty = true' />
       <span>
         <strong>Clear browser caches and history</strong>
         <span class='sc-check-note'>Cookies, sessions and logins are never touched by a scheduled run. Only the parts browsers rebuild on their own are cleared.</span>
       </span>
     </label>
     <label class='sc-check'>
-      <input type='checkbox' class='check' :checked='emptyTrash' :disabled='loading' @change='emptyTrash = $event.target.checked; dirty = true' />
+      <input type='checkbox' class='check' :checked='emptyTrash' :disabled='!ready()' @change='emptyTrash = $event.target.checked; dirty = true' />
       <span>
         <strong>Empty the Trash</strong>
-        <span class='sc-check-note'>Off by default. This is the one step in an unattended run that cannot be undone.</span>
+        <span class='sc-check-note'>Off by default. Your own deleted files are in there, and a scheduled run removes them for good.</span>
       </span>
     </label>
   </div>
 
   <div class='sc-chips'>
     <template x-for='category in categories()' :key='category'>
-      <button type='button' class='cap tab' :class="categoryAllSelected(category) ? 'btn-active' : ''" @click='selectCategory(category)'
+      <button type='button' class='cap tab' :class="categoryAllSelected(category) ? 'btn-active' : ''" :aria-pressed="categoryAllSelected(category)" @click='selectCategory(category)'
         x-text="category + ' (' + categorySelectedCount(category) + '/' + categoryTotalCount(category) + ')'"></button>
     </template>
   </div>
@@ -168,7 +168,7 @@
       <template x-for='target in visibleTargets()' :key='target.id'>
         <tr :class="isOn(target.id) ? 'sc-row-on' : ''">
           <td>
-            <input type='checkbox' class='check' :checked='isOn(target.id)' :disabled='loading' @click='toggle(target.id)'
+            <input type='checkbox' class='check' :checked='isOn(target.id)' :disabled='!ready()' @click='toggle(target.id)'
               :aria-label="'Include ' + target.name" />
           </td>
           <td>
@@ -192,16 +192,16 @@
   </div>
 
   <div class='sc-actions'>
-    <div class='sc-summary' x-show='!loading && !hasWork()' x-cloak>
+    <div class='sc-summary' x-show='ready() && !hasWork()' x-cloak>
       Nothing selected. Saving now turns automatic cleaning off.
     </div>
-    <div class='sc-summary' x-show='loading || hasWork()'>
+    <div class='sc-summary' x-show='!ready() || hasWork()'>
       <span x-text="loading ? 'Loading schedule…' : description"></span>
       <span class='badge badge-orange' style='margin-left: var(--space-2);' x-show='dirty' x-cloak>unsaved changes</span>
     </div>
-    <button type='button' class='btn btn-sm' @click='runNow()' :disabled='loading || runningNow || !hasWork()'
+    <button type='button' class='btn btn-sm' @click='runNow()' :disabled='!ready() || runningNow || !hasWork()'
       x-text="runningNow ? 'Running…' : 'Run Now'">Run Now</button>
-    <button type='button' class='btn btn-icon' @click='save()' :disabled='loading || saving'>
+    <button type='button' class='btn btn-icon' @click='save()' :disabled='!ready() || saving'>
       <span class='i-f7-checkmark-alt' aria-hidden='true'></span>
       <span x-text="saving ? 'Saving…' : 'Save Schedule'">Save Schedule</span>
     </button>
@@ -220,13 +220,13 @@
 
 <div class='sc-note'>
   Only targets marked safe can be scheduled. The ones Quick Clean flags as
-  caution (chat transcripts, downloaded models, virtual machine images)
-  hold content nothing rebuilds, so they stay a deliberate choice you
-  make while looking at them.
+  caution (device backups, Docker data, Mail attachments, chat transcripts,
+  downloaded models, virtual machine images) hold content nothing rebuilds,
+  so they stay a deliberate choice you make while looking at them.
+  Everything a scheduled run removes is deleted permanently.
 </div>
 
 <style>
-.sc-err { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border: .5px solid color-mix(in srgb, var(--red) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); font-size: 12px; }
 .sc-switch { display: flex; align-items: center; gap: var(--space-tight); font-size: 12px; font-weight: 500; cursor: pointer; }
 .sc-when { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
 .sc-field { display: flex; flex-direction: column; gap: var(--space-1); }
