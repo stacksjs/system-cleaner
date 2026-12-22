@@ -17,7 +17,7 @@ window.selfUpdateXData = function () {
       window.addEventListener('focus', focus)
       observer = new IntersectionObserver(([entry]) => {
         visible = entry.isIntersecting
-        clearTimeout(timer)
+        if (typeof clearTimeout === 'function') clearTimeout(timer)
         if (visible) {
           refresh()
           this.scheduleSelfPoll()
@@ -30,13 +30,13 @@ window.selfUpdateXData = function () {
       requestId++
       visible = false
       observer?.disconnect()
-      clearTimeout(timer)
+      if (typeof clearTimeout === 'function') clearTimeout(timer)
       window.removeEventListener('focus', focus)
     },
 
     scheduleSelfPoll() {
-      clearTimeout(timer)
-      if (!visible) return
+      if (typeof clearTimeout === 'function') clearTimeout(timer)
+      if (!visible || typeof setTimeout !== 'function') return
       const active = this.self.stage === 'checking'
         || this.self.stage === 'downloading'
         || this.self.stage === 'installing'
