@@ -17,6 +17,23 @@ export function memoryUsage(totalBytes: number, freeBytes: number): SystemStatus
   return { totalBytes, availableBytes, usedBytes, usedPercent: totalBytes > 0 ? Math.round(usedBytes / totalBytes * 100) : 0 }
 }
 
+/**
+ * Memory in use, for every screen that shows it.
+ *
+ * `os.freemem()` leaves reclaimable file cache out of "free" on macOS, which
+ * makes a healthy Mac look 99% full, so there it is only the fallback.
+ */
+export async function readMemory(): Promise<SystemStatus['memory']> {
+  if (process.platform === 'darwin') {
+    try {
+      const info = await getMemoryMetrics()
+      return memoryUsage(info.totalBytes, info.freeBytes)
+    }
+    catch { /* fall back to os.freemem */ }
+  }
+  return memoryUsage(os.totalmem(), os.freemem())
+}
+
 let pending: Promise<SystemStatus> | undefined
 let diskRead: ReturnType<typeof getPrimaryDiskInfo> | undefined
 let diskReadAt = 0
@@ -37,10 +54,7 @@ export function getSystemStatus(): Promise<SystemStatus> {
       return null
     })
   }
-  const memRead = process.platform === 'darwin'
-    ? getMemoryMetrics().then(info => memoryUsage(info.totalBytes, info.freeBytes)).catch(() => memoryUsage(os.totalmem(), os.freemem()))
-    : Promise.resolve(memoryUsage(os.totalmem(), os.freemem()))
-  pending = Promise.all([sampleCpuUsage(), diskRead, memRead]).then(([cpu, disk, memory]) => {
+  pending = Promise.all([sampleCpuUsage(), diskRead, readMemory()]).then(([cpu, disk, memory]) => {
     const cpus = os.cpus()
     return {
       sampledAt: Date.now(), hostname: os.hostname(),

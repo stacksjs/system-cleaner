@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'bun:test'
-import { recordSystemActivity } from '../app/Support/System/activity-chart'
+import { beforeAll, describe, expect, it } from 'bun:test'
+import { clearSystemActivity, recordSystemActivity } from '../app/Support/System/activity-chart'
 
 // The module keeps a single rolling buffer, so these run in sequence against
 // one shared history rather than isolated fixtures.
 describe('system activity chart', () => {
+  // Other suites read the overview, which records a sample of its own.
+  beforeAll(clearSystemActivity)
+
   it('returns no path until there are two samples to join', () => {
     const first = recordSystemActivity(10, 20)
     expect(first.sampleCount).toBe(1)

@@ -33,6 +33,11 @@ export interface SystemHistory {
 const samples: SystemSample[] = []
 const MAX_SAMPLES = 24
 
+/** Forget every sample, so the next one starts a new chart. */
+export function clearSystemActivity(): void {
+  samples.length = 0
+}
+
 // The chart is drawn in a fixed 960x200 viewBox and scaled by CSS. The wide
 // aspect keeps the rendered plot around 220px tall at dashboard widths, and
 // the padding reserves room for the axis labels themselves — without it the

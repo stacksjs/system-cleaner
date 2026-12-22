@@ -1,4 +1,4 @@
-import { getSystemStatus, invalidateSystemStatusDiskCache } from '../app/Support/Monitor/system-status';
+import { getSystemStatus, invalidateSystemStatusDiskCache, readMemory } from '../app/Support/Monitor/system-status';
 import type { Router } from '@stacksjs/bun-router';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -1455,10 +1455,8 @@ export default async function (router: Router) {
    * Facts about this Mac that do not change often enough to recompute per
    * request, but which the prerendered HTML cannot know.
    */
-  function getHostSnapshot() {
+  function getHostSnapshot(memory: { totalBytes: number, usedBytes: number, availableBytes: number }) {
     const info = getSystemInfoSync();
-    const totalBytes = info.totalMemoryBytes;
-    const freeBytes = nodeOs.freemem();
     const uptimeHours = Math.round(info.uptimeSeconds / 3600);
     const uptimeDays = Math.floor(uptimeHours / 24);
 
@@ -1471,9 +1469,9 @@ export default async function (router: Router) {
       // total alone rendered "19.1 / 19 GB" on a 19.3 GB machine — a used
       // figure larger than the capacity it is measured against, which reads as
       // a broken number rather than as a rounding choice.
-      totalMemGB: (totalBytes / 1e9).toFixed(1),
-      usedMemGB: ((totalBytes - freeBytes) / 1e9).toFixed(1),
-      freeMemGB: (freeBytes / 1e9).toFixed(1),
+      totalMemGB: (memory.totalBytes / 1e9).toFixed(1),
+      usedMemGB: (memory.usedBytes / 1e9).toFixed(1),
+      freeMemGB: (memory.availableBytes / 1e9).toFixed(1),
       uptimeStr: uptimeDays > 0 ? `${uptimeDays}d ${uptimeHours % 24}h` : `${uptimeHours}h`,
     };
   }
@@ -1495,14 +1493,14 @@ export default async function (router: Router) {
     }
 
     const payload = await coalesce('dashboard-stats', async () => {
-      const os = await import('node:os');
-      const [procs, cpu] = await Promise.all([
+      const [procs, cpu, memory] = await Promise.all([
         SANDBOXED ? Promise.resolve([]) : getTopProcesses(8),
         sampleCpuUsage(),
+        readMemory(),
       ]);
       const base = await getDashboardStatsCached();
-      const host = getHostSnapshot();
-      const memPercent = Math.round(((os.default.totalmem() - os.default.freemem()) / os.default.totalmem()) * 100);
+      const host = getHostSnapshot(memory);
+      const memPercent = memory.usedPercent;
       const cpuAvgPercent = cpu.usagePercent;
 
       let dUsedPct = 0;

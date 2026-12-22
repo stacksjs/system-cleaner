@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, spyOn } from 'bun:test'
+import os from 'node:os'
+import process from 'node:process'
 import { getSystemStatus, memoryUsage } from '../app/Support/Monitor/system-status'
 
 describe('tray system status', () => {
@@ -24,4 +26,31 @@ describe('tray system status', () => {
     expect(next).not.toBe(first)
     await next
   })
+
+  // macOS counts reclaimable file cache as "not free", so `os.freemem()` calls
+  // a healthy Mac 99% full. The menu bar allowed for that and the overview did
+  // not: they disagreed by 7 GB, and the health score lost points for it.
+  it.skipIf(process.platform !== 'darwin')('gives the overview the same memory figure as the menu bar', async () => {
+    const agent = process.env.SYSTEM_CLEANER_AGENT
+    process.env.SYSTEM_CLEANER_AGENT = '1'
+    const freemem = spyOn(os, 'freemem').mockReturnValue(0)
+    try {
+      const routes = new Map<string, (req: Request) => Promise<Response>>()
+      const add = async (name: string, handler: (req: Request) => Promise<Response>) => { routes.set(name, handler) }
+      const register = (await import('../routes/api')).default
+      await register({ post: add, get: add } as never)
+      const read = async (name: string) => await (await routes.get(name)!(new Request(`http://127.0.0.1/api${name}`, { method: 'POST', body: '{}' }))).json() as Record<string, any>
+      const overview = await read('/dashboard-stats')
+      const menuBar = await read('/system-status')
+      expect(menuBar.memory.usedPercent).toBeLessThan(100)
+      expect(Math.abs(overview.memPercent - menuBar.memory.usedPercent)).toBeLessThanOrEqual(5)
+      expect(Number(overview.usedMemGB) / Number(overview.totalMemGB) * 100).toBeCloseTo(overview.memPercent, -1)
+      expect(Number(overview.usedMemGB) + Number(overview.freeMemGB)).toBeCloseTo(Number(overview.totalMemGB), 0)
+    }
+    finally {
+      freemem.mockRestore()
+      if (agent === undefined) delete process.env.SYSTEM_CLEANER_AGENT
+      else process.env.SYSTEM_CLEANER_AGENT = agent
+    }
+  }, 30_000)
 })
