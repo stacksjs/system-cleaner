@@ -24,6 +24,14 @@ export interface UninstallOptions {
   dryRun?: boolean
   includeSystemApps?: boolean
   deep?: boolean
+  /** `trash` unless asked otherwise, so a mistake can be undone from Finder. */
+  mode?: 'trash' | 'permanent'
+  /** Every installed bundle id, so a sibling app's files are not claimed. */
+  installedBundleIds?: string[]
+  /** Also remove remnants marked `holdsUserData`. They are kept otherwise. */
+  includeUserData?: boolean
+  /** How one path is removed. Replaced in tests. */
+  removePath?: (target: string, mode: 'trash' | 'permanent') => Promise<{ success: boolean, error?: string }>
   onProgress?: (step: string) => void
 }
 

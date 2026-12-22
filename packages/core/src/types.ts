@@ -103,6 +103,11 @@ export interface AppRemnant {
   /** The folder took too long to measure, so `sizeBytes` is a floor. */
   unmeasured?: boolean
   exists: boolean
+  /**
+   * True for work the user would miss: settings, sessions or models a person
+   * built up. Listed so it can be chosen, never chosen for them.
+   */
+  holdsUserData?: boolean
 }
 
 export type RemnantType =

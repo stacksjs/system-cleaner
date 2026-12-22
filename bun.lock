@@ -67,6 +67,8 @@
       "version": "0.1.0",
       "dependencies": {
         "@system-cleaner/core": "workspace:*",
+        "@system-cleaner/disk": "workspace:*",
+        "@system-cleaner/monitor": "workspace:*",
       },
     },
   },

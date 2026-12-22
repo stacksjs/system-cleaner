@@ -790,12 +790,12 @@ export default async function (router: Router) {
   await router.post('/kill-process', async (req: Request) => {
     const limited = refuseInSandbox('processControl');
     if (limited) return limited;
-    const body = await readJsonBody<{ pid: unknown }>(req);
+    const body = await readJsonBody<{ pid: unknown, name?: unknown }>(req);
     if (body === null) return badJson();
     const pid = sanitizePid(body.pid);
     if (pid === null) return badRequest('Invalid PID');
 
-    const result = await killProcess(pid);
+    const result = await killProcess(pid, typeof body.name === 'string' ? body.name : undefined);
     // A refused kill (someone else's process, a protected daemon) is a 403,
     // not a 200 carrying `success: false`. Every other guarded endpoint here
     // answers with a status code, and the client's error handling keys off it.

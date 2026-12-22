@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { HOME, getDirSizes, macPaths, safeReadDir, formatBytes } from '@system-cleaner/core'
+import { HOME, measureDirSizes, macPaths, safeReadDir, formatBytes } from '@system-cleaner/core'
 import type { AppInfo, AppRemnant, RemnantType } from './types'
 
 interface RemnantSearchLocation {
@@ -53,9 +53,11 @@ const REMNANT_LOCATIONS: RemnantSearchLocation[] = [
   { basePath: path.join(HOME, 'Library/Workflows'), type: 'other', matchBy: 'name', fuzzy: true },
 
   // ── Dotfiles in home directory ──────────────────────────────
-  { basePath: path.join(HOME, '.config'), type: 'other', matchBy: 'both' },
-  { basePath: path.join(HOME, '.local/share'), type: 'other', matchBy: 'both' },
-  { basePath: path.join(HOME, '.local/state'), type: 'other', matchBy: 'both' },
+  // By bundle id only. A folder here that shares an app's *name* usually
+  // belongs to a command-line tool; see HOME_DOTFOLDERS.
+  { basePath: path.join(HOME, '.config'), type: 'other', matchBy: 'bundleId' },
+  { basePath: path.join(HOME, '.local/share'), type: 'other', matchBy: 'bundleId' },
+  { basePath: path.join(HOME, '.local/state'), type: 'other', matchBy: 'bundleId' },
 
   // ── System-level locations ──────────────────────────────────
   { basePath: '/Library/Application Support', type: 'application-support', matchBy: 'both' },
@@ -140,8 +142,53 @@ const additionalRemnants = new Map<string, Array<{ path: string, type: RemnantTy
   ]],
 ])
 
-function remnantCandidates(app: AppInfo): Map<string, RemnantType> {
-  const terms = buildSearchTerms(app)
+/**
+ * Home folders an app is known to own, by bundle id.
+ *
+ * This was a guess from the app's name, and the name is shared: removing the
+ * Claude desktop app ticked `~/.claude`, which is where Claude Code keeps every
+ * session. A folder is listed here only once someone has checked that the app
+ * itself writes it, and it is always shown unticked, because each of these
+ * also holds things the user made: keys, settings, extensions, models.
+ */
+const HOME_DOTFOLDERS = new Map<string, string[]>([
+  ['com.docker.docker', ['.docker']],
+  ['com.microsoft.vscode', ['.vscode']],
+  ['com.microsoft.vscodeinsiders', ['.vscode-insiders']],
+  ['com.todesktop.230313mzl4w4u92', ['.cursor']],
+  ['com.electron.ollama', ['.ollama']],
+  ['ai.elementlabs.lmstudio', ['.lmstudio']],
+])
+
+export function homeDotfolders(bundleId: string): string[] {
+  return (HOME_DOTFOLDERS.get(bundleId.toLowerCase()) ?? []).map(name => path.join(HOME, name))
+}
+
+/**
+ * Release channels that install beside the main app under a longer bundle id.
+ *
+ * `com.google.Chrome` is a prefix of `com.google.Chrome.canary`, a separate
+ * browser with its own profile. The installed list catches the ones that are
+ * here now; this catches data kept from one that is not.
+ */
+const RELEASE_CHANNELS = new Set(['alpha', 'beta', 'canary', 'dev', 'insiders', 'nightly', 'preview', 'unstable'])
+
+/** The other installed apps. What belongs to one of them is not this app's to remove. */
+export interface RemnantScope {
+  installedBundleIds?: string[]
+}
+
+function belongsToSibling(identifier: string, bundleId: string, siblings: string[]): boolean {
+  if (identifier === bundleId)
+    return false
+  if (siblings.some(other => identifier === other || identifier.startsWith(`${other}.`)))
+    return true
+  const channel = identifier.slice(bundleId.length + 1).split('.')[0]
+  return RELEASE_CHANNELS.has(channel)
+}
+
+function remnantCandidates(app: AppInfo, scope: RemnantScope): Map<string, RemnantType> {
+  const terms = buildSearchTerms(app, scope)
   const candidates = new Map<string, RemnantType>()
 
   for (const location of REMNANT_LOCATIONS) {
@@ -149,11 +196,8 @@ function remnantCandidates(app: AppInfo): Map<string, RemnantType> {
       candidates.set(match, location.type)
   }
 
-  for (const variant of terms.nameVariantsLower) {
-    if (variant.length < 3) continue
-    candidates.set(path.join(HOME, `.${variant}`), 'other')
-    candidates.set(path.join(HOME, `.${variant}rc`), 'other')
-  }
+  for (const folder of homeDotfolders(app.bundleId))
+    candidates.set(folder, 'other')
 
   for (const remnant of additionalRemnants.get(terms.bundleIdLower) ?? [])
     candidates.set(remnant.path, remnant.type)
@@ -162,8 +206,8 @@ function remnantCandidates(app: AppInfo): Map<string, RemnantType> {
   return candidates
 }
 
-async function remnantCandidatesAsync(app: AppInfo): Promise<Map<string, RemnantType>> {
-  const terms = buildSearchTerms(app)
+async function remnantCandidatesAsync(app: AppInfo, scope: RemnantScope): Promise<Map<string, RemnantType>> {
+  const terms = buildSearchTerms(app, scope)
   const candidates = new Map<string, RemnantType>()
 
   const READ_BATCH = 16
@@ -185,11 +229,8 @@ async function remnantCandidatesAsync(app: AppInfo): Promise<Map<string, Remnant
     }
   }
 
-  for (const variant of terms.nameVariantsLower) {
-    if (variant.length < 3) continue
-    candidates.set(path.join(HOME, `.${variant}`), 'other')
-    candidates.set(path.join(HOME, `.${variant}rc`), 'other')
-  }
+  for (const folder of homeDotfolders(app.bundleId))
+    candidates.set(folder, 'other')
 
   for (const remnant of additionalRemnants.get(terms.bundleIdLower) ?? [])
     candidates.set(remnant.path, remnant.type)
@@ -199,12 +240,13 @@ async function remnantCandidatesAsync(app: AppInfo): Promise<Map<string, Remnant
 }
 
 /** Resolve file ownership without running disk measurements again at removal time. */
-export function findRemnantPaths(app: AppInfo): string[] {
-  return [...remnantCandidates(app).keys()]
+export function findRemnantPaths(app: AppInfo, scope: RemnantScope = {}): string[] {
+  return [...remnantCandidates(app, scope).keys()]
 }
 
-export async function findRemnants(app: AppInfo): Promise<AppRemnant[]> {
-  const candidates = [...(await remnantCandidatesAsync(app))]
+export async function findRemnants(app: AppInfo, scope: RemnantScope = {}): Promise<AppRemnant[]> {
+  const candidates = [...(await remnantCandidatesAsync(app, scope))]
+  const userData = new Set(homeDotfolders(app.bundleId))
   const remnants: AppRemnant[] = []
   const dirEntries: AppRemnant[] = []
 
@@ -222,18 +264,22 @@ export async function findRemnants(app: AppInfo): Promise<AppRemnant[]> {
     for (const item of batch) {
       if (!item) continue
       const entry: AppRemnant = { path: item.path, type: item.type, sizeBytes: item.sizeBytes, exists: true }
+      if (userData.has(item.path)) entry.holdsUserData = true
       remnants.push(entry)
       if (item.isDir) dirEntries.push(entry)
     }
   }
 
   if (dirEntries.length > 0) {
-    const measured = await getDirSizes(dirEntries.map(d => d.path), 5_000)
-    for (const entry of dirEntries)
-      entry.sizeBytes = measured[entry.path] ?? 0
+    const { sizes, unmeasured } = await measureDirSizes(dirEntries.map(d => d.path), 5_000)
+    for (const entry of dirEntries) {
+      entry.sizeBytes = sizes[entry.path] ?? 0
+      if (entry.path in unmeasured) entry.unmeasured = true
+    }
   }
 
-  return remnants.sort((a, b) => b.sizeBytes - a.sizeBytes)
+  // Unmeasured first: what could not be sized in time is rarely small.
+  return remnants.sort((a, b) => Number(b.unmeasured === true) - Number(a.unmeasured === true) || b.sizeBytes - a.sizeBytes)
 }
 
 /**
@@ -270,12 +316,18 @@ export function summarizeRemnants(app: AppInfo, remnants: AppRemnant[]): {
 
 interface SearchTerms {
   bundleIdLower: string
+  /** Other installed apps whose id starts with this one's. */
+  siblingIdsLower: string[]
   nameVariantsLower: string[]
 }
 
-function buildSearchTerms(app: AppInfo): SearchTerms {
+function buildSearchTerms(app: AppInfo, scope: RemnantScope): SearchTerms {
+  const bundleIdLower = app.bundleId.toLowerCase()
   return {
-    bundleIdLower: app.bundleId.toLowerCase(),
+    bundleIdLower,
+    siblingIdsLower: (scope.installedBundleIds ?? [])
+      .map(id => id.toLowerCase())
+      .filter(id => id.startsWith(`${bundleIdLower}.`)),
     nameVariantsLower: generateNameVariants(app.name).map(name => name.toLowerCase()),
   }
 }
@@ -291,7 +343,7 @@ function matchEntries(location: RemnantSearchLocation, entries: string[], terms:
     const identifier = unhidden.replace(/^[a-z0-9]{10}\./, '')
     const matchesId = location.matchBy !== 'name' && bundleId && (
       identifier === bundleId || identifier.startsWith(`${bundleId}.`)
-    )
+    ) && !belongsToSibling(identifier, bundleId, terms.siblingIdsLower)
 
     const matchesName = location.matchBy !== 'bundleId' && terms.nameVariantsLower.some(variant =>
       variant.length >= 3 && (unhidden === variant || unhidden.startsWith(`${variant}.`)

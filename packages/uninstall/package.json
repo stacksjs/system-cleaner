@@ -7,7 +7,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@system-cleaner/core": "workspace:*"
+    "@system-cleaner/core": "workspace:*",
+    "@system-cleaner/disk": "workspace:*",
+    "@system-cleaner/monitor": "workspace:*"
   },
   "scripts": {
     "typecheck": "bun --bun tsc --noEmit"
