@@ -1,4 +1,4 @@
-import { exec, getDiskInfo, SANDBOXED } from '@system-cleaner/core'
+import { exec, getDiskInfo } from '@system-cleaner/core'
 import type { DiskIoMetrics, DiskPartitionMetrics } from '@system-cleaner/core'
 import type { CollectorState } from './types'
 
@@ -53,40 +53,6 @@ export async function getDiskIoMetrics(state: CollectorState): Promise<DiskIoMet
   })
 
   return { partitions }
-}
-
-/**
- * Get APFS purgeable space for the boot volume.
- * This is space macOS CAN free (caches, snapshots) but hasn't yet.
- * Useful as supplementary info but NOT a replacement for actual free space.
- */
-export async function getPurgeableSpace(): Promise<{ purgeableBytes: number, finderFreeBytes: number } | null> {
-  // Finder answers over Apple Events, which the App Sandbox refuses.
-  if (SANDBOXED) return null
-  const result = await exec(
-    `osascript -e 'tell application "Finder" to return {free space of startup disk, capacity of startup disk}' 2>/dev/null`,
-    { timeout: 5000 },
-  )
-
-  if (!result.ok)
-    return null
-
-  const parts = result.stdout.split(',').map(s => Number.parseInt(s.trim()))
-  if (parts.length !== 2 || parts[0] <= 0 || parts[1] <= 0)
-    return null
-
-  const finderFreeBytes = parts[0]
-
-  const dfResult = await exec('df -k / 2>/dev/null | tail -1', { timeout: 3000 })
-  if (!dfResult.ok)
-    return null
-
-  const dfParts = dfResult.stdout.split(/\s+/)
-  const rawFreeBytes = (Number.parseInt(dfParts[3]) || 0) * 1024
-
-  const purgeableBytes = Math.max(0, finderFreeBytes - rawFreeBytes)
-
-  return { purgeableBytes, finderFreeBytes }
 }
 
 interface IoCounters { read: number, write: number }
