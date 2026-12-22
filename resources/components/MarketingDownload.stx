@@ -9,7 +9,7 @@ export const requirement = SYSTEM_REQUIREMENT
 
 <!-- Ends every page on the app's round button: the one the overview uses to
      start a clean, here starting the download. -->
-<section class="download site-container" aria-labelledby="download-title">
+<section id="download" class="download site-container" aria-labelledby="download-title">
   <div class="tone-panel" data-tone="overview">
     <h2 id="download-title" class="band-title">Run one scan and see what it finds</h2>
     <p>SystemCleaner is free and open source. Install it, look through what it finds, and keep anything you are not sure about.</p>

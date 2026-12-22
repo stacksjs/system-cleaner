@@ -25,7 +25,7 @@ If you write software across a few ecosystems today, your SSD fills up fast and 
 
 Between Zig, Rust, JavaScript/TypeScript, and PHP, every repository pulls down large dependency trees and writes heavy build caches. A few checkouts leave behind `node_modules`, Cargo `target/` folders, `.zig-cache` and `zig-out`, Composer caches and `vendor/`, plus Xcode `DerivedData` and package manager stores. It does not take long before hundreds of gigabytes of rebuildable dev junk sit on disk and macOS starts warning that you are out of storage.
 
-We were running out of disk space often enough that clearing caches by hand got old. Shell one-liners work until you delete the wrong folder or forget to run them for a month. What we wanted was automation that cleans rebuildable junk on a schedule, paired with a Mac UI that actually feels nice to open and shows every path and byte count before anything moves to Trash.
+We were running out of disk space often enough that clearing caches by hand got old. Shell one-liners work until you delete the wrong folder or forget to run them for a month. What we wanted was automation that cleans rebuildable junk on a schedule, paired with a Mac UI that actually feels nice to open and shows every path and byte count before anything is removed.
 
 Credit where it is due: [CleanMyMac](https://macpaw.com/cleanmymac) was a real inspiration here. CleanMyMac proved that a Mac cleaning and maintenance app does not have to look like an old utility panel or hide behind cryptic flags. We wanted that same clarity and visual polish in an open-source app built for developer machines, with no subscription, no account, and nothing leaving the Mac.
 
@@ -40,7 +40,7 @@ Here is how we use it day to day:
 - Quick Clean knows over 260 cache, log, and developer toolchain locations across Zig (`~/.cache/zig`, ZLS cache), Rust (Cargo registry, crate sources, git cache), JavaScript and TypeScript (Bun, npm, Yarn, pnpm, Deno, Vite, Turborepo), PHP (Composer cache), Xcode, Go, Python, and Docker. Each target is sized first so you see what is actually worth clearing.
 - Disk Usage draws an interactive sunburst of where space went across your drive, and flags heavy build directories like `node_modules`, `target/`, `.zig-cache`, and `zig-out` across project folders so you can reclaim gigabytes without touching source code.
 - Schedule runs automated cleanups on a macOS `launchd` agent whether or not the app window is open, catches up after sleep instead of skipping runs, and sends native macOS notifications when a sweep finishes.
-- Safety rules sit in front of every delete: Move to Trash is the default everywhere macOS supports it, permanent deletion asks explicitly, symlinks are never followed, and sensitive paths like `.ssh`, `.gnupg`, `.aws`, `.kube`, Keychains, and `.env` files are always refused.
+- Safety rules sit in front of every delete: your own files and apps go to the Trash by default, caches are deleted for good only after you pick them or schedule them, symlinks are never followed, and sensitive paths like `.ssh`, `.gnupg`, `.aws`, `.kube`, Keychains, and `.env` files are always refused.
 
 ## More than dev caches
 

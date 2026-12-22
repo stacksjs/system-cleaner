@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'bun:test'
+import { existsSync } from 'node:fs'
+import * as path from 'node:path'
 import f7 from '@iconify-json/f7/icons.json'
+import { renderTemplate } from '@stacksjs/stx'
 import { FEATURES, featureBySlug } from '../app/Support/Marketing/catalog'
 import { DOWNLOAD_URL, MAC_APP_STORE_URL, SOURCE_URL, SYSTEM_REQUIREMENT } from '../app/Support/Marketing/distribution'
 import { USE_CASES, useCaseBySlug } from '../app/Support/Marketing/use-cases'
@@ -100,5 +103,30 @@ describe('distribution links', () => {
     // the site must not promise Intel.
     expect(SYSTEM_REQUIREMENT).toContain('Apple silicon')
     expect(SYSTEM_REQUIREMENT.toLowerCase()).not.toContain('intel')
+  })
+})
+
+describe('rendered pages', () => {
+  const render = (view: string) => renderTemplate(path.resolve(`resources/views/${view}.stx`), {
+    options: { layoutsDir: path.resolve('resources/layouts'), componentsDir: path.resolve('resources/components') },
+  })
+  const property = (html: string, name: string) =>
+    [...html.matchAll(new RegExp(`<meta[^>]+property="${name}"[^>]+content="([^"]*)"`, 'g'))].map(match => match[1])
+
+  it('gives every page one link preview, with a picture that exists', async () => {
+    for (const [view, url] of [['index', '/'], ['features/quick-clean', '/features/quick-clean']]) {
+      const html = await render(view)
+      expect(property(html, 'og:title')).toHaveLength(1)
+      expect(property(html, 'og:url')).toEqual([`https://systemcleaner.app${url}`])
+      const images = property(html, 'og:image')
+      expect(images).toHaveLength(1)
+      expect(existsSync(`public${new URL(images[0]).pathname}`)).toBe(true)
+    }
+  })
+
+  it('has the place the app layout sends people to download from', async () => {
+    const target = (await Bun.file('resources/layouts/app.stx').text()).match(/href='\/#([\w-]+)'/)?.[1]
+    expect(target).toBeTruthy()
+    expect((await render('index')).includes(`id="${target}"`)).toBe(true)
   })
 })

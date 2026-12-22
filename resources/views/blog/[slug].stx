@@ -7,11 +7,13 @@
   export const headTitle = headPost ? `${headPost.title} - SystemCleaner` : 'Post not found - SystemCleaner'
   export const headDescription = headPost?.description ?? ''
   export const headCanonical = headPost ? `https://systemcleaner.app/blog/${headPost.slug}` : 'https://systemcleaner.app/blog'
+  export const headImage = `https://systemcleaner.app${headPost?.image || '/images/showcase/overview.jpg'}`
 </script>
 
 @section('title'){{ headTitle }}@endsection
 @section('description'){{ headDescription }}@endsection
 @section('canonical'){{ headCanonical }}@endsection
+@section('image'){{ headImage }}@endsection
 
 @section('content')
 <script server>
@@ -57,8 +59,6 @@
           { property: 'og:type', content: 'article' },
           { property: 'og:title', content: found.title },
           { property: 'og:description', content: found.description },
-          { property: 'og:url', content: url },
-          { property: 'og:image', content: image },
           { property: 'article:published_time', content: found.date },
           { name: 'twitter:card', content: 'summary_large_image' },
         ],

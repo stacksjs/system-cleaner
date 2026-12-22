@@ -57,8 +57,8 @@ export const USE_CASES: MarketingUseCase[] = [
     summary: 'Reclaim package registries, build caches, simulators, and containers without touching a repository.',
     description: 'Every language you install brings a cache, and none of them clean up after themselves. SystemCleaner knows where cargo, zig, npm, Xcode, Go, Python, and Docker keep their data, sizes each one, and lets you clear the ones you can afford to rebuild.',
     icon: 'chevron-left-slash-chevron-right',
-    metric: 'Rebuildable only',
-    detail: 'Targets are caches and downloads that a build regenerates, never your source.',
+    metric: 'Never your source',
+    detail: 'Most targets are caches a build makes again. Archives, simulators, models and Docker data are marked as not rebuilt.',
     reclaims: [
       {
         title: 'Rust and Zig',
@@ -110,7 +110,7 @@ export const USE_CASES: MarketingUseCase[] = [
       },
       {
         title: 'Review before anything is removed',
-        body: 'Each target shows its path, its size, and what regenerates it. Nothing is cleared until you select it, and source directories are never a target.',
+        body: 'Each target shows its path, its size, and what it holds. Select All Safe leaves out Archives, simulators, downloaded models and Docker data, because nothing rebuilds them. What you clean is deleted for good.',
       },
     ],
     features: ['quick-clean', 'disk-analyzer', 'process-monitor', 'software-updates'],
@@ -165,7 +165,7 @@ export const USE_CASES: MarketingUseCase[] = [
       },
       {
         title: 'Watch the machine during export',
-        body: 'System Health and Process Monitor show CPU, memory, and GPU pressure while an export runs, so you can tell a slow render from a swap problem.',
+        body: 'System Health and Process Monitor show CPU and memory use while an export runs, so you can see whether the Mac is short of memory or just busy.',
       },
     ],
     features: ['disk-analyzer', 'quick-clean', 'system-health', 'process-monitor'],
@@ -271,7 +271,7 @@ export const USE_CASES: MarketingUseCase[] = [
       },
       {
         title: 'Clear the safe list first',
-        body: 'Caches, logs, and saved state are marked as rebuildable. Starting there usually recovers enough space to keep working.',
+        body: 'Select All Safe ticks the caches, logs, and saved state. It leaves out device backups, Mail attachments, and anything else marked not rebuilt.',
       },
       {
         title: 'Nothing goes anywhere',

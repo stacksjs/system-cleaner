@@ -13,7 +13,7 @@
     <div class="faq-list">
       <details class="faq-item" open>
         <summary>Is it safe to delete what it finds?</summary>
-        <p>Quick Clean lists only caches, logs and build output that apps rebuild on their own, and shows every path and size before you press Clean. Those are deleted outright, because a cache sitting in the Trash still takes the space. Apps you uninstall and files you remove from Large Files or Duplicates go to the Trash by default, so you can put them back.</p>
+        <p>Mostly. Quick Clean lists caches, logs, build output and downloads that apps make or fetch again, along with your Trash and a few recent-items lists, and shows every path and size before you press Clean. Some entries hold things nothing rebuilds, such as iPhone backups, Docker data and Mail attachments. Those are marked, and Select All Safe leaves them out. Whatever you clean there is deleted for good, because a cache sitting in the Trash still takes the space. Apps you uninstall and files you remove from Large Files or Duplicates go to the Trash by default, so you can put them back.</p>
       </details>
       <details class="faq-item">
         <summary>Is it really free?</summary>
@@ -21,7 +21,7 @@
       </details>
       <details class="faq-item">
         <summary>Does it send anything about my Mac?</summary>
-        <p>No. Every scan runs on your Mac. On its own the app only checks once a day for a new version of itself, which you can turn off, and bug reports are sent only if you turn them on. The <a href="/privacy" data-stx-link>privacy page</a> lists every time it goes online.</p>
+        <p>No. Every scan runs on your Mac. On its own the app only checks once a day for a new version of itself, which you can turn off. A bug report is sent only if you turn reports on, or choose to share one after a cleanup fails. The <a href="/privacy" data-stx-link>privacy page</a> lists every time it goes online.</p>
       </details>
       <details class="faq-item">
         <summary>Why does it ask for Full Disk Access?</summary>

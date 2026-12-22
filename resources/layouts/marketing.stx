@@ -9,6 +9,9 @@
     <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)">
     <title>@yield('title')</title>
     <link rel="canonical" href="@yield('canonical')">
+    <meta property="og:site_name" content="SystemCleaner">
+    <meta property="og:url" content="@yield('canonical')">
+    <meta property="og:image" content="@yield('image', 'https://systemcleaner.app/images/showcase/overview.jpg')">
     <link rel="alternate" type="application/rss+xml" title="SystemCleaner Blog" href="/blog/feed.xml">
     <link rel="alternate" type="application/feed+json" title="SystemCleaner Blog" href="/blog/feed.json">
     <link rel="icon" href="/images/systemcleaner-mark.svg" type="image/svg+xml">

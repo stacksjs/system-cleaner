@@ -36,7 +36,7 @@
       <p>SystemCleaner reaches the network in these situations, and only the first happens on its own:</p>
       <ul>
         <li><strong>A daily check for a new version of SystemCleaner.</strong> About once a day the app fetches one small file from the latest release on GitHub to see whether a newer version is out. It sends nothing about your Mac; GitHub sees an ordinary download from your network address. It is on by default and you can turn it off in Settings, under General, with "Check for updates automatically". Nothing downloads or installs until you choose to.</li>
-        <li><strong>Checking your other software for updates</strong>, when you open Updates or Installed Apps. That asks Apple, the App Store, Homebrew and Pantry what is newer than what you have installed.</li>
+        <li><strong>Updating your other software</strong>. When you open Updates or Installed Apps, the app asks Apple, the App Store, Homebrew and Pantry what is newer than what you have installed. Updates you start download from there too.</li>
         <li><strong>Downloading a new version of SystemCleaner</strong>, when you press Download in Software Update.</li>
         <li><strong>The VPN</strong>, when you set it up and connect. Installing the Localtunnels core downloads it from its release on GitHub, and connecting sends your traffic through the tunnel you chose. The app does not route anything through it on its own.</li>
         <li><strong>Bug reports</strong>, only if you turned them on or pressed "Share report with BugHQ", as described above.</li>

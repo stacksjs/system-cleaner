@@ -1,6 +1,6 @@
 @extends('layouts/marketing')
 @section('title', 'System Health - SystemCleaner')
-@section('description', 'Read Mac CPU, memory, battery, network, GPU, and disk health signals in one calm overview.')
+@section('description', 'See your Mac's CPU, memory and disk use, with one health score, in one calm overview.')
 @section('canonical', 'https://systemcleaner.app/features/system-health')
 @section('content')
   <MarketingFeatureDetail slug="system-health" />
