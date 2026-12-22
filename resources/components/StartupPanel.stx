@@ -84,6 +84,36 @@
       </tr>
     </thead>
     <tbody>
+      <template x-if='loading && startupItems.length === 0'>
+        <tr aria-hidden='true'>
+          <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 48%;'></span><span class='tbl-skel-sub'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 24px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 92px;'></span></td>
+        </tr>
+      </template>
+      <template x-if='loading && startupItems.length === 0'>
+        <tr aria-hidden='true'>
+          <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 38%;'></span><span class='tbl-skel-sub' style='width: 58%;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 24px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 92px;'></span></td>
+        </tr>
+      </template>
+      <template x-if='loading && startupItems.length === 0'>
+        <tr aria-hidden='true'>
+          <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 56%;'></span><span class='tbl-skel-sub' style='width: 36%;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 24px;'></span></td>
+          <td><span class='tbl-skel-bar' style='width: 92px;'></span></td>
+        </tr>
+      </template>
       <template x-for="item in startupItems" :key="item.id">
         <tr x-show="!isRemoved(item.id) && rowVisible(item)" :data-item-id="item.id" :data-native-path="item.filepath" data-native-quicklook="1">
           <td><input type="checkbox" class="check" :disabled="item.category === 'system'" :checked="isOn(item.id)" @click="toggle(item.id)" /></td>

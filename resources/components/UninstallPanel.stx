@@ -17,8 +17,8 @@
   </div>
   <div class='card'>
     <div class='card-label'>Total size</div>
-    <div class='card-value' x-text="fmtBytes(totalAppBytes()) + (sizesPending ? ' so far' : '')">-</div>
-    <div class='card-detail' x-text="sizesPending ? 'Measuring…' : 'Across every app bundle'">Measuring…</div>
+    <div class='card-value' x-text="totalAppBytes() > 0 ? fmtBytes(totalAppBytes()) : '-'">-</div>
+    <div class='card-detail' x-text="sizesPending ? 'Measuring sizes…' : 'Across every app bundle'">Measuring sizes…</div>
   </div>
   <div class='card'>
     <div class='card-label'>Reviewing</div>

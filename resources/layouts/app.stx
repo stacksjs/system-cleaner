@@ -929,10 +929,10 @@ const localAgent = isLocalAgent()
        wash of the section's colour so a tool page still reads as part of its
        section. The label is a sentence, not shouted capitals; the figure is
        the loudest thing on the card and lines up digit for digit. */
-    .card-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-5); }
+    .card-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-5); align-items: stretch; }
     .card, .tbl-wrap, .disk-card { border: .5px solid var(--line); background: var(--surface); }
     .card {
-      position: relative; overflow: hidden; display: flex; flex-direction: column;
+      position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: 96px;
       padding: var(--space-4) var(--space-4) calc(var(--space-4) - 2px); border-radius: 14px;
       background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 6%, var(--surface)), var(--surface) 58%);
       box-shadow: 0 1px 2px rgb(0 0 0 / .03); transition: border-color .15s, box-shadow .15s, transform .15s;
@@ -948,10 +948,29 @@ const localAgent = isLocalAgent()
 
     .tbl-wrap { overflow: hidden; margin-bottom: var(--space-5); border-radius: 14px; box-shadow: 0 1px 2px rgb(0 0 0 / .03); }
     td.clean-size { white-space: nowrap; }
-    .tbl-bar { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: .5px solid var(--line); }
+    .tbl-bar { display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: var(--space-3) var(--space-4); border-bottom: .5px solid var(--line); gap: var(--space-3); }
     .tbl-title { font-size: 14px; font-weight: 600; }
-    .tbl-count, .updating-label { color: var(--secondary); font-size: 11px; }
+    .tbl-count, .updating-label { color: var(--secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
     .tbl-count { margin-left: var(--space-2); }
+    .tbl-live-strip {
+      display: flex; align-items: center; gap: 8px; min-height: 28px;
+      padding: 4px var(--space-4); border-bottom: .5px solid var(--line-soft);
+      background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+      color: var(--secondary); font-size: 11px; font-variant-numeric: tabular-nums;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .tbl-live-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--accent); animation: hub-shimmer 1.4s ease-in-out infinite; }
+    .tbl-skel-bar {
+      display: block; height: 11px; border-radius: 5px;
+      background: linear-gradient(90deg, var(--surface-inset) 0%, var(--hover) 50%, var(--surface-inset) 100%);
+      background-size: 200% 100%; animation: hub-shimmer 1.4s ease-in-out infinite;
+    }
+    .tbl-skel-sub { display: block; height: 8px; margin-top: 6px; border-radius: 4px; width: 42%; background: var(--surface-inset); }
+    .filter-row { min-height: 30px; align-items: center; }
+    td.num-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    @media (prefers-reduced-motion: reduce) {
+      .tbl-live-dot, .tbl-skel-bar { animation: none; }
+    }
     table { width: 100%; border-collapse: collapse; }
     thead th { padding: var(--space-2) var(--space-4); border-bottom: .5px solid var(--line); background: var(--hover); color: var(--secondary); font-size: 10px; font-weight: 600; letter-spacing: .3px; text-align: left; text-transform: uppercase; }
     tbody td { padding: var(--space-2) var(--space-4); border-bottom: .5px solid var(--line-soft); font-size: 12px; vertical-align: middle; }

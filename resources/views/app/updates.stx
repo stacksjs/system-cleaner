@@ -41,8 +41,21 @@
 
 <SelfUpdateCard />
 
-<div x-show='loading' style='text-align: center; padding: var(--space-10) var(--space-4); color: var(--tertiary); font-size: 13px;'>
-  Checking for updates...
+<div x-show='loading'>
+  <div class='card-row' aria-hidden='true'>
+    <div class='card'><div class='card-label'>System</div><span class='tbl-skel-bar' style='width: 48px; height: 22px; margin-top: 4px;'></span><span class='tbl-skel-sub' style='width: 70%;'></span></div>
+    <div class='card'><div class='card-label'>Homebrew</div><span class='tbl-skel-bar' style='width: 48px; height: 22px; margin-top: 4px;'></span><span class='tbl-skel-sub' style='width: 65%;'></span></div>
+    <div class='card'><div class='card-label'>Pantry</div><span class='tbl-skel-bar' style='width: 48px; height: 22px; margin-top: 4px;'></span><span class='tbl-skel-sub' style='width: 60%;'></span></div>
+    <div class='card'><div class='card-label'>Desktop apps</div><span class='tbl-skel-bar' style='width: 48px; height: 22px; margin-top: 4px;'></span><span class='tbl-skel-sub' style='width: 55%;'></span></div>
+  </div>
+  <div class='tbl-wrap' aria-hidden='true'>
+    <div class='tbl-bar'><span class='tbl-title'>Checking for updates&hellip;</span></div>
+    <div style='padding: var(--space-3) var(--space-4); display: grid; gap: 14px;'>
+      <div><span class='tbl-skel-bar' style='width: 42%;'></span><span class='tbl-skel-sub' style='width: 28%;'></span></div>
+      <div><span class='tbl-skel-bar' style='width: 56%;'></span><span class='tbl-skel-sub' style='width: 34%;'></span></div>
+      <div><span class='tbl-skel-bar' style='width: 38%;'></span><span class='tbl-skel-sub' style='width: 24%;'></span></div>
+    </div>
+  </div>
 </div>
 
 <div x-show='!loading' x-cloak>

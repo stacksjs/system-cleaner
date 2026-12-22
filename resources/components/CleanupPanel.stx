@@ -27,7 +27,7 @@
   <button type='button' class='btn btn-sm' @click="fetch('/api/open-privacy-settings', { method: 'POST' })">Open Privacy &amp; Security</button>
 </div>
 
-<div x-show='cleanCategories.length > 0'>
+<div x-show='targetsLoading || cleanCategories.length > 0'>
   <!-- Category filter. The list runs to eighty-odd rows on a working developer
        machine, which is too many to read as one column. Filtering hides rows
        rather than re-rendering them, because the size cells and the size sort
@@ -80,6 +80,33 @@
         </tr>
       </thead>
       <tbody id='cleanup-tbody'>
+        <template x-if='targetsLoading && cleanCategories.length === 0'>
+          <tr aria-hidden='true'>
+            <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 44%;'></span><span class='tbl-skel-sub'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 68%;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 96px;'></span></td>
+          </tr>
+        </template>
+        <template x-if='targetsLoading && cleanCategories.length === 0'>
+          <tr aria-hidden='true'>
+            <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 36%;'></span><span class='tbl-skel-sub' style='width: 56%;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 52%;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 96px;'></span></td>
+          </tr>
+        </template>
+        <template x-if='targetsLoading && cleanCategories.length === 0'>
+          <tr aria-hidden='true'>
+            <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 52%;'></span><span class='tbl-skel-sub' style='width: 38%;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 60%;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 96px;'></span></td>
+          </tr>
+        </template>
         <template x-for="cat in cleanCategories" :key="cat.id">
           <tr :class="cleaning[cat.id] ? 'is-cleaning-row' : ''" :data-clean-id="cat.id" :data-clean-path="cat.path" :data-native-path="cat.path" data-native-open="0" :data-clean-category="cat.category" :data-clean-risk="cat.risk" :data-clean-search="cat.name + ' ' + cat.desc + ' ' + cat.path + ' ' + cat.category">
             <td><input type='checkbox' class='check' :checked="isOn(cat.id)" :disabled="cleaningBatch || cleaning[cat.id]" @click="toggle(cat.id)" /></td>

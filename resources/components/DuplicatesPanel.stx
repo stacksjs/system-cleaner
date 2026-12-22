@@ -176,10 +176,10 @@
         </div>
         <button class='btn btn-sm' @click='selectGroup(group)'>Select Extras</button>
       </div>
-      <table>
+      <table style='table-layout: fixed;'>
         <thead>
           <tr>
-            <th style='width: 28px;'></th>
+            <th style='width: 36px;'></th>
             <th>Location</th>
             <th style='width: 116px;'>Modified</th>
             <th style='width: 92px;'>Actions</th>

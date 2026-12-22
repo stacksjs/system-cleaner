@@ -43,6 +43,7 @@
   selected: [],
   cleaning: {},
   loading: true,
+  scanStatusText: 'Checking installed apps…',
 
   init() {
     scanOrphans(false);
@@ -163,23 +164,15 @@
 </div>
 
 <div class='main-content'>
-  <div x-show='loading' class='empty-state is-loading'>Checking which apps are still installed&hellip;</div>
-
-  <div x-cloak x-show='!loading && itemCount === 0' class='empty-state'>
-      <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
-      <strong class='empty-title'>Nothing left behind</strong>
-      <p class='empty-body'>Every support folder on this Mac belongs to an app that is still installed.</p>
-  </div>
-
-  <div x-cloak x-show='!loading && itemCount > 0'>
+  <div>
     <div class='filter-row'>
       <button class='btn btn-sm' :class="safetyFilter === 'all' ? 'btn-active' : ''" @click="safetyFilter = 'all'">All</button>
       <button class='btn btn-sm' :class="safetyFilter === 'safe' ? 'btn-active' : ''" @click="safetyFilter = 'safe'">Rebuildable</button>
       <button class='btn btn-sm' :class="safetyFilter === 'userdata' ? 'btn-active' : ''" @click="safetyFilter = 'userdata'">May hold documents</button>
       <button class='btn btn-sm' :class="safetyFilter === 'protected' ? 'btn-active' : ''" @click="safetyFilter = 'protected'">Protected</button>
     </div>
-    <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap;'>
-      <button class='btn' data-native-select-all @click='toggleAllSafe()'>
+    <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap; min-height: 32px;'>
+      <button class='btn' data-native-select-all :disabled='itemCount === 0' @click='toggleAllSafe()'>
         <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Rebuildable'">Select All Rebuildable</span>
       </button>
       <button class='btn btn-sm' x-cloak x-show='selected.length > 0' @click='selected = []'>Clear</button>
@@ -195,10 +188,10 @@
         <option value='kind-asc'>Kind (A–Z)</option>
       </select>
       <input type='search' class='search-box' style='width: 220px;' placeholder='Filter by app or path…' x-model='filter' />
-      <button class='btn btn-sm' x-show='visibleItems().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
-      <button class='btn btn-icon btn-sm' data-rescan onclick='scanOrphans(true)'>
-        <span class='i-f7-arrow-clockwise' aria-hidden='true'></span>
-        Rescan
+      <button class='btn btn-sm' x-show='visibleItems().length > 0' x-cloak @click='exportCsv()'>Export CSV&hellip;</button>
+      <button class='btn btn-icon btn-sm' data-rescan :aria-busy='loading' :disabled='loading' onclick='scanOrphans(true)'>
+        <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
+        <span x-text="loading ? 'Scanning…' : 'Rescan'">Rescan</span>
       </button>
     </div>
 
@@ -213,18 +206,52 @@
           </span>
         </div>
       </div>
-      <table>
+      <div class='tbl-live-strip' role='status' x-show='loading' x-cloak>
+        <span class='tbl-live-dot' aria-hidden='true'></span>
+        <span x-text='scanStatusText'>Checking app data…</span>
+      </div>
+      <table style='table-layout: fixed;'>
         <thead>
           <tr>
-            <th style='width: 28px;'><input type='checkbox' class='check' :checked='allSafeSelected()' @click='toggleAllSafe()' /></th>
+            <th style='width: 36px;'><input type='checkbox' class='check' :checked='allSafeSelected()' :disabled='itemCount === 0' @click='toggleAllSafe()' /></th>
             <th>App</th>
-            <th>Kind</th>
-            <th>Size</th>
-            <th>Unused</th>
-            <th style='width: 140px;'>Actions</th>
+            <th style='width: 112px;'>Kind</th>
+            <th style='width: 96px;'>Size</th>
+            <th style='width: 88px;'>Unused</th>
+            <th style='width: 164px;'>Actions</th>
           </tr>
         </thead>
         <tbody>
+          <template x-if='loading && itemCount === 0'>
+            <tr aria-hidden='true'>
+              <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 44%;'></span><span class='tbl-skel-sub'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 68px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 46px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 96px;'></span></td>
+            </tr>
+          </template>
+          <template x-if='loading && itemCount === 0'>
+            <tr aria-hidden='true'>
+              <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 52%;'></span><span class='tbl-skel-sub' style='width: 58%;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 68px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 46px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 96px;'></span></td>
+            </tr>
+          </template>
+          <template x-if='loading && itemCount === 0'>
+            <tr aria-hidden='true'>
+              <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 34%;'></span><span class='tbl-skel-sub' style='width: 48%;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 68px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 54px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 46px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 96px;'></span></td>
+            </tr>
+          </template>
           <template x-for='i in visibleItems()' :key='i.path'>
             <tr :data-path='i.path' :data-native-path='i.path' :data-native-bundle-id='i.bundleId' :data-native-protected="i.protected ? 'true' : 'false'" data-native-open='0'>
               <td><input type='checkbox' class='check' :disabled='i.protected' :checked='isOn(i.path)' @change='toggle(i.path)' /></td>
@@ -235,8 +262,8 @@
                 <div class='item-path' :title='i.path' x-text='i.displayPath'></div>
               </td>
               <td><span class='badge' x-text='typeLabel(i.type)'></span></td>
-              <td x-text='fmtBytes(i.sizeBytes)'></td>
-              <td x-text='unusedLabel(i.daysSinceModified)'></td>
+              <td class='num-cell' x-text='fmtBytes(i.sizeBytes)'></td>
+              <td class='num-cell' x-text='unusedLabel(i.daysSinceModified)'></td>
               <td class='action-cell'>
                 <button class='btn btn-sm' @click='reveal(i.path)'>Reveal</button>
                 <button class='btn btn-sm' data-native-protect-trigger @click='toggleProtect(i)'
@@ -246,7 +273,12 @@
           </template>
         </tbody>
       </table>
-      <div class='empty-state' x-show='visibleItems().length === 0' x-cloak>
+      <div x-cloak x-show='!loading && itemCount === 0' class='empty-state'>
+        <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
+        <strong class='empty-title'>Nothing left behind</strong>
+        <p class='empty-body'>Every support folder on this Mac belongs to an app that is still installed.</p>
+      </div>
+      <div class='empty-state' x-show='itemCount > 0 && visibleItems().length === 0' x-cloak>
         <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
         <strong class='empty-title'>No leftovers match your filter</strong>
         <p class='empty-body'>Clear the search filter to see all <span x-text='itemCount'>0</span> items.</p>
@@ -306,31 +338,50 @@ function scanOrphans(refresh) {
   if (window._orphansAbort) window._orphansAbort.abort();
   const controller = new AbortController();
   window._orphansAbort = controller;
-  _exec('loading = true');
-  _api('/api/orphaned-data', { refresh: refresh === true }, controller.signal).then(function(r) {
-    if (window._orphansAbort === controller) window._orphansAbort = null;
-    if (!r || !r.success) {
+  let streamed = [];
+  if (refresh) {
+    window.__orphansLatest = [];
+    _exec("items = []; itemCount = 0; totalFormatted = '0 B'; reclaimableFormatted = '0 B'");
+  }
+  _exec("loading = true; scanStatusText = 'Checking installed apps and leftovers…'");
+  const applySnapshot = function(list, totalBytes) {
+    const sorted = list.slice().sort(function(a, b) { return (b.sizeBytes || 0) - (a.sizeBytes || 0); });
+    const reclaimable = sorted.reduce(function(n, i) { return i.holdsUserData ? n : n + (i.sizeBytes || 0); }, 0);
+    window.__orphansLatest = sorted;
+    _exec('items = window.__orphansLatest');
+    _exec('itemCount = ' + sorted.length);
+    _exec('totalFormatted = ' + JSON.stringify(_fmtBytes(totalBytes || 0)));
+    _exec('reclaimableFormatted = ' + JSON.stringify(_fmtBytes(reclaimable)));
+  };
+  const onRecord = function(r) {
+    if (window._orphansAbort !== controller) return;
+    if (r.progress && typeof r.progress.total === 'number') {
+      const msg = 'Checked ' + r.progress.checked + ' of ' + r.progress.total + ' folders…' + (r.progress.found ? ' · ' + r.progress.found + ' found' : '');
+      _exec('scanStatusText = ' + JSON.stringify(msg));
+    }
+    if (Array.isArray(r.batch) && r.batch.length > 0) {
+      const seen = new Set(streamed.map(function(x) { return x.path; }));
+      r.batch.forEach(function(item) { if (!seen.has(item.path)) streamed.push(item); });
+      applySnapshot(streamed, r.totalBytes || 0);
+    }
+    if (r.complete) {
+      if (window._orphansAbort === controller) window._orphansAbort = null;
+      if (!r.success) {
+        _exec('loading = false');
+        _exec("toast('Scan failed', 'error')");
+        return;
+      }
+      applySnapshot(r.items || streamed, r.totalBytes || 0);
+      _exec('loading = false');
+    }
+  };
+  window.streamScanRecords('/api/orphaned-data', { refresh: refresh === true }, onRecord, controller.signal)
+    .catch(function(err) {
+      if (window._orphansAbort === controller) window._orphansAbort = null;
+      if (err && err.name === 'AbortError') return;
       _exec('loading = false');
       _exec("toast('Scan failed', 'error')");
-      return;
-    }
-    const items = r.items || [];
-    // Rebuildable means the app regenerates it if ever reinstalled. The rest
-    // is the half that may be the only copy of something, so it is reported
-    // separately rather than folded into one encouraging total.
-    const reclaimable = items.reduce(function(n, i) { return i.holdsUserData ? n : n + i.sizeBytes; }, 0);
-    window.__orphansLatest = items;
-    _exec('items = window.__orphansLatest');
-    _exec('itemCount = ' + items.length);
-    _exec('totalFormatted = ' + JSON.stringify(_fmtBytes(r.totalBytes || 0)));
-    _exec('reclaimableFormatted = ' + JSON.stringify(_fmtBytes(reclaimable)));
-    _exec('loading = false');
-  }).catch(function(err) {
-    if (window._orphansAbort === controller) window._orphansAbort = null;
-    if (err && err.name === 'AbortError') return;
-    _exec('loading = false');
-    _exec("toast('Scan failed', 'error')");
-  });
+    });
 }
 
 // The dialog is the last thing between a click and a delete, so it has to

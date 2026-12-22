@@ -177,17 +177,17 @@
     </div>
   </div>
 
-  <table>
+  <table style='table-layout: fixed;'>
     <thead>
       <tr>
-        <th style='width: 28px;'>
+        <th style='width: 36px;'>
           <input type='checkbox' class='check' :checked='allVisibleSelected()' @click='toggleAllVisible()'
             aria-label='Select every listed item' />
         </th>
         <th>Name</th>
         <th style='width: 96px;'>Size</th>
-        <th style='width: 108px;'>Modified</th>
-        <th style='width: 128px;'>Actions</th>
+        <th style='width: 112px;'>Modified</th>
+        <th style='width: 164px;'>Actions</th>
       </tr>
     </thead>
     <tbody>
@@ -206,8 +206,8 @@
             </div>
             <div class='item-path' :title='file.path' x-text='shortPath(file.path)'></div>
           </td>
-          <td style='font-weight: 600; font-variant-numeric: tabular-nums;' x-text='file.sizeFormatted'></td>
-          <td class='dim' x-text='fmtDate(file.modifiedAt)'></td>
+          <td class='num-cell' style='font-weight: 600;' x-text='file.sizeFormatted'></td>
+          <td class='dim num-cell' x-text='fmtDate(file.modifiedAt)'></td>
           <td class='action-cell'>
             <button class='btn btn-sm' @click='reveal(file.path)'>Reveal</button>
             <button class='btn btn-sm' data-native-protect-trigger @click='toggleProtect(file)'

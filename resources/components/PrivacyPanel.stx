@@ -47,7 +47,31 @@
   corrupts it rather than clearing it. Quit them and press Rescan.
 </div>
 
-<div class='tbl-wrap' x-show='items.length === 0' x-cloak>
+<div class='tbl-wrap' x-show='loading && items.length === 0' x-cloak>
+  <div class='tbl-bar'>
+    <span class='tbl-title'>Reading browser profiles&hellip;</span>
+  </div>
+  <table>
+    <tbody>
+      <tr aria-hidden='true'>
+        <td style='width: 28px;'><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+        <td><span class='tbl-skel-bar' style='width: 40%;'></span><span class='tbl-skel-sub'></span></td>
+        <td style='width: 110px;'><span class='tbl-skel-bar' style='width: 64px;'></span></td>
+        <td style='width: 96px;'><span class='tbl-skel-bar' style='width: 48px;'></span></td>
+        <td style='width: 120px;'><span class='tbl-skel-bar' style='width: 72px;'></span></td>
+      </tr>
+      <tr aria-hidden='true'>
+        <td style='width: 28px;'><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+        <td><span class='tbl-skel-bar' style='width: 52%;'></span><span class='tbl-skel-sub' style='width: 56%;'></span></td>
+        <td style='width: 110px;'><span class='tbl-skel-bar' style='width: 64px;'></span></td>
+        <td style='width: 96px;'><span class='tbl-skel-bar' style='width: 48px;'></span></td>
+        <td style='width: 120px;'><span class='tbl-skel-bar' style='width: 72px;'></span></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class='tbl-wrap' x-show='!loading && items.length === 0' x-cloak>
   <div class='empty-state'>
     <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
     <strong class='empty-title'>No browser data found</strong>

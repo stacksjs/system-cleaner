@@ -42,6 +42,7 @@
   cleaning: {},
   cleaningBatch: false,
   loading: true,
+  scanStatusText: 'Preparing project scan…',
 
   init() {
     scanArtifacts(false);
@@ -131,24 +132,16 @@
 </div>
 
 <div class='main-content'>
-  <div x-show='loading' class='empty-state is-loading'>Walking your project folders&hellip;</div>
-
-  <div x-cloak x-show='!loading && artifactCount === 0' class='empty-state'>
-      <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
-      <strong class='empty-title'>No build output found</strong>
-      <p class='empty-body'>Your projects are clean, or they live somewhere this does not look yet.</p>
-  </div>
-
-  <div x-cloak x-show='!loading && artifactCount > 0'>
+  <div>
     <div class='filter-row'>
       <button class='btn btn-sm' :class="riskFilter === 'all' ? 'btn-active' : ''" @click="riskFilter = 'all'">All</button>
       <button class='btn btn-sm' :class="riskFilter === 'safe' ? 'btn-active' : ''" @click="riskFilter = 'safe'">Safe</button>
       <button class='btn btn-sm' :class="riskFilter === 'caution' ? 'btn-active' : ''" @click="riskFilter = 'caution'">Keep?</button>
-      <button class='btn btn-sm' :class="riskFilter === 'blocked' ? 'btn-active' : ''" @click="riskFilter = 'blocked'" x-show='blockedCount() > 0'>In Git (<span x-text='blockedCount()'>0</span>)</button>
+      <button class='btn btn-sm' :class="riskFilter === 'blocked' ? 'btn-active' : ''" @click="riskFilter = 'blocked'" x-show='blockedCount() > 0' x-cloak>In Git (<span x-text='blockedCount()'>0</span>)</button>
     </div>
 
-    <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap;'>
-      <button class='btn' data-native-select-all @click='toggleAllSafe()'>
+    <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap; min-height: 32px;'>
+      <button class='btn' data-native-select-all :disabled='artifactCount === 0' @click='toggleAllSafe()'>
         <span x-text="allSafeSelected() ? 'Deselect All' : 'Select All Safe'">Select All Safe</span>
       </button>
       <button class='btn btn-sm' x-cloak x-show='selected.length > 0' @click='selected = []'>Clear</button>
@@ -164,11 +157,11 @@
         <option value='type-asc'>Type (A–Z)</option>
       </select>
       <input type='search' class='search-box' style='width: 220px;' placeholder='Filter by project, type, or path…' x-model='filter' />
-      <button class='btn btn-sm' x-show='visibleArtifacts().length > 0' @click='exportCsv()'>Export CSV&hellip;</button>
+      <button class='btn btn-sm' x-show='visibleArtifacts().length > 0' x-cloak @click='exportCsv()'>Export CSV&hellip;</button>
       <button class='btn btn-icon btn-sm' data-rescan onclick='scanArtifacts(true)'
-        :disabled='cleaningBatch || Object.keys(cleaning).length > 0'>
+        :aria-busy='loading' :disabled='loading || cleaningBatch || Object.keys(cleaning).length > 0'>
         <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
-        Rescan
+        <span x-text="loading ? 'Scanning…' : 'Rescan'">Rescan</span>
       </button>
     </div>
 
@@ -183,17 +176,48 @@
           </span>
         </div>
       </div>
-      <table>
+      <div class='tbl-live-strip' role='status' x-show='loading' x-cloak>
+        <span class='tbl-live-dot' aria-hidden='true'></span>
+        <span x-text='scanStatusText'>Scanning project folders…</span>
+      </div>
+      <table style='table-layout: fixed;'>
         <thead>
           <tr>
-            <th style='width: 28px;'><input type='checkbox' class='check' :checked='allSafeSelected()' @click='toggleAllSafe()' /></th>
+            <th style='width: 36px;'><input type='checkbox' class='check' :checked='allSafeSelected()' :disabled='artifactCount === 0' @click='toggleAllSafe()' /></th>
             <th>Directory</th>
-            <th>Project</th>
-            <th>Size</th>
-            <th style='width: 136px;'>Actions</th>
+            <th style='width: 180px;'>Project</th>
+            <th style='width: 96px;'>Size</th>
+            <th style='width: 152px;'>Actions</th>
           </tr>
         </thead>
         <tbody>
+          <template x-if='loading && artifactCount === 0'>
+            <tr aria-hidden='true'>
+              <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 48%;'></span><span class='tbl-skel-sub'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 65%;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 56px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 92px;'></span></td>
+            </tr>
+          </template>
+          <template x-if='loading && artifactCount === 0'>
+            <tr aria-hidden='true'>
+              <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 36%;'></span><span class='tbl-skel-sub' style='width: 54%;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 52%;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 56px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 92px;'></span></td>
+            </tr>
+          </template>
+          <template x-if='loading && artifactCount === 0'>
+            <tr aria-hidden='true'>
+              <td><span class='tbl-skel-bar' style='width: 14px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 58%;'></span><span class='tbl-skel-sub' style='width: 38%;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 72%;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 56px;'></span></td>
+              <td><span class='tbl-skel-bar' style='width: 92px;'></span></td>
+            </tr>
+          </template>
           <template x-for='a in visibleArtifacts()' :key='a.path'>
             <tr :class="cleaning[a.path] ? 'is-cleaning-row' : ''" :data-path='a.path' :data-native-path='a.path' data-native-open='0' :data-label='a.label' :data-risk='a.risk'>
               <td><input type='checkbox' class='check' :checked='isOn(a.path)' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'" @change='toggle(a.path)' /></td>
@@ -206,8 +230,8 @@
                 </div>
                 <div class='item-path' :title='a.path' x-text='shortPath(a.path)'></div>
               </td>
-              <td x-text='a.project'></td>
-              <td x-text='a.sizeFormatted'></td>
+              <td style='overflow: hidden; text-overflow: ellipsis; white-space: nowrap;' x-text='a.project'></td>
+              <td class='num-cell' x-text='a.sizeFormatted'></td>
               <td class='action-cell'>
                 <button class='btn btn-sm' @click='reveal(a.path)'>Reveal</button>
                 <button class='btn btn-icon btn-sm' :aria-busy='!!cleaning[a.path]' :disabled="cleaningBatch || cleaning[a.path] || a.risk === 'blocked'"
@@ -221,7 +245,12 @@
           </template>
         </tbody>
       </table>
-      <div class='empty-state' x-show='visibleArtifacts().length === 0' x-cloak>
+      <div x-cloak x-show='!loading && artifactCount === 0' class='empty-state'>
+        <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
+        <strong class='empty-title'>No build output found</strong>
+        <p class='empty-body'>Your projects are clean, or they live somewhere this does not look yet.</p>
+      </div>
+      <div class='empty-state' x-show='artifactCount > 0 && visibleArtifacts().length === 0' x-cloak>
         <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
         <strong class='empty-title'>No project artifacts match your filter</strong>
         <p class='empty-body'>Clear the search or risk filter to see all <span x-text='artifactCount'>0</span> directories.</p>
@@ -284,28 +313,50 @@ function scanArtifacts(refresh) {
   if (window._developerAbort) window._developerAbort.abort();
   const controller = new AbortController();
   window._developerAbort = controller;
-  _exec('loading = true');
-  _api('/api/project-artifacts', { refresh: refresh === true }, controller.signal).then(function(r) {
-    if (window._developerAbort === controller) window._developerAbort = null;
-    if (!r || !r.success) {
+  let streamed = [];
+  if (refresh) {
+    window.__devArtifactsLatest = [];
+    _exec("artifacts = []; artifactCount = 0; totalBytes = 0; totalFormatted = '0 B'; safeBytes = 0; safeFormatted = '0 B'");
+  }
+  _exec("loading = true; scanStatusText = 'Scanning project folders…'");
+  const applySnapshot = function(list, totalBytes, safeBytes) {
+    window.__devArtifactsLatest = list.slice().sort(function(a, b) { return (b.sizeBytes || 0) - (a.sizeBytes || 0); });
+    _exec('artifacts = window.__devArtifactsLatest');
+    _exec('artifactCount = ' + list.length);
+    _exec('totalBytes = ' + (totalBytes || 0));
+    _exec('totalFormatted = ' + JSON.stringify(_fmtBytes(totalBytes || 0)));
+    _exec('safeBytes = ' + (safeBytes || 0));
+    _exec('safeFormatted = ' + JSON.stringify(_fmtBytes(safeBytes || 0)));
+  };
+  const onRecord = function(r) {
+    if (window._developerAbort !== controller) return;
+    if (r.progress && r.progress.root) {
+      const msg = 'Scanning ' + r.progress.root + '…' + (r.progress.found ? ' · ' + r.progress.found + ' found' : '');
+      _exec('scanStatusText = ' + JSON.stringify(msg));
+    }
+    if (Array.isArray(r.batch) && r.batch.length > 0) {
+      const seen = new Set(streamed.map(function(x) { return x.path; }));
+      r.batch.forEach(function(item) { if (!seen.has(item.path)) streamed.push(item); });
+      applySnapshot(streamed, r.totalBytes || 0, r.safeBytes || 0);
+    }
+    if (r.complete) {
+      if (window._developerAbort === controller) window._developerAbort = null;
+      if (!r.success) {
+        _exec('loading = false');
+        _exec("toast('Scan failed', 'error')");
+        return;
+      }
+      applySnapshot(r.artifacts || streamed, r.totalBytes || 0, r.safeBytes || 0);
+      _exec('loading = false');
+    }
+  };
+  window.streamScanRecords('/api/project-artifacts', { refresh: refresh === true }, onRecord, controller.signal)
+    .catch(function(err) {
+      if (window._developerAbort === controller) window._developerAbort = null;
+      if (err && err.name === 'AbortError') return;
       _exec('loading = false');
       _exec("toast('Scan failed', 'error')");
-      return;
-    }
-    window.__devArtifactsLatest = r.artifacts || [];
-    _exec('artifacts = window.__devArtifactsLatest');
-    _exec('artifactCount = ' + (r.artifacts || []).length);
-    _exec('totalBytes = ' + (r.totalBytes || 0));
-    _exec('totalFormatted = ' + JSON.stringify(_fmtBytes(r.totalBytes || 0)));
-    _exec('safeBytes = ' + (r.safeBytes || 0));
-    _exec('safeFormatted = ' + JSON.stringify(_fmtBytes(r.safeBytes || 0)));
-    _exec('loading = false');
-  }).catch(function(err) {
-    if (window._developerAbort === controller) window._developerAbort = null;
-    if (err && err.name === 'AbortError') return;
-    _exec('loading = false');
-    _exec("toast('Scan failed', 'error')");
-  });
+    });
 }
 
 // The dialog is the last thing between a click and an unrecoverable delete,
