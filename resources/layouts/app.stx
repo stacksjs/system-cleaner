@@ -23,6 +23,7 @@ const localAgent = isLocalAgent()
   <link rel="stylesheet" href="/removal-activity.css">
   <script src="/bughq.js" data-stx-persist></script>
   <script src="/removal-activity.js" data-stx-persist></script>
+  <script src="/page-helpers.js" data-stx-persist></script>
   <link rel="stylesheet" href="/self-update.css">
   <script src="/self-update-xdata.js"></script>
   <link rel="stylesheet" href="/vpn.css">
@@ -1071,6 +1072,7 @@ const localAgent = isLocalAgent()
        works; the full form is a mark, a title and one line, the same shape
        the section pages use. A loading state shows a small spinner, so a
        slow scan reads as working rather than empty. */
+    .sc-err { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border: .5px solid color-mix(in srgb, var(--red) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); font-size: 12px; }
     .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: var(--space-10) var(--space-4); color: var(--secondary); font-size: 13px; line-height: 1.5; text-align: center; text-wrap: pretty; }
     td.empty-state { display: table-cell; }
     .empty-mark { display: grid; width: 44px; height: 44px; margin-bottom: var(--space-2); place-items: center; border-radius: 50%; background: var(--surface-inset); color: var(--secondary); }

@@ -99,6 +99,7 @@ storage/framework/discovered-packages.json
 /public/schedule-notice.js
 /public/native-dialog.js
 /public/native-interactions.js
+/public/page-helpers.js
 /public/platform-gate.js
 /public/recovery-notice.js
 /public/removal-activity.js
