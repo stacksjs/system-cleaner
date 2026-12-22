@@ -21,6 +21,7 @@ import { closeQuickLook, createSwipeNavigator, describeDropTarget, hapticSelecti
 import { filterPaletteItems, SHORTCUT_GROUPS } from '../lib/native-palette'
 import type { PaletteItem } from '../lib/native-palette'
 import { SETTINGS_PATH } from '../lib/sections'
+import { installShiftClickSelection } from '../lib/table-selection'
 
 let lastHoveredPathEl: HTMLElement | null = null
 let focusedRowEl: HTMLElement | null = null
@@ -899,6 +900,9 @@ function wire(): void {
     else history.forward()
   })
   onTrackpadSwipe(handleSwipe)
+
+  // Native macOS Shift+click range selection across every checkbox table.
+  installShiftClickSelection()
 
   // Close floating Quick Look panel and clear keyboard row selection on navigation.
   window.addEventListener('stx:navigate', () => {

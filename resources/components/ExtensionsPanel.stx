@@ -69,6 +69,7 @@
         <span class='tbl-count' x-text="browsers().map(function(b) { return b + ' ' + countFor(b); }).join(' · ')"></span>
       </div>
     </div>
+    <div class='tbl-scroll'>
     <table>
       <thead>
         <tr>
@@ -145,6 +146,7 @@
         </template>
       </tbody>
     </table>
+    </div>
     <div class='empty-state' x-show='visibleExtensions().length === 0' x-cloak>
       <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
       <strong class='empty-title'>No extensions match your filter</strong>

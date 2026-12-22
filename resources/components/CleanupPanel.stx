@@ -69,6 +69,7 @@
         <span class='tbl-count' id='cleanup-sort-label'>scanning sizes...</span>
       </div>
     </div>
+    <div class='tbl-scroll'>
     <table>
       <thead>
         <tr>
@@ -140,6 +141,7 @@
         </template>
       </tbody>
     </table>
+    </div>
     <div id='cleanup-filter-empty' class='empty-state' style='display: none;'>
       <span class='empty-mark'><span class='i-f7-search' aria-hidden='true'></span></span>
       <strong class='empty-title'>No categories match your filter</strong>

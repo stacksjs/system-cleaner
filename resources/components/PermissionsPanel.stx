@@ -56,7 +56,7 @@
       <span class='tbl-title'>Permissions by App</span>
       <span class='tbl-count' x-text="loading ? 'reading…' : visibleApps().length + ' shown'">…</span>
     </div>
-    <div class='pm-bar'>
+    <div class='pm-bar tbl-bar-controls'>
       <select class='search-box' style='width: auto;' x-model='sortBy' aria-label='Sort app permissions'>
         <option value='default'>Sort: Gone first</option>
         <option value='grants-desc'>Sort: Most grants</option>
