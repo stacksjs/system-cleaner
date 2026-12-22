@@ -1,10 +1,15 @@
 window.updatesXData = function (lazy = false) {
   return {
     loading: true,
+    // A live check is still running. What is on screen may be from the last one.
     checkingRemote: false,
-    hasPainted: false,
-    desktopChecked: false,
-    pantryChecked: true,
+    // Why the last check failed, or '' when it answered.
+    checkError: '',
+    // What became of asking each source: see SourceState in
+    // routes/updates-check.ts. An empty list is good news only for 'ok'.
+    sources: { system: 'unchecked', brew: 'unchecked', pantry: 'unchecked', apps: 'unchecked' },
+    // The running upgrade behind each row, by row key.
+    jobs: {},
     fullScan: false,
     brewFormulae: [],
     brewCasks: [],
@@ -45,6 +50,7 @@ window.updatesXData = function (lazy = false) {
     appSearch: '',
 
     init() {
+      if (!lazy) this.resumeJobs()
       if (!lazy || this.$el?.closest('[data-pane="software-update"]')?.hasAttribute('data-active')) {
         this.loadUpdates(false, false)
         return
@@ -82,15 +88,65 @@ window.updatesXData = function (lazy = false) {
 
     remainingDesktopOutdated() {
       var self = this
-      return this.desktopOutdated.filter(function (a) { return !self.isUpdated('app:' + a.name) })
+      return this.desktopOutdated.filter(function (a) { return !a.caskToken || !self.isUpdated('cask:' + a.caskToken) })
     },
 
     totalOutdated() {
+      // An app installed as a cask is in both lists and is one update.
+      var casks = this.remainingBrewCasks().map(function (c) { return c.name })
       return this.remainingBrewFormulae().length
-        + this.remainingBrewCasks().length
+        + casks.length
         + this.remainingPantryOutdated().length
-        + this.remainingDesktopOutdated().length
+        + this.remainingDesktopOutdated().filter(function (a) { return !a.caskToken || casks.indexOf(a.caskToken) === -1 }).length
         + this.systemUpdates.length
+    },
+
+    // The line under a source's number. '' when the number speaks for itself.
+    sourceNote(source) {
+      var state = this.sources[source]
+      if (state === 'ok') return ''
+      if (state === 'missing') return source === 'apps' ? 'Needs Homebrew to look up versions' : 'Not installed'
+      if (state === 'failed') return 'Could not check'
+      if (state === 'empty') return 'Nothing to check'
+      if (state === 'unavailable') return 'Not available in this edition'
+      return this.checkingRemote ? 'Checking\u2026' : 'Not checked'
+    },
+
+    // A dash where nothing was counted, never a reassuring zero.
+    sourceCount(source, count) {
+      return count > 0 || this.sources[source] === 'ok' ? String(count) : '\u2013'
+    },
+
+    sourceColor(source, count) {
+      if (count > 0) return 'color: var(--orange)'
+      return this.sources[source] === 'ok' ? 'color: var(--green)' : 'color: var(--tertiary)'
+    },
+
+    // For the Settings rows, which have one line each.
+    sourceLine(source, count) {
+      if (this.loading) return 'Checking\u2026'
+      if (count > 0) return count + ' outdated'
+      return this.sourceNote(source) || 'Up to date'
+    },
+
+    // Sources that were asked and did not answer, in words.
+    failedSources() {
+      var names = { system: 'macOS', brew: 'Homebrew', pantry: 'Pantry', apps: 'installed apps' }
+      var self = this
+      return Object.keys(names).filter(function (key) { return self.sources[key] === 'failed' }).map(function (key) { return names[key] })
+    },
+
+    problem() {
+      if (this.checkError) return 'The update check failed: ' + this.checkError
+      var failed = this.failedSources()
+      return failed.length > 0 ? 'Could not check ' + failed.join(', ') + '.' : ''
+    },
+
+    // Nothing waiting, and every source that can answer has.
+    allClear() {
+      var self = this
+      return !this.loading && !this.checkingRemote && !this.checkError && this.totalOutdated() === 0
+        && Object.keys(this.sources).every(function (key) { return self.sources[key] !== 'failed' && self.sources[key] !== 'unchecked' })
     },
 
     brewTotal() {
@@ -122,26 +178,28 @@ window.updatesXData = function (lazy = false) {
       return keys.every(function (k) { return self.isOn(k) })
     },
 
-    applyData(data, options) {
-      var opts = options || {}
-      var hasDesktop = data.desktopChecked === true || (Array.isArray(data.desktopApps) && data.desktopApps.length > 0)
-      var preserveDesktop = opts.preserveDesktop && !hasDesktop && this.desktopApps.length > 0
-      var preservePantry = opts.preservePantry && data.pantryChecked === false && this.pantryChecked && this.pantryOutdated.length > 0
-
+    // Pantry and installed apps are not asked in every pass. One that was not
+    // keeps the answer already on screen instead of emptying it.
+    applyData(data) {
+      var next = data.sources || this.sources
+      var keepPantry = next.pantry === 'unchecked' && this.sources.pantry !== 'unchecked'
+      var keepApps = next.apps === 'unchecked' && this.sources.apps !== 'unchecked'
+      this.sources = {
+        system: next.system,
+        brew: next.brew,
+        pantry: keepPantry ? this.sources.pantry : next.pantry,
+        apps: keepApps ? this.sources.apps : next.apps,
+      }
       this.brewFormulae = data.brewFormulae || []
       this.brewCasks = data.brewCasks || []
-      if (!preservePantry) {
-        this.pantryOutdated = data.pantryOutdated || []
-        this.pantryChecked = data.pantryChecked !== false
-      }
+      if (!keepPantry) this.pantryOutdated = data.pantryOutdated || []
       this.pantryPackages = data.pantryPackages || []
       this.pantryTrackedCount = data.pantryTrackedCount != null
         ? data.pantryTrackedCount
         : (data.pantryPackages || []).length
-      if (!preserveDesktop) {
+      if (!keepApps) {
         this.desktopApps = data.desktopApps || []
         this.desktopOutdated = data.desktopOutdated || []
-        this.desktopChecked = hasDesktop
       }
       this.systemUpdates = data.systemUpdates || []
       this.clToolsInfo = data.clToolsInfo || { installed: false, version: null, installPath: null }
@@ -149,29 +207,30 @@ window.updatesXData = function (lazy = false) {
       this.macosRelease = data.macosRelease || null
       this.updateScanCached = data.updateScanCached !== false
       this.updateScannedAt = data.updateScannedAt || null
-      this.hasPainted = true
       this.syncUpdatesBadge()
     },
 
+    // Only a finished check is remembered, so neither an error nor half an
+    // answer is shown again on the next visit.
     persistCache(cacheKey) {
+      if (this.checkError || this.failedSources().length > 0 || this.sources.apps === 'unchecked') return
       try {
         var self = this
-        localStorage.setItem(cacheKey, JSON.stringify({
+        localStorage.setItem(cacheKey || 'sc-updates-v3-quick', JSON.stringify({
           at: Date.now(),
           data: {
+            sources: this.sources,
             brewFormulae: this.remainingBrewFormulae(),
             brewCasks: this.remainingBrewCasks(),
             pantryOutdated: this.remainingPantryOutdated(),
             pantryPackages: this.pantryPackages,
             pantryTrackedCount: this.pantryTrackedCount,
-            pantryChecked: this.pantryChecked,
             desktopApps: this.desktopApps.map(function (app) {
-              return self.isUpdated('app:' + app.name)
+              return app.caskToken && self.isUpdated('cask:' + app.caskToken)
                 ? Object.assign({}, app, { updateAvailable: false, version: app.latestVersion || app.version })
                 : app
             }),
             desktopOutdated: this.remainingDesktopOutdated(),
-            desktopChecked: this.desktopChecked,
             systemUpdates: this.systemUpdates,
             clToolsInfo: this.clToolsInfo,
             macosVersion: this.macosVersion,
@@ -196,99 +255,94 @@ window.updatesXData = function (lazy = false) {
       })
     },
 
+    askForUpdates(body) {
+      return fetch('/api/updates-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then(function (r) {
+        return r.json().catch(function () { return {} }).then(function (data) {
+          if (!r.ok || !data.success) throw new Error(data.error || 'the local agent answered ' + r.status)
+          return data
+        })
+      })
+    },
+
+    // What is already known shows at once: the last hour's answer, then what the
+    // agent has in memory. Two live passes run beside it, a quick one for macOS,
+    // Homebrew and Pantry and a full one that adds installed apps.
     loadUpdates(fullScan, forceRefresh) {
       var self = this
       var seq = ++this.loadSeq
       var useFullScan = !!fullScan
       var bustCache = !!forceRefresh
-      var cacheKey = 'sc-updates-v2-' + (useFullScan ? 'full' : 'quick')
-      var liveDone = false
-
-      if (!bustCache) {
-        try {
-          var raw = localStorage.getItem(cacheKey) || localStorage.getItem('sc-updates-v2-full') || localStorage.getItem('sc-updates-v2-quick')
-          if (raw) {
-            var cached = JSON.parse(raw)
-            // Show any snapshot from the past hour immediately while refreshing in the background.
-            if (cached && cached.data && Date.now() - cached.at < 60 * 60 * 1000) {
-              self.applyData(cached.data)
-              self.loading = false
-            }
-          }
-        } catch (e) {}
-      } else if (!this.hasPainted) {
-        this.loading = true
-      }
+      var cacheKey = 'sc-updates-v3-' + (useFullScan ? 'full' : 'quick')
+      var live = false
+      var answered = this.sources.system !== 'unchecked'
 
       this.fullScan = useFullScan
       this.checkingRemote = true
+      this.checkError = ''
+      if (!answered) this.loading = true
 
-      // Immediately hydrate from what the sidebar badge / overview already loaded
-      // so clicking through to Updates never blocks on a cold Pantry/App Store sweep.
       if (!bustCache) {
-        fetch('/api/updates-check', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tier: 'quick', localOnly: true }),
-        })
-          .then(function (r) { return r.json() })
-          .then(function (localData) {
-            if (seq !== self.loadSeq || liveDone || !localData || !localData.success) return
-            self.applyData(localData, { preserveDesktop: true, preservePantry: true })
+        try {
+          var cached = JSON.parse(localStorage.getItem(cacheKey) || localStorage.getItem('sc-updates-v3-full') || localStorage.getItem('sc-updates-v3-quick') || 'null')
+          if (cached && cached.data && Date.now() - cached.at < 60 * 60 * 1000) {
+            this.applyData(cached.data)
+            this.loading = false
+          }
+        } catch (e) {}
+        this.askForUpdates({ tier: 'quick', localOnly: true })
+          .then(function (data) {
+            if (seq !== self.loadSeq || live) return
+            self.applyData(data)
             self.loading = false
           })
           .catch(function () {})
       }
 
-      // Run quick + full in parallel; the server single-flights shared brew/pantry/softwareupdate calls.
-      var quickReq = fetch('/api/updates-check', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fullScan: useFullScan, forceRefresh: bustCache, tier: 'quick' }),
-      })
-        .then(function (r) { return r.json() })
+      var quick = this.askForUpdates({ fullScan: useFullScan, forceRefresh: bustCache, tier: 'quick' })
         .then(function (data) {
-          if (seq !== self.loadSeq || !data) return
-          liveDone = true
-          self.applyData(data, { preserveDesktop: true })
+          if (seq !== self.loadSeq || live) return
+          live = true
+          self.applyData(data)
+          self.loading = false
+        })
+        // The full pass asks the same sources and reports what went wrong.
+        .catch(function () {})
+
+      var full = this.askForUpdates({ fullScan: useFullScan, forceRefresh: bustCache, tier: 'full' })
+        .then(function (data) {
+          if (seq !== self.loadSeq) return
+          live = true
+          self.applyData(data)
           self.loading = false
           self.persistCache(cacheKey)
         })
-        .catch(function () {
-          if (seq === self.loadSeq) self.loading = false
+        .catch(function (err) {
+          if (seq === self.loadSeq) self.checkError = err && err.message ? err.message : 'no answer from the local agent'
         })
 
-      var fullReq = fetch('/api/updates-check', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fullScan: useFullScan, forceRefresh: bustCache, tier: 'full' }),
-      })
-        .then(function (r) { return r && r.json ? r.json() : null })
-        .then(function (fullData) {
-          if (!fullData || seq !== self.loadSeq) return
-          liveDone = true
-          self.applyData(Object.assign({}, fullData, {
-            brewFormulae: fullData.brewFormulae || self.brewFormulae,
-            brewCasks: fullData.brewCasks || self.brewCasks,
-            pantryOutdated: fullData.pantryOutdated || self.pantryOutdated,
-          }))
-          self.loading = false
-          self.persistCache(cacheKey)
-        })
-        .catch(function () {
-          if (seq === self.loadSeq) self.loading = false
-        })
-
-      Promise.all([quickReq, fullReq]).then(function () {
-        if (seq === self.loadSeq) {
-          self.checkingRemote = false
-          self.loading = false
-        }
+      return Promise.all([quick, full]).then(function () {
+        if (seq !== self.loadSeq) return
+        self.checkingRemote = false
+        self.loading = false
       })
     },
 
-    refresh(fullScan) {
+    // Rows already updated leave the lists for good, so they do not come back
+    // as outdated while the next check runs.
+    foldUpdated() {
+      this.brewFormulae = this.remainingBrewFormulae()
+      this.brewCasks = this.remainingBrewCasks()
+      this.pantryOutdated = this.remainingPantryOutdated()
+      this.desktopOutdated = this.remainingDesktopOutdated()
       this.updated = {}
+    },
+
+    refresh(fullScan) {
+      this.foldUpdated()
       this.loadUpdates(!!fullScan, true)
       this.toast(fullScan ? 'Running full system update scan...' : 'Refreshing...', 'info')
     },
@@ -352,43 +406,78 @@ window.updatesXData = function (lazy = false) {
         void notify(msg, { type: type || 'info', subtitle: 'Updates', route: '/app/updates' })
     },
 
-    setUpdating(key, value) {
-      var next = Object.assign({}, this.updating)
-      if (value) next[key] = true
-      else delete next[key]
-      this.updating = next
+    setJob(key, job) {
+      var jobs = Object.assign({}, this.jobs)
+      if (job) jobs[key] = job
+      else delete jobs[key]
+      this.jobs = jobs
+      var updating = Object.assign({}, this.updating)
+      if (job) updating[key] = true
+      else delete updating[key]
+      this.updating = updating
+    },
+
+    // What the row says while it updates: the tool's own last line.
+    jobLine(key) {
+      var job = this.jobs[key]
+      if (!job || !job.id) return 'Starting\u2026'
+      return job.state === 'queued' ? 'Waiting for another update' : (job.line || 'Updating\u2026')
+    },
+
+    cancelJob(key) {
+      var self = this
+      var job = this.jobs[key]
+      if (!job || !job.id) return
+      window.packageJobs.cancel(job.id).catch(function (err) {
+        self.toast('Could not cancel: ' + (err && err.message ? err.message : 'no answer from the local agent'), 'error')
+      })
+    },
+
+    // Show a job on its row until it is over, then say how it went.
+    trackJob(key, name, start) {
+      var self = this
+      if (this.isUpdating(key)) return Promise.resolve(false)
+      this.setJob(key, {})
+      return start(function (job) { self.setJob(key, job) })
+        .then(function (job) {
+          self.setJob(key, null)
+          if (job.state === 'cancelled') {
+            self.toast(name + ' was not updated: cancelled', 'info')
+            return false
+          }
+          if (job.state !== 'completed') throw new Error(job.error || 'the update did not finish')
+          self.updated = Object.assign({}, self.updated, Object.fromEntries([[key, true]]))
+          self.selected = self.selected.filter(function (k) { return k !== key })
+          if (self.appFilter === 'outdated' && self.remainingDesktopOutdated().length === 0) self.appFilter = 'all'
+          self.syncUpdatesBadge()
+          self.persistCache()
+          self.toast(name + ' updated' + (job.version && job.version !== 'latest' ? ' to ' + job.version : ''), 'success')
+          return true
+        })
+        .catch(function (err) {
+          self.setJob(key, null)
+          self.toast(name + ' could not be updated: ' + (err && err.message ? err.message : 'no answer from the local agent'), 'error')
+          return false
+        })
+    },
+
+    // Updates carry on when this screen is left. Put them back on their rows.
+    resumeJobs() {
+      var self = this
+      if (typeof window === 'undefined' || !window.packageJobs) return Promise.resolve()
+      return window.packageJobs.active().then(function (jobs) {
+        jobs.forEach(function (job) {
+          var follow = function (progress) { return window.packageJobs.follow(job, progress) }
+          if (job.key === 'brew:all') self.finishUpdateAll(follow)
+          else self.trackJob(job.key.replace(/^formula:/, ''), job.key.replace(/^\w+:/, ''), follow)
+        })
+      }).catch(function () {})
     },
 
     doUpdate(name, type) {
-      var key = type === 'cask' ? 'cask:' + name : name
-      if (this.isUpdating(key)) return Promise.resolve(false)
-      this.setUpdating(key, true)
-      var self = this
-      return fetch('/api/brew-update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name, type: type }),
+      return this.trackJob(type === 'cask' ? 'cask:' + name : name, name, function (progress) {
+        return window.packageJobs.run('brew-update', { name: name, type: type }, progress)
       })
-        .then(function (r) { return r.json().catch(function () { return { success: false, error: 'HTTP ' + r.status } }) })
-        .then(function (r) {
-          self.setUpdating(key, false)
-          if (r && r.success) {
-            self.updated = Object.assign({}, self.updated, Object.fromEntries([[key, true]]))
-            self.selected = self.selected.filter(function (k) { return k !== key })
-            self.syncUpdatesBadge()
-            self.persistCache('sc-updates-v2-quick')
-            self.toast(name + ' updated to ' + (r.version || 'latest'), 'success')
-            return true
-          } else {
-            self.toast('Failed: ' + ((r && r.error) || 'Unknown'), 'error')
-            return false
-          }
-        })
-        .catch(function (err) {
-          self.setUpdating(key, false)
-          self.toast('Failed: ' + (err && err.message ? err.message : 'network error'), 'error')
-          return false
-        })
     },
 
     async doUpdateSelected() {
@@ -396,17 +485,16 @@ window.updatesXData = function (lazy = false) {
       if (items.length === 0 || this.updatingAll) return
       if (!await window.nativeConfirm({
         title: 'Update ' + items.length + (items.length === 1 ? ' package?' : ' packages?'),
-        message: 'Each package is upgraded one at a time to its latest published version.',
+        message: 'Each package is upgraded one at a time to its latest published version. You can leave this screen while they run.',
         confirmLabel: 'Update',
       })) return
       this.updatingAll = true
       try {
-        for (var i = 0; i < items.length; i++) {
-          var key = items[i]
+        var self = this
+        await Promise.all(items.map(function (key) {
           var isCask = key.startsWith('cask:')
-          var name = isCask ? key.slice(5) : key
-          await this.doUpdate(name, isCask ? 'cask' : 'formula')
-        }
+          return self.doUpdate(isCask ? key.slice(5) : key, isCask ? 'cask' : 'formula')
+        }))
       } finally {
         this.updatingAll = false
       }
@@ -416,83 +504,45 @@ window.updatesXData = function (lazy = false) {
       if (this.updatingAll) return
       if (!await window.nativeConfirm({
         title: 'Update all outdated Homebrew packages?',
-        message: 'This can take several minutes and cannot be interrupted cleanly.',
+        message: 'This can take several minutes. It carries on if you leave this screen, and Cancel stops it.',
         confirmLabel: 'Update All',
       })) return
-      this.updatingAll = true
-      this.toast('Running brew upgrade...', 'info')
+      return this.finishUpdateAll(function (progress) { return window.packageJobs.run('brew-update-all', {}, progress) })
+    },
+
+    finishUpdateAll(start) {
       var self = this
-      fetch('/api/brew-update-all', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
-        .then(function (r) { return r.json().catch(function () { return { success: false, error: 'HTTP ' + r.status } }) })
-        .then(function (r) {
-          self.updatingAll = false
-          if (r && r.success) { self.toast('All packages updated!', 'success'); self.refresh(false) }
-          else self.toast('Update failed: ' + ((r && r.error) || 'Unknown'), 'error')
+      this.updatingAll = true
+      this.setJob('brew:all', {})
+      return start(function (job) { self.setJob('brew:all', job) })
+        .then(function (job) {
+          if (job.state === 'cancelled') self.toast('Stopped. Packages already updated stay updated.', 'info')
+          else if (job.state === 'completed') self.toast('Homebrew packages updated', 'success')
+          else throw new Error(job.error || 'the update did not finish')
         })
         .catch(function (err) {
+          self.toast('Not everything was updated: ' + (err && err.message ? err.message : 'no answer from the local agent'), 'error')
+        })
+        .then(function () {
+          self.setJob('brew:all', null)
           self.updatingAll = false
-          self.toast('Update failed: ' + (err && err.message ? err.message : 'network error'), 'error')
+          // Some may have gone through either way, so ask again.
+          self.foldUpdated()
+          return self.loadUpdates(false, true)
         })
     },
 
     doPantryUpdate(name) {
-      var key = 'pantry:' + name
-      if (this.isUpdating(key)) return
-      this.setUpdating(key, true)
-      var self = this
-      fetch('/api/pantry-update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name }),
+      return this.trackJob('pantry:' + name, name, function (progress) {
+        return window.packageJobs.run('pantry-update', { name: name }, progress)
       })
-        .then(function (r) { return r.json().catch(function () { return { success: false, error: 'HTTP ' + r.status } }) })
-        .then(function (r) {
-          self.setUpdating(key, false)
-          if (r && r.success) {
-            self.updated = Object.assign({}, self.updated, Object.fromEntries([[key, true]]))
-            if (self.appFilter === 'outdated' && self.remainingDesktopOutdated().length === 0)
-              self.appFilter = 'all'
-            self.syncUpdatesBadge()
-            self.persistCache('sc-updates-v2-quick')
-            self.toast(name + ' updated', 'success')
-          } else {
-            self.toast('Failed: ' + ((r && r.error) || 'Unknown'), 'error')
-          }
-        })
-        .catch(function (err) {
-          self.setUpdating(key, false)
-          self.toast('Failed: ' + (err && err.message ? err.message : 'network error'), 'error')
-        })
     },
 
+    // On the cask's own key: the Homebrew table lists the same update.
     doAppUpdate(name, caskToken) {
-      var key = 'app:' + name
-      if (this.isUpdating(key)) return
-      this.setUpdating(key, true)
-      var self = this
-      fetch('/api/app-update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name, caskToken: caskToken }),
+      return this.trackJob('cask:' + caskToken, name, function (progress) {
+        return window.packageJobs.run('app-update', { name: name, caskToken: caskToken }, progress)
       })
-        .then(function (r) { return r.json().catch(function () { return { success: false, error: 'HTTP ' + r.status } }) })
-        .then(function (r) {
-          self.setUpdating(key, false)
-          if (r && r.success) {
-            self.updated = Object.assign({}, self.updated, Object.fromEntries([[key, true]]))
-            if (self.appFilter === 'outdated' && self.remainingDesktopOutdated().length === 0)
-              self.appFilter = 'all'
-            self.syncUpdatesBadge()
-            self.persistCache('sc-updates-v2-quick')
-            self.toast(name + ' updated to ' + (r.version || 'latest'), 'success')
-          } else {
-            self.toast('Failed: ' + ((r && r.error) || 'Unknown'), 'error')
-          }
-        })
-        .catch(function (err) {
-          self.setUpdating(key, false)
-          self.toast('Failed: ' + (err && err.message ? err.message : 'network error'), 'error')
-        })
     },
   }
 }

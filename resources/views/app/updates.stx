@@ -17,6 +17,10 @@
   color: var(--tertiary);
 }
 .upd-version-arrow { color: var(--tertiary); }
+
+/* A running update: the tool's last line, cut to the column, and a way out. */
+.upd-job { display: inline-flex; align-items: center; gap: var(--space-tight); }
+.upd-job .updating-label { display: inline-block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 
 <script src='/updates-xdata.js'></script>
@@ -41,6 +45,11 @@
 
 <SelfUpdateCard />
 
+<div class='sc-err' role='alert' x-show='problem()' x-cloak>
+  <span x-text='problem()'></span>
+  <button class='btn btn-sm' type='button' :disabled='loading || checkingRemote' @click='refresh(fullScan)'>Try Again</button>
+</div>
+
 <div x-show='loading'>
   <div class='card-row' aria-hidden='true'>
     <div class='card'><div class='card-label'>System</div><span class='tbl-skel-bar' style='width: 48px; height: 22px; margin-top: 4px;'></span><span class='tbl-skel-sub' style='width: 70%;'></span></div>
@@ -62,13 +71,13 @@
 
 <div class='tbl-live-strip' role='status' x-show='checkingRemote' x-cloak style='margin-bottom: var(--space-3); border: .5px solid var(--line); border-radius: 8px;'>
   <span class='tbl-live-dot' aria-hidden='true'></span>
-  <span class='tbl-live-title' x-text="!desktopChecked && !pantryChecked ? 'Checking Pantry & Desktop Apps…' : (!desktopChecked ? 'Checking Desktop Apps…' : 'Refreshing updates…')">Refreshing updates…</span>
+  <span class='tbl-live-title' x-text="sources.apps === 'unchecked' && sources.pantry === 'unchecked' ? 'Checking Pantry &amp; Desktop Apps…' : (sources.apps === 'unchecked' ? 'Checking Desktop Apps…' : 'Refreshing updates…')">Refreshing updates…</span>
 </div>
 
 <div class='card-row'>
   <div class='card'>
     <div class='card-label'>System</div>
-    <div class='card-value num-cell' :style="systemOutdatedCount() > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ systemOutdatedCount() }}</div>
+    <div class='card-value num-cell' :style="sourceColor('system', systemOutdatedCount())">{{ sourceCount('system', systemOutdatedCount()) }}</div>
     <div class='card-detail'>
       <span class='upd-installed' x-show='macosVersion'>
         <span class='i-f7-logo-apple' aria-hidden='true'></span>
@@ -80,18 +89,18 @@
   </div>
   <div class='card' data-sandbox-limit='homebrew' data-sandbox-note='none'>
     <div class='card-label'>Homebrew</div>
-    <div class='card-value num-cell' :style="brewTotal() > 0 ? 'color: var(--orange)' : 'color: var(--green)'">{{ brewTotal() }}</div>
-    <div class='card-detail'>{{ remainingBrewFormulae().length + ' formulae \u00B7 ' + remainingBrewCasks().length + ' casks' }}</div>
+    <div class='card-value num-cell' :style="sourceColor('brew', brewTotal())">{{ sourceCount('brew', brewTotal()) }}</div>
+    <div class='card-detail'>{{ sourceNote('brew') || remainingBrewFormulae().length + ' formulae \u00B7 ' + remainingBrewCasks().length + ' casks' }}</div>
   </div>
   <div class='card' data-sandbox-limit='homebrew' data-sandbox-note='none'>
     <div class='card-label'>Pantry</div>
-    <div class='card-value num-cell' :style="remainingPantryOutdated().length > 0 ? 'color: var(--orange)' : (!pantryChecked && checkingRemote ? '' : 'color: var(--green)')" x-text="!pantryChecked && checkingRemote && remainingPantryOutdated().length === 0 ? '…' : remainingPantryOutdated().length">…</div>
-    <div class='card-detail' x-text="!pantryChecked && checkingRemote ? 'Checking registry…' : (pantryTrackedCount + ' package' + (pantryTrackedCount !== 1 ? 's' : '') + ' tracked')"></div>
+    <div class='card-value num-cell' :style="sourceColor('pantry', remainingPantryOutdated().length)">{{ sourceCount('pantry', remainingPantryOutdated().length) }}</div>
+    <div class='card-detail'>{{ sourceNote('pantry') || pantryTrackedCount + ' package' + (pantryTrackedCount !== 1 ? 's' : '') + ' tracked' }}</div>
   </div>
   <div class='card'>
     <div class='card-label'>Desktop apps</div>
-    <div class='card-value num-cell' :style="remainingDesktopOutdated().length > 0 ? 'color: var(--orange)' : (!desktopChecked && checkingRemote ? '' : 'color: var(--green)')" x-text="!desktopChecked && checkingRemote && desktopApps.length === 0 ? '…' : remainingDesktopOutdated().length">…</div>
-    <div class='card-detail' x-text="!desktopChecked && checkingRemote && desktopApps.length === 0 ? 'Checking apps…' : (desktopApps.length + ' app' + (desktopApps.length !== 1 ? 's' : '') + ' scanned')"></div>
+    <div class='card-value num-cell' :style="sourceColor('apps', remainingDesktopOutdated().length)">{{ sourceCount('apps', remainingDesktopOutdated().length) }}</div>
+    <div class='card-detail'>{{ sourceNote('apps') || desktopApps.length + ' app' + (desktopApps.length !== 1 ? 's' : '') + ' scanned' }}</div>
   </div>
 </div>
 
@@ -100,7 +109,7 @@
     <div>
       <span class='tbl-title'>macOS &amp; System Updates</span>
       <span class='tbl-count' x-show='systemOutdatedCount() > 0'>{{ systemOutdatedCount() + ' available' }}</span>
-      <span class='tbl-count' x-show='systemOutdatedCount() === 0'>up to date</span>
+      <span class='tbl-count' x-show='systemOutdatedCount() === 0' x-text="(sourceNote('system') || 'up to date').toLowerCase()">up to date</span>
     </div>
     <div style='display: flex; gap: var(--space-tight);'>
       <button class='btn btn-sm' @click='openSystemSettings()'>Open System Settings</button>
@@ -165,7 +174,7 @@
       </tbody>
     </table>
   </div>
-  <div x-show='systemOutdatedCount() === 0' class='empty-state' style='padding: var(--space-5);'>
+  <div x-show="systemOutdatedCount() === 0 && sources.system === 'ok'" class='empty-state' style='padding: var(--space-5);'>
     <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
     <strong class='empty-title'>macOS is up to date</strong>
     <div class='dim' style='font-size: 11px;' x-show='clToolsInfo.version'>{{ 'Command Line Tools ' + clToolsInfo.version + ' installed' }}</div>
@@ -183,6 +192,7 @@
       <span class='tbl-title'>Homebrew</span>
       <span class='tbl-count'>{{ brewTotal() + ' outdated' }}</span>
       <span class='tbl-count' x-show='selected.length > 0'>{{ ' \u00B7 ' + selected.length + ' selected' }}</span>
+      <span class='tbl-count' x-show="isUpdating('brew:all')" x-cloak>{{ ' \u00B7 ' + jobLine('brew:all') }}</span>
     </div>
     <div style='display: flex; gap: var(--space-tight);'>
       <button class='btn btn-sm' data-native-select-all @click='allOn(allBrewKeys())'
@@ -191,12 +201,15 @@
         Update Selected (<span x-text='selected.length'>0</span>)
       </button>
       <button class='btn btn-sm' :disabled='updatingAll' @click='doUpdateAll()'>Update All</button>
+      <template x-if="isUpdating('brew:all')">
+        <button class='btn btn-sm' @click="cancelJob('brew:all')">Cancel</button>
+      </template>
     </div>
   </div>
   <table>
     <thead>
       <tr>
-        <th style='width: 28px;'><input type='checkbox' class='check' :checked='allBrewSelected()' @click='allOn(allBrewKeys())' /></th>
+        <th style='width: 28px;'><input type='checkbox' class='check' :checked='allBrewSelected()' @click='allOn(allBrewKeys())' aria-label='Select all Homebrew packages' /></th>
         <th>Package</th>
         <th>Type</th>
         <th>Installed</th>
@@ -207,14 +220,14 @@
     <tbody>
       <template x-for='pkg in brewCasks' :key="'cask:' + pkg.name">
         <tr x-show="!isUpdated('cask:' + pkg.name)" data-native-update='1' :data-update-name='pkg.name' :data-update-cmd="'brew upgrade --cask ' + pkg.name">
-          <td><input type='checkbox' class='check' :checked="isOn('cask:' + pkg.name)" @click="toggle('cask:' + pkg.name)" /></td>
+          <td><input type='checkbox' class='check' :checked="isOn('cask:' + pkg.name)" @click="toggle('cask:' + pkg.name)" :aria-label="'Select ' + pkg.name" /></td>
           <td><span class='item-name'>{{ pkg.name }}</span></td>
           <td><span class='badge badge-purple'>Cask</span></td>
           <td class='dim mono' style='font-size: 11px;'>{{ pkg.current }}</td>
           <td><span class='mono' style='font-size: 11px; color: var(--green);'>{{ pkg.latest }}</span></td>
           <td class='action-cell'>
             <template x-if="isUpdating('cask:' + pkg.name)">
-              <span class='updating-label'>Updating…</span>
+              <span class='upd-job'><span class='updating-label' :title="jobLine('cask:' + pkg.name)" x-text="jobLine('cask:' + pkg.name)">Updating…</span><button class='btn btn-sm' @click="cancelJob('cask:' + pkg.name)">Cancel</button></span>
             </template>
             <template x-if="!isUpdating('cask:' + pkg.name)">
               <button class='btn btn-sm' data-native-update-trigger @click="doUpdate(pkg.name, 'cask')">Update</button>
@@ -224,7 +237,7 @@
       </template>
       <template x-for='pkg in brewFormulae' :key='pkg.name'>
         <tr x-show='!isUpdated(pkg.name)' data-native-update='1' :data-update-name='pkg.name' :data-update-cmd="'brew upgrade ' + pkg.name">
-          <td><input type='checkbox' class='check' :checked='isOn(pkg.name)' :disabled='pkg.pinned' @click='if (!pkg.pinned) toggle(pkg.name)' /></td>
+          <td><input type='checkbox' class='check' :checked='isOn(pkg.name)' :disabled='pkg.pinned' @click='if (!pkg.pinned) toggle(pkg.name)' :aria-label="'Select ' + pkg.name" /></td>
           <td>
             <span class='item-name'>{{ pkg.name }}</span>
             <span class='badge badge-gray' style='margin-left: var(--space-1);' x-show='pkg.pinned'>pinned</span>
@@ -239,7 +252,7 @@
             <template x-if='!pkg.pinned'>
               <span class='action-cell'>
                 <template x-if="isUpdating(pkg.name)">
-                  <span class='updating-label'>Updating…</span>
+                  <span class='upd-job'><span class='updating-label' :title="jobLine(pkg.name)" x-text="jobLine(pkg.name)">Updating…</span><button class='btn btn-sm' @click="cancelJob(pkg.name)">Cancel</button></span>
                 </template>
                 <template x-if="!isUpdating(pkg.name)">
                   <button class='btn btn-sm' data-native-update-trigger @click="doUpdate(pkg.name, 'formula')">Update</button>
@@ -258,7 +271,7 @@
     <div>
       <span class='tbl-title'>Pantry</span>
       <span class='tbl-count' x-show='remainingPantryOutdated().length > 0'>{{ remainingPantryOutdated().length + ' outdated' }}</span>
-      <span class='tbl-count' x-show='remainingPantryOutdated().length === 0'>all up to date</span>
+      <span class='tbl-count' x-show='remainingPantryOutdated().length === 0' x-text="(sourceNote('pantry') || 'all up to date').toLowerCase()">all up to date</span>
     </div>
   </div>
   <div x-show='remainingPantryOutdated().length > 0'>
@@ -281,7 +294,7 @@
             <td><span class='mono' style='font-size: 11px; color: var(--green);'>{{ pkg.latest }}</span></td>
             <td class='action-cell'>
               <template x-if="isUpdating('pantry:' + pkg.name)">
-                <span class='updating-label'>Updating…</span>
+                <span class='upd-job'><span class='updating-label' :title="jobLine('pantry:' + pkg.name)" x-text="jobLine('pantry:' + pkg.name)">Updating…</span><button class='btn btn-sm' @click="cancelJob('pantry:' + pkg.name)">Cancel</button></span>
               </template>
               <template x-if="!isUpdating('pantry:' + pkg.name)">
                 <button class='btn btn-sm' data-native-update-trigger @click='doPantryUpdate(pkg.name)'>Update</button>
@@ -299,7 +312,7 @@
       </template>
     </div>
   </div>
-  <div x-show='remainingPantryOutdated().length === 0 && pantryTrackedCount === 0' class='empty-state' style='padding: var(--space-5);'>No Pantry packages in this project</div>
+  <div x-show="sources.pantry === 'empty' && pantryTrackedCount === 0" class='empty-state' style='padding: var(--space-5);'>Pantry has no packages to check</div>
 </div>
 
 <div x-show='desktopApps.length > 0' class='tbl-wrap'>
@@ -311,9 +324,9 @@
     </div>
     <div style='display: flex; gap: var(--space-1); align-items: center; flex-wrap: wrap;'>
       <input type='search' class='search-box' style='width: 170px;' placeholder='Filter apps…' x-model='appSearch' aria-label='Filter desktop apps' />
-      <button class='btn btn-sm' :class="{ 'btn-active': appFilter === 'all' }" @click="appFilter = 'all'">{{ 'All (' + desktopApps.length + ')' }}</button>
-      <button class='btn btn-sm' x-show='remainingDesktopOutdated().length > 0' :class="{ 'btn-active': appFilter === 'outdated' }" @click="appFilter = 'outdated'">{{ 'Outdated (' + remainingDesktopOutdated().length + ')' }}</button>
-      <button class='btn btn-sm' :class="{ 'btn-active': appFilter === 'uptodate' }" @click="appFilter = 'uptodate'">Up to date</button>
+      <button class='btn btn-sm' :class="{ 'btn-active': appFilter === 'all' }" :aria-pressed="appFilter === 'all'" @click="appFilter = 'all'">{{ 'All (' + desktopApps.length + ')' }}</button>
+      <button class='btn btn-sm' x-show='remainingDesktopOutdated().length > 0' :class="{ 'btn-active': appFilter === 'outdated' }" :aria-pressed="appFilter === 'outdated'" @click="appFilter = 'outdated'">{{ 'Outdated (' + remainingDesktopOutdated().length + ')' }}</button>
+      <button class='btn btn-sm' :class="{ 'btn-active': appFilter === 'uptodate' }" :aria-pressed="appFilter === 'uptodate'" @click="appFilter = 'uptodate'">Up to date</button>
     </div>
   </div>
   <table>
@@ -328,7 +341,7 @@
     </thead>
     <tbody>
       <template x-for='app in filteredDesktopApps()' :key='app.name'>
-        <tr x-show="!isUpdated('app:' + app.name)" :data-native-path="app.path || ''">
+        <tr x-show="!app.caskToken || !isUpdated('cask:' + app.caskToken)" :data-native-path="app.path || ''">
           <td>
             <div class='item-row'>
               <img class='app-icon' loading='lazy' alt=''
@@ -353,10 +366,10 @@
           <td>
             <template x-if='app.updateAvailable && app.caskToken'>
               <span class='action-cell'>
-                <template x-if="isUpdating('app:' + app.name)">
-                  <span class='updating-label'>Updating…</span>
+                <template x-if="isUpdating('cask:' + app.caskToken)">
+                  <span class='upd-job'><span class='updating-label' :title="jobLine('cask:' + app.caskToken)" x-text="jobLine('cask:' + app.caskToken)">Updating…</span><button class='btn btn-sm' @click="cancelJob('cask:' + app.caskToken)">Cancel</button></span>
                 </template>
-                <template x-if="!isUpdating('app:' + app.name)">
+                <template x-if="!isUpdating('cask:' + app.caskToken)">
                   <button class='btn btn-sm' data-sandbox-limit='homebrew' @click='doAppUpdate(app.name, app.caskToken)'>Update</button>
                 </template>
               </span>
@@ -380,7 +393,7 @@
   </table>
 </div>
 
-<div x-show='totalOutdated() === 0 && !loading' class='empty-state'>
+<div x-show='allClear()' class='empty-state'>
   <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
   <strong class='empty-title'>Everything is up to date</strong>
   <p class='empty-body'>Nothing is waiting to install.</p>
