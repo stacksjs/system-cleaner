@@ -1,5 +1,6 @@
 /* eslint-disable no-console, ts/no-top-level-await */
 import * as fs from 'node:fs'
+import * as path from 'node:path'
 import process from 'node:process'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer'
@@ -69,7 +70,12 @@ try {
   await settings.click('[data-pane-link="appearance"]')
   await settings.waitForSelector('[data-pane="appearance"][data-active]')
 
-  const routes = fs.readdirSync('app/Desktop/Resources/web/app').filter(file => file.endsWith('.html'))
+  const webAppDir = process.env.SYSTEM_CLEANER_WEB_ROOT
+    ? path.join(process.env.SYSTEM_CLEANER_WEB_ROOT, 'app')
+    : fs.existsSync('storage/framework/desktop-dist/SystemCleaner.app/Contents/Resources/web/app')
+      ? 'storage/framework/desktop-dist/SystemCleaner.app/Contents/Resources/web/app'
+      : 'app/Desktop/Resources/web/app'
+  const routes = fs.readdirSync(webAppDir).filter(file => file.endsWith('.html'))
     .map(file => `/app/${file.replace(/\.html$/, '')}`)
     .filter(route => !route.endsWith('/index'))
   routes.unshift('/app')
@@ -79,9 +85,29 @@ try {
     for (const route of routes) {
       console.log(`Checking ${mode} ${route}`)
       await main.bringToFront()
-      await main.setViewport(route.endsWith('/settings') ? { width: 715, height: 640 } : route.endsWith('/vpn-window') ? { width: 360, height: 520 } : { width: 1400, height: 900 })
+      await main.setViewport(
+        route.endsWith('/settings')
+          ? { width: 715, height: 640 }
+          : route.endsWith('/vpn-window')
+            ? { width: 360, height: 520 }
+            : route.endsWith('/tray')
+              ? { width: 352, height: 424 }
+              : { width: 1400, height: 900 },
+      )
       await main.goto(`${base}${route}`, { waitUntil: 'domcontentloaded' })
       await main.waitForFunction(value => document.documentElement.dataset.colorMode === value, {}, mode)
+      // Wait for finite entrance animations/transitions to settle so contrast is
+      // measured against the steady-state UI rather than mid-fade keyframes.
+      await main.evaluate(async () => {
+        const finite = document.getAnimations().filter((anim) => {
+          const timing = anim.effect?.getComputedTiming()
+          return timing && timing.iterations !== Infinity
+        })
+        await Promise.race([
+          Promise.allSettled(finite.map(anim => anim.finished)),
+          new Promise(resolve => setTimeout(resolve, 1200)),
+        ])
+      })
       const panes = route.endsWith('/settings')
         ? await main.$$eval('.set-row[data-pane-link]', elements => elements.map(el => el.getAttribute('data-pane-link')!))
         : ['']

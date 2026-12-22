@@ -35,7 +35,19 @@ export const items = [
       <span class="toolbar-crumb-current">{{ crumbSection.label }}</span>
     @endif
   </div>
-  <div class="profile" data-profile>
+  <div class="toolbar-end">
+    <button
+      class="toolbar-search"
+      type="button"
+      data-open-palette
+      aria-label="Quick Open (⌘K)"
+      title="Quick Open (⌘K)"
+    >
+      <span class="i-f7-search" aria-hidden="true"></span>
+      <span class="toolbar-search-label">Quick Open</span>
+      <kbd class="toolbar-search-kbd" aria-hidden="true">⌘K</kbd>
+    </button>
+    <div class="profile" data-profile>
     <button
       class="profile-chip"
       type="button"
@@ -84,6 +96,7 @@ export const items = [
         <span class="menu-label">Settings</span>
         <span class="menu-shortcut">&#8984;,</span>
       </button>
+    </div>
     </div>
   </div>
 </header>

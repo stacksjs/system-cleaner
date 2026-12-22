@@ -1,4 +1,5 @@
 import { getSystemStatus, invalidateSystemStatusDiskCache, readMemory } from '../app/Support/Monitor/system-status';
+import { hasFullDiskAccess } from '../app/Support/Runtime/full-disk-access';
 import type { Router } from '@stacksjs/bun-router';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -885,6 +886,7 @@ export default async function (router: Router) {
       success: true,
       platform: PLATFORM,
       nativeTray: PLATFORM === 'macos' && !SANDBOXED && process.env.SYSTEM_CLEANER_DESKTOP_SESSION === '1',
+      fullDiskAccess: hasFullDiskAccess({ sandboxed: SANDBOXED, homeDir: realHomeFolder() }),
       capabilities,
       // The App Store edition: which build this is, whether the person has
       // granted their home folder yet, and why each missing feature is

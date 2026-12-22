@@ -16,6 +16,7 @@
 import { contextMenu, dragOut, isDragOutAvailable, nativeWindow, printing, shell } from '@stacksjs/desktop/browser'
 import type { ContextMenuItem } from '@stacksjs/desktop/browser'
 import { openSettings } from '../lib/app-windows'
+import { setColorMode } from '../lib/appearance'
 import { resolveNotificationRoute } from '../lib/cleanup-notifications'
 import { closeQuickLook, createSwipeNavigator, describeDropTarget, hapticSelection, isQuickLookAvailable, onFileDrop, onNotificationClick, onTrackpadSwipe, previewWithQuickLook } from '../lib/native-bridge'
 import { filterPaletteItems, SHORTCUT_GROUPS } from '../lib/native-palette'
@@ -557,6 +558,10 @@ function wire(): void {
   function runPaletteItem(item: PaletteItem): void {
     closePalette()
     hapticSelection()
+    if (item.settingsPane) {
+      void openSettings(item.settingsPane)
+      return
+    }
     if (item.href) {
       if (item.href === SETTINGS_PATH) {
         void openSettings()
@@ -606,6 +611,18 @@ function wire(): void {
     }
     if (item.action === 'check-updates') {
       void openSettings('software-update')
+      return
+    }
+    if (item.action === 'theme-light') {
+      setColorMode('light')
+      return
+    }
+    if (item.action === 'theme-dark') {
+      setColorMode('dark')
+      return
+    }
+    if (item.action === 'theme-system') {
+      setColorMode('system')
       return
     }
     if (item.action === 'system-settings') {
@@ -792,6 +809,13 @@ function wire(): void {
     if (event.target === shortcutsBackdrop) closeShortcuts()
   })
   shortcutsClose?.addEventListener('click', closeShortcuts)
+  document.addEventListener('click', (event) => {
+    const trigger = event.target instanceof Element ? event.target.closest('[data-open-palette]') : null
+    if (trigger) {
+      event.preventDefault()
+      openPalette()
+    }
+  })
   window.addEventListener('systemcleaner:open-palette', openPalette)
   window.addEventListener('systemcleaner:open-shortcuts', openShortcuts)
 
@@ -1059,6 +1083,16 @@ function wire(): void {
     clearFocusedRow()
     closeQuickLook()
   })
+
+  // On platforms without the macOS menu-bar tray process, listen directly for
+  // single-instance focus handoffs from a second launch of the app binary.
+  if (nativeWindow.available && typeof EventSource === 'function' && !navigator.userAgent.includes('Mac')) {
+    const focusEvents = new EventSource('/__focus')
+    focusEvents.addEventListener('focus', () => {
+      void nativeWindow.show()
+      void nativeWindow.focus()
+    })
+  }
 }
 
 if (document.readyState === 'loading')

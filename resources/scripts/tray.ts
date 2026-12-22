@@ -72,24 +72,61 @@ function syncTrayTitle(): void {
 }
 
 let lastPendingUpdates = 0
+let lastSelfUpdateAvailable = false
+let lastReclaimableBytes = 0
+let lastSummaryAt = 0
+
+function publishTrayUpdates(): void {
+  window.dispatchEvent(new CustomEvent('systemcleaner:tray-updates', {
+    detail: { count: lastPendingUpdates, selfUpdate: lastSelfUpdateAvailable },
+  }))
+}
 
 async function refreshTrayDockBadge(): Promise<void> {
-  if (!readPref('dockBadge')) {
-    syncDockBadge(0)
-    return
-  }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 15_000)
   try {
-    const res = await fetch('/api/updates-summary', { method: 'POST', cache: 'no-store', signal: controller.signal })
-    const data = await res.json() as { success?: boolean, total?: number }
-    if (data?.success && typeof data.total === 'number') {
-      lastPendingUpdates = data.total
-      syncDockBadge(lastPendingUpdates)
+    const [updatesRes, selfRes] = await Promise.allSettled([
+      fetch('/api/updates-summary', { method: 'POST', cache: 'no-store', signal: controller.signal }),
+      fetch('/api/self-update/status', { method: 'POST', cache: 'no-store', signal: controller.signal }),
+    ])
+    if (updatesRes.status === 'fulfilled' && updatesRes.value.ok) {
+      const data = await updatesRes.value.json() as { success?: boolean, total?: number }
+      if (data?.success && typeof data.total === 'number')
+        lastPendingUpdates = data.total
+    }
+    if (selfRes.status === 'fulfilled' && selfRes.value.ok) {
+      const data = await selfRes.value.json() as { success?: boolean, available?: boolean, state?: string }
+      lastSelfUpdateAvailable = Boolean(data?.success && (data.available || data.state === 'available' || data.state === 'downloaded'))
+    }
+    syncDockBadge(readPref('dockBadge') ? lastPendingUpdates : 0)
+    publishTrayUpdates()
+  }
+  catch {}
+  finally { clearTimeout(timer) }
+}
+
+async function refreshTrayReclaimable(): Promise<void> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 12_000)
+  try {
+    const res = await fetch('/api/safe-to-clean', { method: 'POST', cache: 'no-store', signal: controller.signal })
+    if (!res.ok) return
+    const data = await res.json() as { success?: boolean, bytes?: number }
+    if (data?.success && typeof data.bytes === 'number') {
+      lastReclaimableBytes = data.bytes
+      window.dispatchEvent(new CustomEvent('systemcleaner:tray-reclaimable', { detail: { bytes: lastReclaimableBytes } }))
     }
   }
   catch {}
   finally { clearTimeout(timer) }
+}
+
+async function refreshTraySummary(force = false): Promise<void> {
+  const now = Date.now()
+  if (!force && lastSummaryAt > 0 && now - lastSummaryAt < 180_000) return
+  lastSummaryAt = now
+  await Promise.allSettled([refreshTrayDockBadge(), refreshTrayReclaimable()])
 }
 
 const LOW_DISK_KEY = 'systemcleaner-low-disk-alert-at'
@@ -129,7 +166,9 @@ let lastPowerCheckAt = 0
 Object.assign(window, {
   trayOpenApp: () => openApp('/app'),
   trayOpenRoute: (href: string) => openApp(href || '/app'),
+  trayOpenUpdates: () => (lastPendingUpdates === 0 && lastSelfUpdateAvailable ? settings('software-update') : openApp('/app/updates')),
   trayOpenSettings: () => settings(),
+  trayRefreshSummary: (force?: boolean) => refreshTraySummary(Boolean(force)),
   trayHide: hide,
   trayQuit: () => app.quit(),
   trayUpdateTooltip: (summary: string) => host?.tray?.setTooltip(`SystemCleaner: ${summary}`),
@@ -205,8 +244,14 @@ async function install(): Promise<void> {
     if (id === HOTKEY_ID) void openApp('/app')
   })
   void syncGlobalHotkey()
-  void refreshTrayDockBadge()
-  window.setInterval(() => { void refreshTrayDockBadge() }, 10 * 60_000)
+  void refreshTraySummary(true)
+  window.setInterval(() => { void refreshTraySummary(true) }, 10 * 60_000)
+  if (typeof EventSource === 'function') {
+    const focusEvents = new EventSource('/__focus')
+    focusEvents.addEventListener('focus', () => {
+      void openApp('/app')
+    })
+  }
   window.addEventListener('storage', (event) => {
     if (event.key === PREFS_KEY || event.key === null) {
       syncTrayTitle()

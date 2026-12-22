@@ -32,6 +32,7 @@ import { bughqBuildKey } from './bughq-key' with { type: 'macro' }
 import { renderSplashHtml } from './splash'
 import { readRememberedPort, rememberPort } from '../Support/Runtime/agent-port'
 import { newSessionValues } from '../Support/Runtime/agent-session'
+import { coordinateSingleInstance } from '../Support/Runtime/instance-lock'
 import { withToolFolders } from '../Support/Runtime/tool-path'
 import { homeIsGranted, isMacAppStoreBackend, realHomeFolder } from '../../packages/core/src/sandbox'
 
@@ -144,6 +145,19 @@ for (const [label, target] of [
 fs.mkdirSync(dataDir, { recursive: true })
 
 const afterUpdate = platform === 'darwin' && process.argv.includes('--updated')
+const lockFile = path.join(dataDir, 'launcher.lock')
+let releaseInstanceLock: () => void = () => {}
+if (!craftBackend && process.env.SYSTEM_CLEANER_ALLOW_MULTIPLE !== '1') {
+  const handoff = await coordinateSingleInstance({
+    lockFile,
+    port: readRememberedPort(portFile),
+    relaunchGraceMs: afterUpdate ? 2_000 : 400,
+  })
+  if (handoff.action === 'handed-off')
+    process.exit(0)
+  releaseInstanceLock = handoff.lock.release
+}
+
 const splashEnabled = !craftBackend && !afterUpdate && process.env.SYSTEM_CLEANER_NO_SPLASH !== '1'
 const supportsFlag = (flag: string): boolean => probeRuntime(craftBinary, flag)
 
@@ -267,6 +281,7 @@ function spawnAgent(requestedPort: number): Bun.Subprocess<'ignore', 'pipe', 'in
       SYSTEM_CLEANER_WEB_ROOT: webRoot,
       SYSTEM_CLEANER_MIGRATIONS: migrationsDir,
       SYSTEM_CLEANER_PORT: String(requestedPort),
+      SYSTEM_CLEANER_PARENT_PID: String(process.pid),
       SYSTEM_CLEANER_SESSION_SECRET: session.secret,
       SYSTEM_CLEANER_SESSION_CODE: windowOpened ? '' : session.code,
       DB_CONNECTION: 'sqlite',
@@ -390,12 +405,14 @@ const shutdown = createProcessShutdown(() => {
 
 process.on('exit', () => {
   closeSplash()
+  releaseInstanceLock()
   supervisor.stop()
   shutdown.force()
 })
 process.on('uncaughtException', (err) => {
   console.error(`[${APP_NAME}] fatal launcher error:`, err)
   closeSplash()
+  releaseInstanceLock()
   supervisor.stop()
   shutdown.force()
   process.exit(1)
@@ -406,6 +423,7 @@ process.on('unhandledRejection', (reason) => {
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   process.on(signal, () => {
     closeSplash()
+    releaseInstanceLock()
     supervisor.stop()
     void shutdown.stop().finally(() => process.exit(0))
   })
@@ -418,6 +436,7 @@ try {
 }
 catch (error) {
   closeSplash()
+  releaseInstanceLock()
   supervisor.stop()
   shutdown.force()
   fail(error instanceof Error ? error.message : String(error))
@@ -495,6 +514,7 @@ if (splash) {
 
 const code = await craft.exited
 closeSplash()
+releaseInstanceLock()
 supervisor.stop()
 await shutdown.stop()
 process.exit(code)

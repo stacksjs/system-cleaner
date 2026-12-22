@@ -38,5 +38,18 @@ describe('native macOS tray popover', () => {
     expect(layout).toContain("data-native-accent='true'")
     expect(layout).toContain('user-select: none')
     expect(layout).toContain('cursor: default')
+    expect(layout).toContain('.tray-quick-badge')
+  })
+
+  it('surfaces live reclaimable space and pending update badges and subscribes to single-instance focus events', async () => {
+    const view = await Bun.file('resources/views/app/tray.stx').text()
+    expect(view).toContain('data-tray-reclaimable')
+    expect(view).toContain('data-tray-updates')
+    expect(view).toContain('trayOpenUpdates()')
+
+    const script = await Bun.file('resources/scripts/tray.ts').text()
+    expect(script).toContain('systemcleaner:tray-reclaimable')
+    expect(script).toContain('systemcleaner:tray-updates')
+    expect(script).toContain("new EventSource('/__focus')")
   })
 })

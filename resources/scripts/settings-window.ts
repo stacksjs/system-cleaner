@@ -167,8 +167,9 @@ function syncHistoryButtons(): void {
 }
 
 function firstPane(): string {
-  if (new URLSearchParams(location.search).get('pane') === 'software-update')
-    return 'software-update'
+  const requested = new URLSearchParams(location.search).get('pane')
+  if (requested && panes().some(pane => pane.dataset.pane === requested))
+    return requested
   try {
     const stored = localStorage.getItem(LAST_PANE_KEY)
     if (stored && panes().some(pane => pane.dataset.pane === stored))
@@ -1102,7 +1103,8 @@ function wire(): void {
   if (typeof BroadcastChannel === 'function') {
     const channel = new BroadcastChannel(SETTINGS_CHANNEL)
     channel.addEventListener('message', (event) => {
-      if (event.data === 'software-update') goTo('software-update')
+      if (typeof event.data === 'string' && panes().some(pane => pane.dataset.pane === event.data))
+        goTo(event.data)
     })
   }
 

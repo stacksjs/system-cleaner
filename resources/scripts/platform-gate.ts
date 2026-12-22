@@ -15,6 +15,8 @@
  * See stacksjs/system-cleaner#23.
  */
 
+import { shell } from '@stacksjs/desktop/browser'
+
 interface Capabilities {
   cleanTargets: boolean
   diskScan: boolean
@@ -106,11 +108,14 @@ interface SandboxState {
 
 interface PlatformState {
   platform: string
+  fullDiskAccess: boolean
   capabilities: Capabilities
   sandbox: SandboxState
 }
 
 const NO_SANDBOX: SandboxState = { sandboxed: false, homeGranted: true, home: '', limits: {} }
+const FDA_DISMISSED_KEY = 'systemcleaner-fda-dismissed'
+const FDA_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'
 
 let cached: PlatformState | null = null
 let inFlight: Promise<PlatformState | null> | null = null
@@ -123,12 +128,17 @@ async function load(): Promise<PlatformState | null> {
   const timer = setTimeout(() => controller.abort(), 10_000)
   inFlight = fetch('/api/platform', { method: 'POST', signal: controller.signal })
     .then(r => r.json())
-    .then((r: { success?: boolean, platform?: string, capabilities?: Capabilities, sandbox?: SandboxState }) => {
+    .then((r: { success?: boolean, platform?: string, fullDiskAccess?: boolean, capabilities?: Capabilities, sandbox?: SandboxState }) => {
       // An older agent has no /platform route. Treat that as "everything
       // works": this build only ever ran on macOS, so gating a screen on a
       // missing endpoint would hide a feature that is fine.
       if (!r || r.success !== true || !r.capabilities) return null
-      cached = { platform: r.platform || 'unsupported', capabilities: r.capabilities, sandbox: r.sandbox || NO_SANDBOX }
+      cached = {
+        platform: r.platform || 'unsupported',
+        fullDiskAccess: r.fullDiskAccess !== false,
+        capabilities: r.capabilities,
+        sandbox: r.sandbox || NO_SANDBOX,
+      }
       return cached
     })
     .catch(() => null)
@@ -237,6 +247,42 @@ function grantBanner(): string {
         <span>Until you do, macOS keeps your caches and browsing traces out of these figures.</span>
       </span>
       <button class='sandbox-banner-button' type='button' data-home-grant-button>Choose Home Folder&hellip;</button>
+    </div>
+  `
+}
+
+function isFdaBannerDismissed(): boolean {
+  try {
+    return localStorage.getItem(FDA_DISMISSED_KEY) === '1'
+  }
+  catch {
+    return false
+  }
+}
+
+function dismissFdaBanner(): void {
+  try {
+    localStorage.setItem(FDA_DISMISSED_KEY, '1')
+  }
+  catch {}
+}
+
+/**
+ * First-run macOS Full Disk Access prompt for direct (non-sandboxed) builds.
+ * Dismissible so users who prefer limited scanning are never nagged again.
+ */
+function fdaBanner(): string {
+  return `
+    <div class='sandbox-banner' data-fda-banner role='status'>
+      <span class='sandbox-banner-tile' aria-hidden='true'><span class='i-f7-lock-shield-fill'></span></span>
+      <span class='sandbox-banner-text'>
+        <strong>Allow Full Disk Access for deeper cleaning</strong>
+        <span>macOS restricts Safari, Mail, and privacy databases until SystemCleaner is enabled in Privacy &amp; Security.</span>
+      </span>
+      <span class='sandbox-banner-actions'>
+        <button class='sandbox-banner-button' type='button' data-fda-open>Open Privacy &amp; Security</button>
+        <button class='sandbox-banner-dismiss' type='button' data-fda-dismiss aria-label='Dismiss Full Disk Access notice'>Later</button>
+      </span>
     </div>
   `
 }
@@ -409,7 +455,15 @@ async function gate(): Promise<void> {
     return
   }
 
-  if (!sandbox.sandboxed || sandbox.homeGranted) return
+  if (!sandbox.sandboxed) {
+    if (route === '/app' && state.platform === 'macos' && !state.fullDiskAccess && !isFdaBannerDismissed()) {
+      if (!main.querySelector('[data-fda-banner]'))
+        (main.querySelector('.hub') ?? main).insertAdjacentHTML('afterbegin', fdaBanner())
+    }
+    return
+  }
+
+  if (sandbox.homeGranted) return
 
   if (route === '/app') {
     if (!main.querySelector('[data-home-grant-banner]') && !main.querySelector('[data-home-grant]'))
@@ -424,13 +478,33 @@ async function gate(): Promise<void> {
   }
 }
 
-/** One listener for every grant button, wherever the gate put it. */
+/** One listener for every grant and Full Disk Access banner action. */
 document.addEventListener('click', (event) => {
-  const button = (event.target as HTMLElement | null)?.closest?.('[data-home-grant-button]')
-  if (!button || !cached) return
-  event.preventDefault()
-  ;(button as HTMLButtonElement).disabled = true
-  void grantHome(cached.sandbox.home).finally(() => { (button as HTMLButtonElement).disabled = false })
+  const target = event.target as HTMLElement | null
+  const button = target?.closest?.('[data-home-grant-button]')
+  if (button && cached) {
+    event.preventDefault()
+    ;(button as HTMLButtonElement).disabled = true
+    void grantHome(cached.sandbox.home).finally(() => { (button as HTMLButtonElement).disabled = false })
+    return
+  }
+
+  const fdaOpen = target?.closest?.('[data-fda-open]')
+  if (fdaOpen) {
+    event.preventDefault()
+    void shell.openExternal(FDA_SETTINGS_URL).catch(() => {
+      const opener = (window as { openMacSystemSettings?: () => boolean }).openMacSystemSettings
+      if (typeof opener === 'function') opener()
+    })
+    return
+  }
+
+  const fdaDismiss = target?.closest?.('[data-fda-dismiss]')
+  if (fdaDismiss) {
+    event.preventDefault()
+    dismissFdaBanner()
+    fdaDismiss.closest('[data-fda-banner]')?.remove()
+  }
 })
 
 function start(): void {

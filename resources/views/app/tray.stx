@@ -14,10 +14,23 @@ const refreshing = state(false)
 const statusError = state('')
 const actionError = state('')
 const powerBadge = state('')
+const reclaimableBytes = state(0)
+const pendingUpdates = state(0)
+const selfUpdateAvailable = state(false)
 const byteLabel = (bytes: number | undefined): string => {
   if (bytes === undefined) return '-'
   return bytes >= 1e12 ? (bytes / 1e12).toFixed(1) + ' TB' : (bytes / 1e9).toFixed(1) + ' GB'
 }
+const reclaimableBadge = derived(() => {
+  const bytes = reclaimableBytes()
+  if (bytes < 1e6) return ''
+  return bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.round(bytes / 1e6) + ' MB'
+})
+const updatesBadge = derived(() => {
+  const count = pendingUpdates()
+  if (count > 0) return count > 99 ? '99+' : String(count)
+  return selfUpdateAvailable() ? 'New' : ''
+})
 const uptimeLabel = derived(() => {
   const seconds = reading()?.uptimeSeconds
   if (seconds === undefined) return 'Reading this Mac…'
@@ -70,6 +83,7 @@ function showTrayStats(): void {
   closedPolling.pause()
   polling.resume()
   void refreshTrayStats()
+  if (typeof trayRefreshSummary === 'function') void trayRefreshSummary(false)
 }
 function pauseTrayStats(): void {
   popoverOpen = false
@@ -79,12 +93,16 @@ function pauseTrayStats(): void {
 onMount(() => {
   polling.pause()
   void refreshTrayStats()
+  if (typeof trayRefreshSummary === 'function') void trayRefreshSummary(true)
 })
 useEventListener('craft:window:focus', showTrayStats)
 useEventListener('craft:window:blur', pauseTrayStats)
 useEventListener('focus', showTrayStats)
 useEventListener('blur', pauseTrayStats)
-useEventListener('systemcleaner:tray-refresh', refreshTrayStats)
+useEventListener('systemcleaner:tray-refresh', () => {
+  void refreshTrayStats()
+  if (typeof trayRefreshSummary === 'function') void trayRefreshSummary(true)
+})
 let actionErrorTimer: ReturnType<typeof setTimeout> | null = null
 useEventListener('systemcleaner:tray-error', (event: CustomEvent) => {
   actionError.set(String(event.detail))
@@ -92,6 +110,11 @@ useEventListener('systemcleaner:tray-error', (event: CustomEvent) => {
   actionErrorTimer = setTimeout(() => { actionError.set('') }, 5000)
 })
 useEventListener('systemcleaner:tray-power', (event: CustomEvent) => powerBadge.set(String(event.detail || '')))
+useEventListener('systemcleaner:tray-reclaimable', (event: CustomEvent) => reclaimableBytes.set(Number(event.detail?.bytes) || 0))
+useEventListener('systemcleaner:tray-updates', (event: CustomEvent) => {
+  pendingUpdates.set(Number(event.detail?.count) || 0)
+  selfUpdateAvailable.set(Boolean(event.detail?.selfUpdate))
+})
 useEventListener('keydown', (event: KeyboardEvent) => {
   if (event.key === 'Escape') {
     trayHide()
@@ -125,7 +148,7 @@ useEventListener('keydown', (event: KeyboardEvent) => {
     }
     else if (key === '3') {
       event.preventDefault()
-      trayOpenRoute('/app/updates')
+      trayOpenUpdates()
     }
   }
 })
@@ -220,6 +243,7 @@ useEventListener('keydown', (event: KeyboardEvent) => {
 
   <div class='tray-quick' role='group' aria-label='Quick actions'>
     <button class='tray-quick-btn' data-tone='purple' type='button' @click="trayOpenRoute('/app/cleanup')">
+      <span class='tray-quick-badge' data-tray-reclaimable :if='reclaimableBadge()' x-text='reclaimableBadge()'></span>
       <span class='tray-quick-disc' aria-hidden='true'><span class='i-f7-sparkles'></span></span>
       <span>Quick Clean</span>
     </button>
@@ -227,7 +251,8 @@ useEventListener('keydown', (event: KeyboardEvent) => {
       <span class='tray-quick-disc' aria-hidden='true'><span class='i-f7-chart-pie-fill'></span></span>
       <span>Disk Usage</span>
     </button>
-    <button class='tray-quick-btn' data-tone='green' type='button' @click="trayOpenRoute('/app/updates')">
+    <button class='tray-quick-btn' data-tone='green' type='button' @click='trayOpenUpdates()'>
+      <span class='is-alert tray-quick-badge' data-tray-updates :if='updatesBadge()' x-text='updatesBadge()'></span>
       <span class='tray-quick-disc' aria-hidden='true'><span class='i-f7-arrow-down-circle-fill'></span></span>
       <span>Updates</span>
     </button>

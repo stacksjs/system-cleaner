@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { runInNewContext } from 'node:vm'
+import f7 from '@iconify-json/f7/icons.json'
+import { hasFullDiskAccess } from '../app/Support/Runtime/full-disk-access'
 import { rememberNotificationRoute, resolveNotificationRoute } from '../resources/lib/cleanup-notifications'
 import { shouldAlertLowDisk } from '../resources/lib/interruptions'
 import { createSwipeNavigator, describeDropTarget, formatCsv, formatNotificationPermissionStatus, formatPowerNotice } from '../resources/lib/native-bridge'
@@ -350,6 +352,47 @@ describe('native macOS notifications across the app', () => {
 
     const apps = await Bun.file('resources/components/UninstallPanel.stx').text()
     expect(apps).toContain('exportCsv()')
+  })
+
+  it('indexes every Settings pane, theme switcher, and Full Disk Access action in the Command Palette with valid icons', async () => {
+    const topNav = await Bun.file('resources/components/AppTopNav.stx').text()
+    expect(topNav).toContain('data-open-palette')
+    expect(topNav).toContain('⌘K')
+
+    const settingsView = await Bun.file('resources/views/app/settings.stx').text()
+    const viewPanes = [...settingsView.matchAll(/data-pane='([a-z-]+)'/g)].map(m => m[1])
+    const palettePanes = PALETTE_ITEMS.map(item => item.settingsPane).filter(Boolean)
+    for (const pane of viewPanes)
+      expect(palettePanes).toContain(pane)
+
+    expect(filterPaletteItems('dark mode')[0]?.action).toBe('theme-dark')
+    expect(filterPaletteItems('light mode')[0]?.action).toBe('theme-light')
+    expect(filterPaletteItems('auto appearance')[0]?.action).toBe('theme-system')
+    expect(filterPaletteItems('full disk access')[0]?.action).toBe('privacy-settings')
+    expect(filterPaletteItems('settings notifications')[0]?.settingsPane).toBe('notifications')
+
+    const missingIcons = PALETTE_ITEMS
+      .map(item => item.icon)
+      .filter(icon => icon.startsWith('i-f7-'))
+      .filter(icon => !(f7.icons as Record<string, unknown>)[icon.replace(/^i-f7-/, '')])
+    expect(missingIcons).toEqual([])
+  })
+
+  it('probes macOS Full Disk Access without prompting and exposes the onboarding banner hook', async () => {
+    expect(hasFullDiskAccess({ platform: 'linux', probe: () => 'denied' })).toBe(true)
+    expect(hasFullDiskAccess({ platform: 'darwin', sandboxed: true, probe: () => 'denied' })).toBe(true)
+    expect(hasFullDiskAccess({ platform: 'darwin', probe: () => 'denied' })).toBe(false)
+    expect(hasFullDiskAccess({ platform: 'darwin', probe: () => 'missing' })).toBe(true)
+    expect(hasFullDiskAccess({
+      platform: 'darwin',
+      probe: (target) => target.endsWith('Safari') ? 'readable' : 'denied',
+    })).toBe(true)
+
+    const gate = await Bun.file('resources/scripts/platform-gate.ts').text()
+    expect(gate).toContain('data-fda-banner')
+    expect(gate).toContain('data-fda-open')
+    expect(gate).toContain('data-fda-dismiss')
+    expect(gate).toContain('Privacy_AllFiles')
   })
 
   it('shows every error in the in-app card as well as Notification Center, and nothing else', async () => {

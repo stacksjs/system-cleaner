@@ -244,6 +244,7 @@
     /* ---------- Control Center quick actions ---------- */
     .tray-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .tray-quick-btn {
+      position: relative;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 5px; padding: 8px 6px;
       border: .5px solid var(--tray-card-line);
@@ -252,6 +253,24 @@
       box-shadow: var(--tray-card-shadow);
       color: var(--ink); font-size: 11px; font-weight: 500;
       letter-spacing: -.005em;
+    }
+    .tray-quick-badge {
+      position: absolute; top: 5px; right: 5px;
+      min-width: 16px; height: 16px; padding: 0 4.5px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--purple) 14%, var(--surface));
+      color: #67238a;
+      font-size: 9.5px; font-weight: 700; line-height: 16px;
+      text-align: center; font-variant-numeric: tabular-nums;
+    }
+    :root.dark .tray-quick-badge {
+      background: color-mix(in srgb, var(--purple) 22%, var(--surface));
+      color: #f0d6ff;
+    }
+    .tray-quick-badge.is-alert,
+    :root.dark .tray-quick-badge.is-alert {
+      background: #ff9f0a;
+      color: #1d1d1f;
     }
     .tray-quick-btn:hover {
       background: var(--tray-card-hover);

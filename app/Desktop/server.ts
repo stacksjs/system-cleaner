@@ -25,6 +25,7 @@ import registerApiRoutes from '../../routes/api'
 import { cancelAllScans } from '../Workers/scan-pool'
 import { closeDesktopActivity, finishActivity, recoverInterruptedActivity, startDesktopActivity, startScheduledActivity, trackActivity, trimActivity } from '../Support/Activity/history'
 import { captureBugHQError, startBugHQSession } from '../Support/BugHQ/client'
+import { parseParentPid, startParentWatchdog } from '../Support/Runtime/instance-lock'
 import { createAgentSession, isLoopbackHost } from '../Support/Runtime/agent-session'
 import type { AgentSessionValues } from '../Support/Runtime/agent-session'
 import { quarantineDatabase, salvageDatabase } from '../Support/Database/recovery'
@@ -262,6 +263,8 @@ export async function startAgentServer(options: AgentServerOptions) {
   // 500 when Bun found its body already consumed.
   const notFound = (): Response => new Response('Not found', { status: 404 })
   let splashReady = false
+  let focusSeq = 0
+  const focusSubscribers = new Set<(seq: number) => void>()
 
   // A port that is asked for and refused is not fatal — see `runAgent` for why
   // the launcher asks for one at all. Anything else is a real failure and is
@@ -314,6 +317,61 @@ export async function startAgentServer(options: AgentServerOptions) {
           return new Response(null, { status: 204, headers: securityHeaders })
         }
         return Response.json({ ready: splashReady }, {
+          headers: { ...securityHeaders, 'Cache-Control': 'no-store' },
+        })
+      }
+
+      if (url.pathname === '/__focus') {
+        if (req.method === 'POST') {
+          const origin = req.headers.get('origin')
+          const fetchSite = req.headers.get('sec-fetch-site')?.toLowerCase()
+          if ((origin && origin !== url.origin) || fetchSite === 'cross-site')
+            return Response.json({ success: false, error: 'Cross-origin request rejected' }, { status: 403 })
+          focusSeq += 1
+          for (const notify of focusSubscribers)
+            notify(focusSeq)
+          return Response.json({ success: true, seq: focusSeq, listeners: focusSubscribers.size }, {
+            headers: { ...securityHeaders, 'Cache-Control': 'no-store' },
+          })
+        }
+        if (session && !session.allows(req, url))
+          return Response.json({ success: false, error: 'Unauthorized' }, { status: 401 })
+        if (req.headers.get('accept')?.includes('text/event-stream')) {
+          const encoder = new TextEncoder()
+          let cleanup = () => {}
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              const send = (seq: number) => {
+                try {
+                  controller.enqueue(encoder.encode(`event: focus\ndata: ${seq}\n\n`))
+                }
+                catch {
+                  cleanup()
+                }
+              }
+              cleanup = () => {
+                focusSubscribers.delete(send)
+                try { controller.close() }
+                catch {}
+              }
+              focusSubscribers.add(send)
+              controller.enqueue(encoder.encode(': connected\n\n'))
+              req.signal.addEventListener('abort', cleanup, { once: true })
+            },
+            cancel() {
+              cleanup()
+            },
+          })
+          return new Response(stream, {
+            headers: {
+              ...securityHeaders,
+              'Content-Type': 'text/event-stream; charset=utf-8',
+              'Cache-Control': 'no-store',
+              'Connection': 'keep-alive',
+            },
+          })
+        }
+        return Response.json({ seq: focusSeq }, {
           headers: { ...securityHeaders, 'Cache-Control': 'no-store' },
         })
       }
@@ -552,23 +610,29 @@ export async function runAgent(): Promise<void> {
   trimActivity()
   const activityId = process.env.SYSTEM_CLEANER_DESKTOP_SESSION === '1' ? await startDesktopActivity() : undefined
   let stopping = false
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-    process.on(signal, () => {
-      if (stopping) return
-      stopping = true
-      // Release the remembered address before the replacement launcher starts.
-      void server.stop(true)
-      const cancelWithTimeout = Promise.race([
-        cancelAllScans().catch(() => {}),
-        Bun.sleep(1500),
-      ])
-      void cancelWithTimeout.finally(async () => {
-        try { await closeDesktopActivity(activityId) }
-        catch {}
-        process.exit(0)
-      })
+  let stopWatchdog: () => void = () => {}
+  const shutdownAgent = (): void => {
+    if (stopping) return
+    stopping = true
+    stopWatchdog()
+    // Release the remembered address before the replacement launcher starts.
+    void server.stop(true)
+    const cancelWithTimeout = Promise.race([
+      cancelAllScans().catch(() => {}),
+      Bun.sleep(1500),
+    ])
+    void cancelWithTimeout.finally(async () => {
+      try { await closeDesktopActivity(activityId) }
+      catch {}
+      process.exit(0)
     })
   }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+    process.on(signal, shutdownAgent)
+
+  const parentPid = parseParentPid(process.env.SYSTEM_CLEANER_PARENT_PID)
+  if (parentPid !== null && parentPid !== process.pid)
+    stopWatchdog = startParentWatchdog(parentPid, shutdownAgent)
 
   // The launcher reads this line to learn which port the OS handed out.
   // Flush before warming the first screen so heavy scans never delay startup.

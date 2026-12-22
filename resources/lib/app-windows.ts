@@ -5,6 +5,17 @@ import { SETTINGS_PATH } from './sections'
 const SETTINGS_WINDOW = 'settings'
 export const SETTINGS_CHANNEL = 'systemcleaner-settings'
 
+export type SettingsPaneId =
+  | 'general'
+  | 'appearance'
+  | 'notifications'
+  | 'cleaning'
+  | 'schedule'
+  | 'privacy'
+  | 'software-update'
+  | 'storage'
+  | 'about'
+
 /**
  * Open Settings, or bring it forward.
  *
@@ -19,7 +30,7 @@ export const SETTINGS_CHANNEL = 'systemcleaner-settings'
  * falls back to a tab under the same name, which is the honest equivalent
  * there and needs no branch here.
  */
-export function openSettings(pane?: 'software-update'): Promise<{ name: string }> {
+export function openSettings(pane?: SettingsPaneId): Promise<{ name: string }> {
   const url = new URL(SETTINGS_PATH, window.location.origin)
   if (pane) url.searchParams.set('pane', pane)
   return nativeWindow.open({

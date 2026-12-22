@@ -3,6 +3,7 @@
  * Shortcuts (⌘/) reference table. Pure data and scoring so it stays trivially
  * testable without a browser DOM.
  */
+import type { SettingsPaneId } from './app-windows'
 import { SECTIONS, SETTINGS_PATH, SIDEBAR_SHORTCUTS } from './sections'
 
 export type PaletteActionId =
@@ -15,6 +16,9 @@ export type PaletteActionId =
   | 'center-window'
   | 'toggle-sidebar'
   | 'check-updates'
+  | 'theme-light'
+  | 'theme-dark'
+  | 'theme-system'
   | 'system-settings'
   | 'privacy-settings'
   | 'network-settings'
@@ -30,6 +34,7 @@ export interface PaletteItem {
   icon: string
   shortcut?: string
   href?: string
+  settingsPane?: SettingsPaneId
   action?: PaletteActionId
   keywords: string[]
 }
@@ -73,6 +78,90 @@ const screenItems: PaletteItem[] = [
     keywords: ['settings', 'preferences', 'touch id', 'accent', 'notifications', 'menu bar'],
   },
 ].filter((item, index, all) => all.findIndex(other => other.href === item.href) === index)
+
+const settingsPaneItems: PaletteItem[] = [
+  {
+    id: 'settings:general',
+    label: 'Settings: General',
+    category: 'Settings',
+    description: 'Open at login, menu bar readout, global shortcut, and update checks.',
+    icon: 'i-f7-gear-alt-fill',
+    settingsPane: 'general',
+    keywords: ['settings', 'general', 'login', 'menu bar', 'hotkey', 'global shortcut', 'reset'],
+  },
+  {
+    id: 'settings:appearance',
+    label: 'Settings: Appearance',
+    category: 'Settings',
+    description: 'Light, Dark, or Auto theme, system accent color, and window material.',
+    icon: 'i-f7-circle-lefthalf-fill',
+    settingsPane: 'appearance',
+    keywords: ['settings', 'appearance', 'theme', 'light', 'dark', 'auto', 'accent', 'vibrancy'],
+  },
+  {
+    id: 'settings:notifications',
+    label: 'Settings: Notifications',
+    category: 'Settings',
+    description: 'Completion banners, low-disk alerts, sounds, haptics, and Dock badge.',
+    icon: 'i-f7-bell-fill',
+    settingsPane: 'notifications',
+    keywords: ['settings', 'notifications', 'alerts', 'sound', 'haptics', 'dock badge', 'low disk'],
+  },
+  {
+    id: 'settings:cleaning',
+    label: 'Settings: Cleaning',
+    category: 'Settings',
+    description: 'Trash vs permanent deletion, Touch ID confirmation, and safety rules.',
+    icon: 'i-f7-sparkles',
+    settingsPane: 'cleaning',
+    keywords: ['settings', 'cleaning', 'trash', 'touch id', 'biometric', 'confirm', 'safe'],
+  },
+  {
+    id: 'settings:schedule',
+    label: 'Settings: Schedule',
+    category: 'Settings',
+    description: 'Automatic background cleanup schedule and weekly cadence.',
+    icon: 'i-f7-clock-fill',
+    settingsPane: 'schedule',
+    keywords: ['settings', 'schedule', 'automatic', 'cron', 'weekly', 'night'],
+  },
+  {
+    id: 'settings:privacy',
+    label: 'Settings: Privacy',
+    category: 'Settings',
+    description: 'Local-only processing, opt-in crash reports, and Full Disk Access.',
+    icon: 'i-f7-hand-raised-fill',
+    settingsPane: 'privacy',
+    keywords: ['settings', 'privacy', 'diagnostics', 'bug reports', 'full disk access', 'telemetry'],
+  },
+  {
+    id: 'settings:software-update',
+    label: 'Settings: Software Update',
+    category: 'Settings',
+    description: 'Check for newer versions of SystemCleaner and installed packages.',
+    icon: 'i-f7-arrow-down-circle-fill',
+    settingsPane: 'software-update',
+    keywords: ['settings', 'software update', 'upgrade', 'release', 'version'],
+  },
+  {
+    id: 'settings:storage',
+    label: 'Settings: Storage',
+    category: 'Settings',
+    description: 'Disk thresholds, scan defaults, and local cache management.',
+    icon: 'i-f7-tray-2-fill',
+    settingsPane: 'storage',
+    keywords: ['settings', 'storage', 'disk', 'cache', 'database'],
+  },
+  {
+    id: 'settings:about',
+    label: 'Settings: About',
+    category: 'Settings',
+    description: 'App version, build details, license, and local Mac identity.',
+    icon: 'i-f7-info-circle-fill',
+    settingsPane: 'about',
+    keywords: ['settings', 'about', 'version', 'license', 'mac'],
+  },
+]
 
 const actionItems: PaletteItem[] = [
   {
@@ -163,6 +252,33 @@ const actionItems: PaletteItem[] = [
     keywords: ['update', 'upgrade', 'version', 'software update'],
   },
   {
+    id: 'action:theme-light',
+    label: 'Switch to Light Mode',
+    category: 'Appearance',
+    description: 'Use the light macOS appearance across every SystemCleaner window.',
+    icon: 'i-f7-sun-max-fill',
+    action: 'theme-light',
+    keywords: ['theme', 'light', 'appearance', 'bright', 'day', 'color mode'],
+  },
+  {
+    id: 'action:theme-dark',
+    label: 'Switch to Dark Mode',
+    category: 'Appearance',
+    description: 'Use the dark macOS appearance across every SystemCleaner window.',
+    icon: 'i-f7-moon-fill',
+    action: 'theme-dark',
+    keywords: ['theme', 'dark', 'appearance', 'night', 'color mode'],
+  },
+  {
+    id: 'action:theme-system',
+    label: 'Switch to Auto Appearance',
+    category: 'Appearance',
+    description: 'Automatically follow macOS Light and Dark Mode changes.',
+    icon: 'i-f7-circle-lefthalf-fill',
+    action: 'theme-system',
+    keywords: ['theme', 'auto', 'system', 'appearance', 'macos', 'color mode'],
+  },
+  {
     id: 'action:system-settings',
     label: 'Open macOS System Settings…',
     category: 'macOS',
@@ -219,7 +335,7 @@ const actionItems: PaletteItem[] = [
   },
 ]
 
-export const PALETTE_ITEMS: readonly PaletteItem[] = [...screenItems, ...actionItems]
+export const PALETTE_ITEMS: readonly PaletteItem[] = [...screenItems, ...settingsPaneItems, ...actionItems]
 
 function fuzzyScore(query: string, candidate: string): number {
   const q = query.trim().toLowerCase()
