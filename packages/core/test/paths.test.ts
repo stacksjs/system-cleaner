@@ -259,3 +259,33 @@ describe('isWithinHome', () => {
     expect(isWithinHome(path.join(`${HOME}2`, 'no-such-dir'))).toBe(false)
   })
 })
+
+describe('folders that hold the only copy of something', () => {
+  // A missing folder is refused as well, which on a bare test machine is all
+  // of them. The reason has to be what the folder is.
+  function expectRefusedOutright(target: string): void {
+    const result = isPathSafe(target)
+    expect(result.safe).toBe(false)
+    expect(result.reason).not.toBe('Path does not exist')
+  }
+
+  it.each([
+    'Library/Application Support', 'Library/Containers', 'Library/Group Containers', 'Library/Mail', 'Library/Messages',
+    'Library/Mobile Documents', 'Library/Mobile Documents/com~apple~CloudDocs', 'Library/Preferences', 'Library/Photos',
+  ])('refuses %s as a whole', (folder) => {
+    expectRefusedOutright(path.join(HOME, folder))
+  })
+
+  it('still allows one app\'s folder inside them', () => {
+    // Neither exists here, and that is the only objection to them.
+    for (const folder of ['Application Support', 'Containers'])
+      expect(isPathSafe(path.join(HOME, 'Library', folder, 'com.example.gone')).reason).toBe('Path does not exist')
+  })
+
+  it('refuses media libraries at any depth, and this app\'s own data', () => {
+    expectRefusedOutright(path.join(HOME, 'Pictures/Photos Library.photoslibrary'))
+    expectRefusedOutright(path.join(HOME, 'Pictures/Photos Library.photoslibrary/originals/0'))
+    expectRefusedOutright(path.join(HOME, 'Library/Application Support/SystemCleaner'))
+    expectRefusedOutright(path.join(HOME, 'Library/Application Support/SystemCleaner/system-cleaner.sqlite'))
+  })
+})

@@ -192,6 +192,50 @@ const SYSTEM_ROOTS: string[] = IS_WINDOWS
  */
 const USER_ROOTS = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Movies', 'Videos', 'Applications', 'Library', '.ssh', '.gnupg', '.aws', '.kube', '.config']
 
+/**
+ * Folders inside `~/Library` that hold the only copy of something.
+ *
+ * Each is refused as a whole and still allowed item by item, because clearing
+ * one app's leftovers out of `Application Support` is the job and clearing the
+ * folder is losing every app's data at once. iCloud Drive is worse than that:
+ * a delete there is synced to every other device.
+ *
+ * `Caches`, `Logs` and the other folders a clean empties are deliberately not
+ * here.
+ */
+const LIBRARY_ROOTS = [
+  'Accounts',
+  'Application Scripts',
+  'Application Support',
+  'Application Support/AddressBook',
+  'Application Support/MobileSync',
+  'Calendars',
+  'CloudStorage',
+  'Containers',
+  'Developer',
+  'Group Containers',
+  'Keychains',
+  'LaunchAgents',
+  'Mail',
+  'Messages',
+  'Mobile Documents',
+  'Mobile Documents/com~apple~CloudDocs',
+  'Photos',
+  'Preferences',
+  'Safari',
+]
+
+/** This app's own database, protected-path list and schedule. */
+const OWN_DATA = path.join('Library', 'Application Support', 'SystemCleaner')
+
+/**
+ * Library packages Finder shows as one file.
+ *
+ * Refused at any depth: deleting something inside a Photos library corrupts
+ * it, and Photos has its own way to remove a picture.
+ */
+const LIBRARY_PACKAGE = /\.(?:photoslibrary|musiclibrary|tvlibrary|photolibrary|aplibrary)$/i
+
 // Directories that must never be deleted.
 //
 // Listed under both spellings of home where Windows has two: a short-name
@@ -202,6 +246,7 @@ const PROTECTED_PATHS = new Set([
   CANONICAL_HOME,
   ...USER_ROOTS.map(d => path.join(HOME, d)),
   ...USER_ROOTS.map(d => path.join(CANONICAL_HOME, d)),
+  ...LIBRARY_ROOTS.map(d => path.join(HOME, 'Library', d)),
   ...SYSTEM_ROOTS,
 ])
 
@@ -271,10 +316,17 @@ function checkProtectedAndSensitive(candidate: string, allowSensitiveExceptions 
       return { safe: false, reason: `${path.basename(candidate) || candidate} is a protected directory` }
   }
 
+  if (isWithinCaseAware(candidate, path.join(CANONICAL_HOME, OWN_DATA)))
+    return { safe: false, reason: 'This is where SystemCleaner keeps its own settings' }
+
   if (allowSensitiveExceptions && isCleanableSensitiveException(candidate))
     return null
 
   const segments = segmentsOf(candidate)
+  const library = segments.find(segment => LIBRARY_PACKAGE.test(segment))
+  if (library)
+    return { safe: false, reason: `${library} is a media library. Remove items from it in the app that owns it.` }
+
   for (const segment of segments) {
     if (matchesSensitive(SENSITIVE_SEGMENTS, segment)) {
       return { safe: false, reason: `Path contains sensitive directory: ${segment}` }
@@ -670,18 +722,6 @@ export function safeReadDir(dirPath: string): string[] {
 }
 
 /**
- * Safely read a directory with file types
- */
-export function safeReadDirWithTypes(dirPath: string): fs.Dirent[] {
-  try {
-    return fs.readdirSync(dirPath, { withFileTypes: true })
-  }
-  catch {
-    return []
-  }
-}
-
-/**
  * Safely read a file as string
  */
 export function safeReadFile(filePath: string): string {
@@ -728,25 +768,4 @@ export function pathExists(filePath: string): boolean {
   catch {
     return false
   }
-}
-
-/**
- * Find matching paths using glob patterns in a directory
- */
-export function findMatchingPaths(dirPath: string, pattern: string | RegExp): string[] {
-  const entries = safeReadDir(dirPath)
-  const regex = typeof pattern === 'string' ? new RegExp(pattern, 'i') : pattern
-  return entries
-    .filter(entry => regex.test(entry))
-    .map(entry => path.join(dirPath, entry))
-}
-
-/**
- * Resolve a tilde path to an absolute path
- */
-export function expandPath(p: string): string {
-  if (p.startsWith('~/')) {
-    return path.join(HOME, p.slice(2))
-  }
-  return path.resolve(p)
 }
