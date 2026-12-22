@@ -2815,6 +2815,7 @@ export default async function (router: Router) {
       sizeBytes: item.sizeBytes,
       daysSinceModified: item.daysSinceModified,
       holdsUserData: item.holdsUserData,
+      unmeasured: item.unmeasured === true,
       protected: protectedPaths.has(path.resolve(item.path)),
     });
 

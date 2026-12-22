@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { readAppInfoPlist } from '@system-cleaner/core'
-import { findOrphanedAppData, KNOWN_APP_DIRS, SYSTEM_DIR_NAMES } from '@system-cleaner/clean'
+import { belongsToInstalledApp, findOrphanedAppData, KNOWN_APP_DIRS, SYSTEM_DIR_NAMES } from '@system-cleaner/clean'
 
 /**
  * These guard the Application Support scan added for #26.
@@ -108,4 +108,16 @@ describe('findOrphanedAppData', () => {
         expect(item.holdsUserData).toBe(false)
     }
   }, 120_000)
+})
+
+describe('belongsToInstalledApp', () => {
+  const installed = ['com.hnc.Discord', 'com.colliderli.iina', 'com.google']
+
+  it.each(['com.hnc.discord', 'com.hnc.Discord.ShipIt', 'com.colliderli.iina.OpenInIINA'])('claims %s', (id) => {
+    expect(belongsToInstalledApp(id, installed)).toBe(true)
+  })
+
+  it.each(['com.hnc.Other', 'com.google.Chrome', 'org.gone.App'])('does not claim %s', (id) => {
+    expect(belongsToInstalledApp(id, installed)).toBe(false)
+  })
 })

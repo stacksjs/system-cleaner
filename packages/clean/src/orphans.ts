@@ -1,5 +1,5 @@
 import * as path from 'node:path'
-import { exec, getDirSize, HOME, macPaths, pathExists, readAppInfoPlistAsync, safeReadDir, safeStat, shellEscape } from '@system-cleaner/core'
+import { exec, HOME, macPaths, measureDirSize, pathExists, readAppInfoPlistAsync, safeReadDir, safeStat, shellEscape } from '@system-cleaner/core'
 
 /**
  * Where an installed `.app` lives, read directly rather than through
@@ -18,6 +18,8 @@ export interface OrphanedItem {
   bundleId: string
   type: 'cache' | 'log' | 'saved-state' | 'webkit' | 'http-storage' | 'cookie' | 'app-support' | 'container'
   sizeBytes: number
+  /** The folder took too long to measure, so `sizeBytes` is a floor. */
+  unmeasured?: boolean
   daysSinceModified: number
   /**
    * True for roots that hold real user documents rather than rebuildable
@@ -139,6 +141,27 @@ const ORPHAN_DIRS: OrphanDir[] = [
 ]
 
 /**
+ * Whether a bundle-id folder belongs to something installed.
+ *
+ * An app writes under more names than its own: updaters and extensions add to
+ * the end of it (`com.hnc.Discord.ShipIt`, `com.colliderli.iina.OpenInIINA`).
+ * Those have no `.app` of their own, so an exact match reported them as left
+ * behind by the app that is using them. An id is matched without its case,
+ * and needs a vendor and a name so `com.google` cannot claim everything.
+ */
+export function belongsToInstalledApp(bundleId: string, installed: Iterable<string>): boolean {
+  const candidate = bundleId.toLowerCase()
+  for (const raw of installed) {
+    const id = raw.toLowerCase()
+    if (candidate === id)
+      return true
+    if (id.split('.').length >= 3 && candidate.startsWith(id))
+      return true
+  }
+  return false
+}
+
+/**
  * Find orphaned app data — caches, logs, saved states for apps no longer installed.
  * Uses shellEscape to prevent command injection from bundle IDs.
  */
@@ -178,8 +201,7 @@ export async function findOrphanedAppData(callbacks?: OrphanScanCallbacks): Prom
         continue
 
       if (dir.nameKind === 'bundle-id') {
-        // Skip if app is installed
-        if (installed.bundleIds.has(bundleId) || installed.bundleIds.has(bundleId.toLowerCase()))
+        if (belongsToInstalledApp(bundleId, installed.bundleIds))
           continue
       }
       else {
@@ -254,18 +276,21 @@ export async function findOrphanedAppData(callbacks?: OrphanScanCallbacks): Prom
         `mdfind ${shellEscape(query)} 2>/dev/null | head -1`,
         { timeout: 3000 },
       )
-      if (mdfindResult.ok && mdfindResult.stdout.trim())
+      // No answer is not "not installed". Spotlight times out on a busy Mac,
+      // and reading that as an uninstalled app offers up live data.
+      if (!mdfindResult.ok || mdfindResult.stdout.trim())
         return null
 
-      const sizeBytes = candidate.isDirectory
-        ? await getDirSizeQuick(candidate.fullPath)
-        : candidate.fileSize
+      const size = candidate.isDirectory
+        ? await measureDirSize(candidate.fullPath, 5_000)
+        : { bytes: candidate.fileSize, measured: true }
 
       return {
         path: candidate.fullPath,
         bundleId: candidate.bundleId,
         type: candidate.dir.type,
-        sizeBytes,
+        sizeBytes: size.bytes,
+        ...(size.measured ? {} : { unmeasured: true }),
         daysSinceModified: candidate.daysSinceModified,
         holdsUserData: candidate.dir.holdsUserData,
       }
@@ -282,7 +307,7 @@ export async function findOrphanedAppData(callbacks?: OrphanScanCallbacks): Prom
     callbacks?.onProgress?.({ checked: Math.min(candidates.length, i + batch.length), total: candidates.length, found: orphans.length })
   }
 
-  return orphans.sort((a, b) => b.sizeBytes - a.sizeBytes)
+  return orphans.sort((a, b) => Number(b.unmeasured === true) - Number(a.unmeasured === true) || b.sizeBytes - a.sizeBytes)
 }
 
 interface InstalledApps {
@@ -325,8 +350,16 @@ async function getInstalledApps(): Promise<InstalledApps> {
   // installed and the index only reports on it.
   for (const dir of APP_SEARCH_DIRS) {
     for (const entry of safeReadDir(dir)) {
-      if (entry.endsWith('.app'))
-        allAppPaths.add(path.join(dir, entry))
+      const full = path.join(dir, entry)
+      if (entry.endsWith('.app')) {
+        allAppPaths.add(full)
+        continue
+      }
+      // Suites install into a folder of their own: `/Applications/Adobe …/`.
+      for (const nested of safeReadDir(full)) {
+        if (nested.endsWith('.app'))
+          allAppPaths.add(path.join(full, nested))
+      }
     }
   }
 
@@ -365,8 +398,4 @@ async function getInstalledApps(): Promise<InstalledApps> {
     ids.add(id)
 
   return { bundleIds: ids, appNames: names }
-}
-
-async function getDirSizeQuick(dirPath: string): Promise<number> {
-  return getDirSize(dirPath, 5_000)
 }
