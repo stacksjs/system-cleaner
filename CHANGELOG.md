@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.4.0...v1.4.1)
+
+## ✨ Features
+
+- **splash**: prefetch caches, index files, and animate splash screen ([851bee6](https://github.com/stacksjs/system-cleaner/commit/851bee6)) _(by glennmichael123)_
+
+## 🐛 Bug Fixes
+
+- **store**: call the App Store packaging command by its new name ([b4413b4](https://github.com/stacksjs/system-cleaner/commit/b4413b4)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+- _glennmichael123_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.3.0...v1.4.0)
 
 ## ✨ Features
