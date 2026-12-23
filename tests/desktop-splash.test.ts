@@ -271,6 +271,7 @@ describe('desktop splash screen', () => {
         })
         expect(fileRes.status).toBe(200)
         expect(fileRes.headers.get('access-control-allow-origin')).toBe('null')
+        expect(fileRes.headers.get('cross-origin-resource-policy')).toBe('cross-origin')
         const beforeBody = await fileRes.json() as { essentialDone: boolean, label: string, percent: number }
         expect(beforeBody.essentialDone).toBe(false)
         expect(beforeBody.label).toBe('Reading system health & storage…')

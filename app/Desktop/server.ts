@@ -356,6 +356,7 @@ export async function startAgentServer(options: AgentServerOptions) {
         // loopback read for non-sensitive warmup progress metadata.
         if (origin === 'null') {
           headers['Access-Control-Allow-Origin'] = 'null'
+          headers['Cross-Origin-Resource-Policy'] = 'cross-origin'
           headers.Vary = 'Origin'
         }
         return Response.json(options.warmup ? options.warmup.snapshot() : idleWarmupSnapshot, { headers })

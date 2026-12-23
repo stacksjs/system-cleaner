@@ -329,7 +329,42 @@ async function install(): Promise<void> {
     hide()
   }
   else {
+    // When the frameless launch splash is floating solo on screen, let initial
+    // prefetching and early file indexing finish before popping the main window
+    // behind it — so the dashboard opens warm instead of colliding with the splash.
+    if (launchParams.get('waitWarmup') === '1')
+      await waitForStartupWarmup()
     await openApp(launchParams.get('splash') === '1' ? '/app?splash=1' : '/app')
+  }
+}
+
+async function waitForStartupWarmup(): Promise<void> {
+  const startedAt = Date.now()
+  const minSoloMs = 1_550
+  const maxWaitMs = 2_600
+  let essentialDone = false
+  let indexedFiles = 0
+
+  while (Date.now() - startedAt < maxWaitMs) {
+    try {
+      const res = await fetch('/__warmup', { cache: 'no-store' })
+      if (res.ok) {
+        const body = await res.json() as { essentialDone?: boolean, indexedFiles?: number }
+        essentialDone = Boolean(body.essentialDone)
+        indexedFiles = typeof body.indexedFiles === 'number' ? body.indexedFiles : 0
+      }
+      else {
+        essentialDone = true
+      }
+    }
+    catch {
+      essentialDone = true
+    }
+
+    const elapsed = Date.now() - startedAt
+    if (essentialDone && elapsed >= minSoloMs && (indexedFiles > 0 || elapsed >= minSoloMs + 400))
+      break
+    await new Promise(resolve => setTimeout(resolve, 100))
   }
 }
 

@@ -85,9 +85,9 @@ const APP_NAME = 'SystemCleaner'
 /** How long the server gets to bind and answer before the launcher gives up. */
 const STARTUP_TIMEOUT_MS = 20_000
 const POLL_INTERVAL_MS = 100
-/** Keep the native splash visible long enough to finish initial warmup, never stuck. */
-const SPLASH_MIN_VISIBLE_MS = 900
-const SPLASH_MAX_WAIT_MS = 3_800
+/** Keep the native splash visible long enough to finish initial warmup and show live progress, never stuck. */
+const SPLASH_MIN_VISIBLE_MS = 1_800
+const SPLASH_MAX_WAIT_MS = 4_500
 const SPLASH_POLL_MS = 75
 
 /**
@@ -486,7 +486,7 @@ if (craftBackend) {
 }
 
 const fallbackInWindowSplash = splashEnabled && !splash
-const extraParams = `${afterUpdate ? '&updated=1' : ''}${fallbackInWindowSplash ? '&splash=1' : ''}`
+const extraParams = `${afterUpdate ? '&updated=1' : ''}${fallbackInWindowSplash ? '&splash=1' : ''}${splash ? '&waitWarmup=1' : ''}`
 windowOpened = true
 craft = Bun.spawn([
   craftBinary,
