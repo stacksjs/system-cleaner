@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.4.2...v1.4.3)
+
+## 🐛 Bug Fixes
+
+- **splash**: float splash solo during warmup and allow file:// CORP on /__warmup ([239ddb3](https://github.com/stacksjs/system-cleaner/commit/239ddb3)) _(by glennmichael123)_
+
+## Contributors
+
+- _glennmichael123_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.4.1...v1.4.2)
 
 ## 🐛 Bug Fixes
