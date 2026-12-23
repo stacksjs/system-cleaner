@@ -85,10 +85,10 @@ const APP_NAME = 'SystemCleaner'
 /** How long the server gets to bind and answer before the launcher gives up. */
 const STARTUP_TIMEOUT_MS = 20_000
 const POLL_INTERVAL_MS = 100
-/** Keep the native splash visible long enough to feel intentional, never stuck. */
-const SPLASH_MIN_VISIBLE_MS = 850
-const SPLASH_MAX_WAIT_MS = 4_500
-const SPLASH_POLL_MS = 60
+/** Keep the native splash visible long enough to finish initial warmup, never stuck. */
+const SPLASH_MIN_VISIBLE_MS = 900
+const SPLASH_MAX_WAIT_MS = 3_800
+const SPLASH_POLL_MS = 75
 
 /**
  * The platform this bundle was assembled for.
@@ -146,11 +146,12 @@ fs.mkdirSync(dataDir, { recursive: true })
 
 const afterUpdate = platform === 'darwin' && process.argv.includes('--updated')
 const lockFile = path.join(dataDir, 'launcher.lock')
+const rememberedPort = readRememberedPort(portFile)
 let releaseInstanceLock: () => void = () => {}
 if (!craftBackend && process.env.SYSTEM_CLEANER_ALLOW_MULTIPLE !== '1') {
   const handoff = await coordinateSingleInstance({
     lockFile,
-    port: readRememberedPort(portFile),
+    port: rememberedPort,
     relaunchGraceMs: afterUpdate ? 2_000 : 400,
   })
   if (handoff.action === 'handed-off')
@@ -180,6 +181,7 @@ if (splashEnabled) {
       version: appBuildVersion(),
       platform,
       vibrant: platform === 'darwin' && supportsFlag('--web-window-material'),
+      warmupPort: rememberedPort > 0 ? rememberedPort : undefined,
     })
     fs.writeFileSync(splashFile, splashHtml, 'utf8')
     const args = splashArgs(platform, {
@@ -272,6 +274,7 @@ function spawnAgent(requestedPort: number): Bun.Subprocess<'ignore', 'pipe', 'in
       // exactly the case the flag exists to express.
       SYSTEM_CLEANER_AGENT: '1',
       SYSTEM_CLEANER_DESKTOP_SESSION: '1',
+      SYSTEM_CLEANER_WARM_INDEX: '1',
       // The ingest key baked in at build time, unless the environment overrides
       // it. Reporting itself stays opt-in: the agent sends nothing until the
       // user turns it on or presses Send on a report.
@@ -431,7 +434,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
 
 let port: number
 try {
-  const started = await supervisor.start(readRememberedPort(portFile))
+  const started = await supervisor.start(rememberedPort)
   port = started.port
 }
 catch (error) {
@@ -493,16 +496,31 @@ craft = Bun.spawn([
 if (splash) {
   void (async () => {
     const deadline = Date.now() + SPLASH_MAX_WAIT_MS
+    let windowReady = false
+    let warmupReady = false
     while (splash && Date.now() < deadline) {
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/__splash-ready`)
-        if (res.ok) {
-          const body = await res.json() as { ready?: boolean }
-          if (body.ready)
-            break
+      if (!windowReady) {
+        try {
+          const res = await fetch(`http://127.0.0.1:${port}/__splash-ready`)
+          if (res.ok) {
+            const body = await res.json() as { ready?: boolean }
+            if (body.ready) windowReady = true
+          }
         }
+        catch {}
       }
-      catch {}
+      if (!warmupReady) {
+        try {
+          const res = await fetch(`http://127.0.0.1:${port}/__warmup`)
+          if (res.ok) {
+            const body = await res.json() as { essentialDone?: boolean }
+            if (body.essentialDone) warmupReady = true
+          }
+        }
+        catch {}
+      }
+      if (windowReady && warmupReady)
+        break
       await Bun.sleep(SPLASH_POLL_MS)
     }
     const remainingMin = SPLASH_MIN_VISIBLE_MS - (Date.now() - splashStartedAt)

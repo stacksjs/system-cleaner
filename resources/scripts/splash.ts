@@ -15,9 +15,17 @@
  *    (bounded by a hard ceiling), then dissolves it smoothly.
  */
 
-const MIN_IN_WINDOW_MS = 700
-const MAX_IN_WINDOW_MS = 2200
+const MIN_IN_WINDOW_MS = 750
+const MAX_IN_WINDOW_MS = 3400
+const WARMUP_POLL_MS = 120
 const FADE_OUT_MS = 320
+
+interface WarmupStatusPayload {
+  percent?: number
+  label?: string
+  essentialDone?: boolean
+  done?: boolean
+}
 
 function consumeInWindowSplashFlag(): boolean {
   let active = false
@@ -72,13 +80,56 @@ function dismissInWindowSplash(): void {
     return
 
   const startedAt = performance.now()
+  const card = document.querySelector<HTMLElement>('[data-app-splash-card]')
+  const status = document.querySelector<HTMLElement>('[data-app-splash-status]')
+  const bar = document.querySelector<HTMLElement>('[data-app-splash-bar]')
+  const healthMetric = document.querySelector<HTMLElement>('[data-metric="health"]')
+
   let dismissed = false
+  let liveWarmup = false
+  let warmupReady = false
+  let warmupFailures = 0
+  let inflight = false
+  let lastStatusPrefix = ''
+  let metricReady = !healthMetric || healthMetric.hasAttribute('data-metric-ready')
+  let observer: MutationObserver | null = null
+  let pollTimer = 0
+  let fallbackTimer = 0
+  let ceilingTimer = 0
+
+  const setStatus = (label: string) => {
+    if (!status || !label || status.textContent === label) return
+    const prefix = label.split('(')[0]
+    status.textContent = label
+    if (prefix !== lastStatusPrefix) {
+      lastStatusPrefix = prefix
+      status.classList.remove('is-updating')
+      void status.offsetWidth
+      status.classList.add('is-updating')
+    }
+  }
+
+  const setProgress = (percent: number, label?: string) => {
+    const clamped = Math.max(8, Math.min(100, Math.round(percent)))
+    if (bar) {
+      bar.classList.add('is-determinate')
+      bar.style.setProperty('--progress', `${clamped}%`)
+    }
+    if (label)
+      setStatus(label)
+  }
 
   const finish = () => {
     if (dismissed) return
     dismissed = true
+    if (observer) observer.disconnect()
+    window.clearInterval(pollTimer)
+    window.clearTimeout(fallbackTimer)
+    window.clearTimeout(ceilingTimer)
+    card?.classList.add('is-ready')
+    setProgress(100, 'Workspace ready')
     const elapsed = performance.now() - startedAt
-    const wait = Math.max(0, MIN_IN_WINDOW_MS - elapsed)
+    const wait = Math.max(220, MIN_IN_WINDOW_MS - elapsed)
     window.setTimeout(() => {
       root.setAttribute('data-app-splash', 'leaving')
       window.setTimeout(() => {
@@ -87,34 +138,69 @@ function dismissInWindowSplash(): void {
     }, wait)
   }
 
-  const status = document.querySelector<HTMLElement>('[data-app-splash-status]')
-  const statusTimer = window.setTimeout(() => {
-    if (status && !dismissed)
-      status.textContent = 'Preparing workspace…'
+  const maybeFinish = () => {
+    if (metricReady && warmupReady)
+      finish()
+  }
+
+  const pollWarmup = () => {
+    if (dismissed || inflight) return
+    inflight = true
+    void fetch('/__warmup', { cache: 'no-store' })
+      .then(res => (res.ok ? res.json() as Promise<WarmupStatusPayload> : null))
+      .then((data) => {
+        if (dismissed) return
+        if (!data || typeof data.percent !== 'number') {
+          warmupFailures += 1
+          if (warmupFailures >= 2) {
+            warmupReady = true
+            maybeFinish()
+          }
+          return
+        }
+        warmupFailures = 0
+        liveWarmup = true
+        window.clearTimeout(fallbackTimer)
+        setProgress(data.percent, typeof data.label === 'string' ? data.label : undefined)
+        if (data.essentialDone) {
+          warmupReady = true
+          maybeFinish()
+        }
+      })
+      .catch(() => {
+        warmupFailures += 1
+        if (warmupFailures >= 2) {
+          warmupReady = true
+          maybeFinish()
+        }
+      })
+      .finally(() => {
+        inflight = false
+      })
+  }
+
+  fallbackTimer = window.setTimeout(() => {
+    if (!liveWarmup && !dismissed)
+      setStatus('Indexing system & files…')
   }, 550)
 
-  const ceilingTimer = window.setTimeout(() => {
-    window.clearTimeout(statusTimer)
+  ceilingTimer = window.setTimeout(() => {
     finish()
   }, MAX_IN_WINDOW_MS)
 
-  const healthMetric = document.querySelector<HTMLElement>('[data-metric="health"]')
-  if (!healthMetric || healthMetric.hasAttribute('data-metric-ready')) {
-    window.clearTimeout(ceilingTimer)
-    window.clearTimeout(statusTimer)
-    finish()
-    return
+  if (!metricReady && healthMetric) {
+    observer = new MutationObserver(() => {
+      if (healthMetric.hasAttribute('data-metric-ready')) {
+        metricReady = true
+        observer?.disconnect()
+        maybeFinish()
+      }
+    })
+    observer.observe(healthMetric, { attributes: true, attributeFilter: ['data-metric-ready'] })
   }
 
-  const observer = new MutationObserver(() => {
-    if (healthMetric.hasAttribute('data-metric-ready')) {
-      observer.disconnect()
-      window.clearTimeout(ceilingTimer)
-      window.clearTimeout(statusTimer)
-      finish()
-    }
-  })
-  observer.observe(healthMetric, { attributes: true, attributeFilter: ['data-metric-ready'] })
+  pollTimer = window.setInterval(pollWarmup, WARMUP_POLL_MS)
+  pollWarmup()
 }
 
 function bootSplash(): void {

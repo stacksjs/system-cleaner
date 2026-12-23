@@ -1530,11 +1530,15 @@ const localAgent = isLocalAgent()
     }
     :root[data-app-splash='leaving'] .app-splash {
       opacity: 0;
-      transform: scale(1.015);
       pointer-events: none;
+    }
+    :root[data-app-splash='leaving'] .app-splash-card {
+      opacity: 0;
+      transform: scale(1.035) translateY(-4px);
     }
     .app-splash-card {
       position: relative;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -1544,12 +1548,57 @@ const localAgent = isLocalAgent()
       border-radius: 22px;
       background: color-mix(in srgb, var(--surface) 78%, transparent);
       box-shadow: 0 22px 60px rgba(0, 0, 0, .14), inset 0 0 0 .5px var(--line);
+      transition: opacity .3s cubic-bezier(.2, .8, .2, 1), transform .32s cubic-bezier(.2, .8, .2, 1);
+    }
+    .app-splash-card::before {
+      content: '';
+      position: absolute;
+      top: -64px;
+      left: 50%;
+      width: 280px;
+      height: 180px;
+      transform: translateX(-50%);
+      background: radial-gradient(ellipse at center, rgba(139, 63, 240, .18) 0%, transparent 72%);
+      pointer-events: none;
+      animation: app-splash-aura 3.4s ease-in-out infinite;
     }
     :root.dark .app-splash-card {
       box-shadow: 0 26px 64px rgba(0, 0, 0, .48), inset 0 0 0 .5px var(--line);
     }
+    :root.dark .app-splash-card::before {
+      background: radial-gradient(ellipse at center, rgba(176, 97, 255, .26) 0%, transparent 72%);
+    }
+    .app-splash-stage {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 78px;
+      height: 78px;
+      animation: app-splash-enter .52s cubic-bezier(.2, .9, .25, 1) both;
+    }
+    .app-splash-ring {
+      position: absolute;
+      inset: -3px;
+      border-radius: 22px;
+      border: 1.25px solid rgba(139, 63, 240, .34);
+      opacity: 0;
+      pointer-events: none;
+      animation: app-splash-ring-pulse 2.2s cubic-bezier(.2, .7, .2, 1) infinite;
+    }
+    :root.dark .app-splash-ring {
+      border-color: rgba(191, 122, 255, .36);
+    }
+    .app-splash-ring.is-second {
+      animation-delay: 1.1s;
+    }
+    .app-splash-card.is-ready .app-splash-ring {
+      animation: none;
+      opacity: 0;
+      transition: opacity .22s ease;
+    }
     .app-splash-icon {
       position: relative;
+      z-index: 1;
       display: grid;
       place-items: center;
       width: 78px;
@@ -1562,7 +1611,20 @@ const localAgent = isLocalAgent()
         inset 0 1px 0 rgba(255, 255, 255, .28),
         inset 0 0 0 .75px rgba(255, 255, 255, .16);
       overflow: hidden;
-      animation: app-splash-enter .4s cubic-bezier(.2, .85, .25, 1) both;
+      animation: app-splash-float 3.2s .52s ease-in-out infinite;
+    }
+    .app-splash-card.is-ready .app-splash-icon {
+      animation: app-splash-ready-pop .34s cubic-bezier(.2, .9, .25, 1) both;
+    }
+    .app-splash-icon::before {
+      content: '';
+      position: absolute;
+      inset: -16% -40%;
+      z-index: 2;
+      background: linear-gradient(112deg, transparent 34%, rgba(255, 255, 255, .26) 50%, transparent 66%);
+      transform: translateX(-125%);
+      pointer-events: none;
+      animation: app-splash-sheen 2.8s .4s cubic-bezier(.4, 0, .2, 1) infinite;
     }
     .app-splash-icon::after {
       content: '';
@@ -1573,7 +1635,17 @@ const localAgent = isLocalAgent()
         linear-gradient(180deg, rgba(255, 255, 255, .18) 0%, transparent 48%);
       pointer-events: none;
     }
-    .app-splash-icon .brand-mark { position: relative; z-index: 1; width: 48px; height: 48px; }
+    .app-splash-icon .brand-mark { position: relative; z-index: 1; width: 48px; height: 48px; overflow: visible; }
+    .app-splash-icon .brand-mark path:last-of-type {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: app-splash-slice 1.9s ease-in-out infinite;
+    }
+    .app-splash-card.is-ready .app-splash-icon .brand-mark path:last-of-type {
+      animation: none;
+      transform: translate(0, 0);
+      transition: transform .24s cubic-bezier(.2, .9, .25, 1);
+    }
     .app-splash-title {
       margin-top: 16px;
       font-family: -apple-system, 'SF Pro Display', BlinkMacSystemFont, system-ui, sans-serif;
@@ -1582,19 +1654,22 @@ const localAgent = isLocalAgent()
       letter-spacing: -.025em;
       line-height: 1.2;
       color: var(--ink);
+      animation: app-splash-rise .44s .06s cubic-bezier(.2, .85, .25, 1) both;
     }
     .app-splash-subtitle {
       margin-top: 4px;
       font-size: 12.5px;
       color: var(--secondary);
+      animation: app-splash-rise .44s .11s cubic-bezier(.2, .85, .25, 1) both;
     }
     .app-splash-progress {
       margin-top: 22px;
-      width: 184px;
+      width: 236px;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 8px;
+      animation: app-splash-rise .44s .16s cubic-bezier(.2, .85, .25, 1) both;
     }
     .app-splash-track {
       position: relative;
@@ -1612,7 +1687,39 @@ const localAgent = isLocalAgent()
       background: linear-gradient(90deg, #9b51ff, #6b24d6);
       animation: app-splash-slide 1.25s cubic-bezier(.4, 0, .2, 1) infinite;
     }
-    .app-splash-status { font-size: 11.5px; color: var(--secondary); }
+    .app-splash-bar.is-determinate {
+      animation: none;
+      left: 0;
+      width: var(--progress, 12%);
+      overflow: hidden;
+      box-shadow: 0 0 10px rgba(139, 63, 240, .44);
+      transition: width 320ms cubic-bezier(.2, .8, .2, 1);
+    }
+    .app-splash-bar.is-determinate::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, .58) 50%, transparent 100%);
+      transform: translateX(-100%);
+      animation: app-splash-bar-shimmer 1.35s cubic-bezier(.4, 0, .2, 1) infinite;
+    }
+    .app-splash-card.is-ready .app-splash-bar.is-determinate::after {
+      animation: none;
+      opacity: 0;
+    }
+    .app-splash-status {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: center;
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      color: var(--secondary);
+    }
+    .app-splash-status.is-updating {
+      animation: app-splash-status-swap .2s cubic-bezier(.2, .85, .25, 1) both;
+    }
     .app-splash-foot {
       display: inline-flex;
       align-items: center;
@@ -1620,21 +1727,66 @@ const localAgent = isLocalAgent()
       margin-top: 18px;
       font-size: 11px;
       color: var(--secondary);
+      animation: app-splash-rise .44s .21s cubic-bezier(.2, .85, .25, 1) both;
     }
     .app-splash-foot span:first-child { width: 11px; height: 11px; }
     @keyframes app-splash-enter {
-      from { opacity: 0; transform: scale(.92); }
-      to { opacity: 1; transform: scale(1); }
+      0% { opacity: 0; transform: scale(.84) translateY(8px); }
+      68% { opacity: 1; transform: scale(1.025) translateY(-1px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes app-splash-float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-2.5px); }
+    }
+    @keyframes app-splash-ready-pop {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.04); }
+      100% { transform: scale(1); }
+    }
+    @keyframes app-splash-ring-pulse {
+      0% { opacity: 0; transform: scale(.96); }
+      18% { opacity: .55; }
+      100% { opacity: 0; transform: scale(1.48); }
+    }
+    @keyframes app-splash-aura {
+      0%, 100% { opacity: .78; transform: translateX(-50%) scale(.96); }
+      50% { opacity: 1; transform: translateX(-50%) scale(1.06); }
+    }
+    @keyframes app-splash-sheen {
+      0%, 62% { transform: translateX(-125%); }
+      100% { transform: translateX(135%); }
+    }
+    @keyframes app-splash-slice {
+      0%, 100% { transform: translate(0, 0); }
+      50% { transform: translate(2.1px, -2.1px); }
+    }
+    @keyframes app-splash-rise {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
     }
     @keyframes app-splash-slide {
       0% { transform: translateX(-110%); }
       55% { transform: translateX(135%); }
       100% { transform: translateX(255%); }
     }
+    @keyframes app-splash-bar-shimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(220%); }
+    }
+    @keyframes app-splash-status-swap {
+      from { opacity: 0; transform: translateY(3px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
     @media (prefers-reduced-motion: reduce) {
-      .app-splash { transition: none; }
-      .app-splash-icon { animation: none; }
+      .app-splash, .app-splash-card { transition: none; }
+      .app-splash-card::before, .app-splash-stage, .app-splash-icon, .app-splash-icon::before,
+      .app-splash-icon .brand-mark path:last-of-type, .app-splash-ring, .app-splash-title,
+      .app-splash-subtitle, .app-splash-progress, .app-splash-foot, .app-splash-status.is-updating { animation: none; }
+      .app-splash-ring { display: none; }
       .app-splash-bar { animation: none; width: 62%; left: 19%; }
+      .app-splash-bar.is-determinate { left: 0; width: var(--progress, 62%); transition: none; box-shadow: none; }
+      .app-splash-bar.is-determinate::after { animation: none; display: none; }
     }
     @yield('styles')
   </style>

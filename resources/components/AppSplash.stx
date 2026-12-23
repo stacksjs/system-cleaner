@@ -8,15 +8,19 @@
   and browser visits never see or pay for it.
 -->
 <div class='app-splash' data-app-splash-overlay aria-live='polite' role='status' aria-label='Starting SystemCleaner'>
-  <div class='app-splash-card'>
-    <div class='app-splash-icon' aria-hidden='true'>
-      <BrandMark :size="48" />
+  <div class='app-splash-card' data-app-splash-card>
+    <div class='app-splash-stage' aria-hidden='true'>
+      <span class='app-splash-ring'></span>
+      <span class='app-splash-ring is-second'></span>
+      <div class='app-splash-icon'>
+        <BrandMark :size="48" />
+      </div>
     </div>
     <h1 class='app-splash-title'>SystemCleaner</h1>
     <p class='app-splash-subtitle'>System Maintenance &amp; Disk Intelligence</p>
     <div class='app-splash-progress'>
-      <div class='app-splash-track'><span class='app-splash-bar'></span></div>
-      <span class='app-splash-status' data-app-splash-status>Checking your Mac&hellip;</span>
+      <div class='app-splash-track'><span class='app-splash-bar' data-app-splash-bar></span></div>
+      <span class='app-splash-status' data-app-splash-status>Starting local engine&hellip;</span>
     </div>
     <p class='app-splash-foot'>
       <span class='i-f7-lock-fill' aria-hidden='true'></span>

@@ -309,6 +309,14 @@ export class ScanJobs<Request> {
     await Promise.all(active.map(job => this.cancel(job.session.id)))
   }
 
+  /** Yield any low-priority startup file index when a user launches an explicit scan. */
+  async cancelStartupScans(): Promise<void> {
+    const startup = [...this.jobs.values()].filter(
+      job => isScanActive(job.session.status) && job.session.parameters.startupIndex === true,
+    )
+    await Promise.all(startup.map(job => this.cancel(job.session.id)))
+  }
+
   private partial(job: Job<Request>): ScanResult {
     return { ...job.session.progress.snapshot, success: true, cancelled: true, truncated: true,
       scanned: job.session.progress.scanned, scanTime: `${(((job.session.finishedAt ?? Date.now()) - (job.session.startedAt ?? Date.now())) / 1000).toFixed(1)}s` }

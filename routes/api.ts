@@ -483,6 +483,10 @@ export default async function (router: Router) {
     const WORKER_TIMEOUT_MS = 180_000;
 
     try {
+      // Custom-folder disk scans preempt any low-priority home-folder startup index
+      // so the user never waits behind startup indexing; default-home scans join it.
+      if (typeof body.path === 'string' && body.path.trim().length > 0)
+        await scanJobs.cancelStartupScans();
       const result = await runDiskScan(
         { home: scanRoot, maxDepth, timeoutMs: WORKER_TIMEOUT_MS },
         HARD_TIMEOUT_MS,
@@ -1016,6 +1020,7 @@ export default async function (router: Router) {
     const WORKER_TIMEOUT_MS = 45_000;
 
     try {
+      await scanJobs.cancelStartupScans();
       const [result, protectedPaths] = await Promise.all([
         runLargeFileScan(
           {
@@ -1982,6 +1987,7 @@ export default async function (router: Router) {
       ? Math.round(body.threshold)
       : undefined;
 
+    await scanJobs.cancelStartupScans();
     const result = await runSimilarScan({ roots: [root], threshold, timeoutMs: 120_000 }, 150_000, { path: body.path || '', threshold });
     if (!result.success)
       return Response.json({ success: false, error: result.error || 'Similar image scan failed' });
@@ -2885,6 +2891,7 @@ export default async function (router: Router) {
     const WORKER_TIMEOUT_MS = 150_000;
 
     try {
+      await scanJobs.cancelStartupScans();
       const result = await runDuplicateScan(
         { roots: [root], minSizeBytes: Math.round(minSizeMB * 1024 * 1024), limit, timeoutMs: WORKER_TIMEOUT_MS, includeDependencies },
         HARD_TIMEOUT_MS,

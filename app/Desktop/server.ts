@@ -16,18 +16,21 @@
  */
 
 import type { Router } from '@stacksjs/bun-router'
+import { capabilities, HOME, HOME_GRANTED, SANDBOXED } from '@system-cleaner/core'
 import { Database } from 'bun:sqlite'
 import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import process from 'node:process'
 import registerApiRoutes from '../../routes/api'
-import { cancelAllScans } from '../Workers/scan-pool'
+import { cancelAllScans, runDiskScan, scanJobs, scanProgress } from '../Workers/scan-pool'
 import { closeDesktopActivity, finishActivity, recoverInterruptedActivity, startDesktopActivity, startScheduledActivity, trackActivity, trimActivity } from '../Support/Activity/history'
 import { captureBugHQError, startBugHQSession } from '../Support/BugHQ/client'
 import { parseParentPid, startParentWatchdog } from '../Support/Runtime/instance-lock'
 import { createAgentSession, isLoopbackHost } from '../Support/Runtime/agent-session'
 import type { AgentSessionValues } from '../Support/Runtime/agent-session'
+import { createStartupWarmup } from '../Support/Runtime/startup-warmup'
+import type { StartupWarmupController, WarmupSnapshot } from '../Support/Runtime/startup-warmup'
 import { quarantineDatabase, salvageDatabase } from '../Support/Database/recovery'
 
 type RouteHandler = (req: Request) => Response | Promise<Response>
@@ -199,6 +202,8 @@ export interface AgentServerOptions {
   hostname?: string
   /** Set by the launcher. Without it, as when run by hand, any local caller is served. */
   session?: AgentSessionValues
+  /** Startup prefetch & file-indexing coordinator surfaced on `GET /__warmup`. */
+  warmup?: StartupWarmupController
 }
 
 export async function startAgentServer(options: AgentServerOptions) {
@@ -262,6 +267,16 @@ export async function startAgentServer(options: AgentServerOptions) {
   // instance answered the first miss with a 404 and every later one with a
   // 500 when Bun found its body already consumed.
   const notFound = (): Response => new Response('Not found', { status: 404 })
+  const idleWarmupSnapshot: WarmupSnapshot = {
+    percent: 100,
+    label: 'Workspace ready',
+    completed: 0,
+    total: 0,
+    essentialDone: true,
+    done: true,
+    indexedFiles: 0,
+    tasks: [],
+  }
   let splashReady = false
   let focusSeq = 0
   const focusSubscribers = new Set<(seq: number) => void>()
@@ -319,6 +334,22 @@ export async function startAgentServer(options: AgentServerOptions) {
         return Response.json({ ready: splashReady }, {
           headers: { ...securityHeaders, 'Cache-Control': 'no-store' },
         })
+      }
+
+      if (url.pathname === '/__warmup') {
+        const origin = req.headers.get('origin')
+        const headers: Record<string, string> = {
+          ...securityHeaders,
+          'Cache-Control': 'no-store',
+        }
+        // The frameless launch splash loads from a local `file://` document,
+        // whose fetch Origin is the literal string `"null"`. Allow only that
+        // loopback read for non-sensitive warmup progress metadata.
+        if (origin === 'null') {
+          headers['Access-Control-Allow-Origin'] = 'null'
+          headers.Vary = 'Origin'
+        }
+        return Response.json(options.warmup ? options.warmup.snapshot() : idleWarmupSnapshot, { headers })
       }
 
       if (url.pathname === '/__focus') {
@@ -600,10 +631,12 @@ export async function runAgent(): Promise<void> {
   delete process.env.SYSTEM_CLEANER_SESSION_SECRET
   delete process.env.SYSTEM_CLEANER_SESSION_CODE
 
+  const warmup = buildStartupWarmup()
   const server = await startAgentServer({
     webRoot,
     port: Number(process.env.SYSTEM_CLEANER_PORT ?? 0),
     session: secret ? { secret, code } : undefined,
+    warmup,
   })
 
   await recoverInterruptedActivity()
@@ -639,31 +672,118 @@ export async function runAgent(): Promise<void> {
   await Bun.write(Bun.stdout, `system-cleaner-agent listening on ${server.url.origin}\n`)
 
   void startBugHQSession().catch(() => {})
-  warmFirstScreen()
+  setTimeout(() => {
+    void warmup.start()
+  }, 0)
+}
+
+async function warmEndpoint(endpoint: string, body: Record<string, unknown> = {}): Promise<void> {
+  const handler = routes.get(`POST ${endpoint}`)
+  if (!handler) return
+  try {
+    const response = await handler(new Request(`http://127.0.0.1${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }))
+    await response.arrayBuffer().catch(() => {})
+  }
+  catch { /* Warmup is best-effort and must never fail agent startup. */ }
 }
 
 /**
- * Start measuring what the overview shows before the window asks.
+ * Prefetch initial screen caches and kick off a low-priority home-folder file
+ * index while the splash screen is up.
  *
- * The junk total walks every cache folder, about seven seconds on a cold
- * launch, and the overview is the first thing anyone sees. The window takes a
- * second or two to appear and load, so starting the walk here, as soon as the
- * port is announced, has most of it done by then. The route caches its answer
- * and joins overlapping calls, so the page's own request picks up this one
- * rather than starting a second walk.
+ * Wave 1 (`essential`) warms the lightweight reads behind Overview, Quick
+ * Clean, Applications, Startup Items, and Extensions so the first screens
+ * render from memory instead of cold spinners.
  *
- * Both are reads. Nothing that can raise a permission prompt runs here: the
- * privacy scan reads browser folders, and that waits for the page that shows
- * it.
+ * Wave 2 (`background`) measures reclaimable caches and starts a depth-4 home
+ * folder file index in the isolated scanner worker. Disk Usage attaches
+ * straight to that live or completed sunburst, and any user-triggered custom
+ * scan preempts it via `scanJobs.cancelStartupScans()`.
+ *
+ * Nothing here touches browser profiles, Photos, or TCC-gated folders, and
+ * nothing reaches the network.
  */
-function warmFirstScreen(): void {
-  setTimeout(() => {
-    for (const endpoint of ['/api/dashboard-stats', '/api/safe-to-clean']) {
-      const handler = routes.get(`POST ${endpoint}`)
-      if (handler)
-        void Promise.resolve(handler(new Request(`http://127.0.0.1${endpoint}`, { method: 'POST', body: '{}' }))).catch(() => {})
-    }
-  }, 0)
+function buildStartupWarmup(): StartupWarmupController {
+  return createStartupWarmup(
+    [
+      {
+        id: 'system',
+        label: 'Reading system health & storage…',
+        phase: 'essential',
+        run: async () => {
+          await Promise.all([
+            warmEndpoint('/api/dashboard-stats'),
+            warmEndpoint('/api/system-disk-info'),
+            warmEndpoint('/api/user-profile'),
+          ])
+        },
+      },
+      {
+        id: 'cleanup',
+        label: 'Indexing cache & cleanup targets…',
+        phase: 'essential',
+        run: async () => {
+          await warmEndpoint('/api/cleanup-targets')
+        },
+      },
+      {
+        id: 'apps',
+        label: 'Indexing apps & startup items…',
+        phase: 'essential',
+        run: async () => {
+          await Promise.all([
+            warmEndpoint('/api/installed-apps'),
+            warmEndpoint('/api/startup-items'),
+            warmEndpoint('/api/extensions-list'),
+          ])
+        },
+      },
+      {
+        id: 'safe-to-clean',
+        label: 'Measuring reclaimable caches…',
+        phase: 'background',
+        run: async () => {
+          if (SANDBOXED && !HOME_GRANTED) return
+          await warmEndpoint('/api/safe-to-clean')
+        },
+      },
+      {
+        id: 'disk-index',
+        label: 'Indexing home folder files…',
+        phase: 'background',
+        run: async () => {
+          if (process.env.SYSTEM_CLEANER_WARM_INDEX !== '1') return
+          if (!capabilities.diskScan || (SANDBOXED && !HOME_GRANTED)) return
+          if (scanJobs.status('tree')) return
+          await runDiskScan(
+            { home: HOME, maxDepth: 4, timeoutMs: 35_000 },
+            45_000,
+            { path: '', maxDepth: 4, backgroundRefresh: true, startupIndex: true },
+          )
+        },
+      },
+      {
+        id: 'updates',
+        label: 'Checking cached updates…',
+        phase: 'background',
+        run: async () => {
+          await warmEndpoint('/api/updates-summary')
+        },
+      },
+    ],
+    {
+      readIndexedFiles: () => {
+        const active = scanProgress()
+        if (active?.kind === 'tree') return active.scanned
+        const last = scanJobs.lastResult('tree')
+        return typeof last?.result?.scanned === 'number' ? last.result.scanned : 0
+      },
+    },
+  )
 }
 
 if (import.meta.main)
