@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.4.1...v1.4.2)
+
+## 🐛 Bug Fixes
+
+- **desktop**: probe Craft flags once and start warmup after /__health ([d94169a](https://github.com/stacksjs/system-cleaner/commit/d94169a)) _(by glennmichael123)_
+
+## Contributors
+
+- _glennmichael123_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.4.0...v1.4.1)
 
 ## ✨ Features
