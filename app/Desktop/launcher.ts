@@ -23,7 +23,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
-import { bundleLayout, dataDir as dataDirFor, runtimeSupports as probeRuntime, splashArgs, windowArgs } from './bundle'
+import { bundleLayout, dataDir as dataDirFor, probeRuntimeFlags, runtimeSupports as probeRuntime, splashArgs, windowArgs } from './bundle'
 import { createAgentSupervisor } from '../Support/Runtime/agent-supervisor'
 import { createProcessShutdown } from '../Support/Runtime/process-shutdown'
 // Runs at compile time; values are inlined as literals (see bughq-key.ts & app-version.ts).
@@ -160,7 +160,29 @@ if (!craftBackend && process.env.SYSTEM_CLEANER_ALLOW_MULTIPLE !== '1') {
 }
 
 const splashEnabled = !craftBackend && !afterUpdate && process.env.SYSTEM_CLEANER_NO_SPLASH !== '1'
-const supportsFlag = (flag: string): boolean => probeRuntime(craftBinary, flag)
+const KNOWN_RUNTIME_FLAGS = [
+  '--frameless',
+  '--html-file',
+  '--html',
+  '--no-resize',
+  '--always-on-top',
+  '--no-devtools',
+  '--hide-dock-icon',
+  '--corner-radius',
+  '--web-window-material',
+  '--titlebar-hidden',
+  '--no-web-chrome-controls',
+  '--web-sidebar-material',
+  '--tray-popover',
+  '--persistent-storage',
+  '--system-tray',
+  '--keep-running',
+] as const
+const knownFlagSet = new Set<string>(KNOWN_RUNTIME_FLAGS)
+const probedFlags = craftBackend ? new Set<string>() : probeRuntimeFlags(craftBinary, KNOWN_RUNTIME_FLAGS)
+const supportsFlag = (flag: string): boolean => (
+  knownFlagSet.has(flag) ? probedFlags.has(flag) : probeRuntime(craftBinary, flag)
+)
 
 let splash: Bun.Subprocess | null = null
 let splashStartedAt = 0

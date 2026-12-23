@@ -113,8 +113,21 @@ const PROBE_CHUNK = 1024 * 1024
  * costs a megabyte of memory and a flag spanning a chunk boundary is still
  * found.
  */
-export function runtimeSupports(binaryPath: string, flag: string): boolean {
-  const needle = Buffer.from(flag, 'utf8')
+/**
+ * Scan a Craft runtime binary once for a set of CLI flags, without executing it.
+ *
+ * Uses a single 1 MB streaming pass with boundary overlap rather than opening
+ * and scanning the 14 MB Mach-O once per flag (which cost ~238 MB of
+ * synchronous disk I/O across splash and main-window startup).
+ */
+export function probeRuntimeFlags(binaryPath: string, flags: readonly string[]): Set<string> {
+  const found = new Set<string>()
+  const unique = [...new Set(flags.filter(Boolean))]
+  if (unique.length === 0) return found
+
+  const pending = unique.map(flag => ({ flag, needle: Buffer.from(flag, 'utf8') }))
+  const maxOverlap = pending.reduce((max, item) => Math.max(max, item.needle.length - 1), 0)
+
   let fd: number
   try {
     fd = fs.openSync(binaryPath, 'r')
@@ -122,37 +135,49 @@ export function runtimeSupports(binaryPath: string, flag: string): boolean {
   catch {
     // A runtime that cannot be read is treated as incapable, which is the safe
     // answer for every flag the launcher asks about.
-    return false
+    return found
   }
 
   try {
-    const overlap = needle.length - 1
-    const buffer = Buffer.alloc(PROBE_CHUNK + overlap)
+    const buffer = Buffer.alloc(PROBE_CHUNK + maxOverlap)
     let carried = 0
     let position = 0
 
-    while (true) {
+    while (pending.length > 0) {
       const read = fs.readSync(fd, buffer, carried, PROBE_CHUNK, position)
       if (read === 0)
-        return false
+        break
 
       const filled = carried + read
-      if (buffer.subarray(0, filled).includes(needle))
-        return true
+      const view = buffer.subarray(0, filled)
+      for (let i = pending.length - 1; i >= 0; i--) {
+        if (view.includes(pending[i].needle)) {
+          found.add(pending[i].flag)
+          pending.splice(i, 1)
+        }
+      }
+      if (pending.length === 0)
+        break
 
       // Keep the tail, so a needle straddling the boundary is seen next pass.
-      carried = Math.min(overlap, filled)
+      carried = Math.min(maxOverlap, filled)
       buffer.copy(buffer, 0, filled - carried, filled)
       position += read
     }
   }
   catch {
-    return false
+    return found
   }
   finally {
     try { fs.closeSync(fd) }
     catch { /* already closed */ }
   }
+
+  return found
+}
+
+export function runtimeSupports(binaryPath: string, flag: string): boolean {
+  return probeRuntimeFlags(binaryPath, [flag]).has(flag)
 }
 
 export interface WindowOptions {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { bundleLayout, dataDir, runtimeSupports, windowArgs } from '../app/Desktop/bundle'
+import { bundleLayout, dataDir, probeRuntimeFlags, runtimeSupports, windowArgs } from '../app/Desktop/bundle'
 
 /**
  * The launcher's platform decisions, asserted from whichever machine runs the
@@ -229,6 +229,29 @@ describe('runtimeSupports', () => {
       const pad = Buffer.alloc(1024 * 1024 - 5, 0x41)
       fs.writeFileSync(file, Buffer.concat([pad, Buffer.from(flag, 'utf8'), Buffer.alloc(32, 0x42)]))
       expect(runtimeSupports(file, flag)).toBe(true)
+    }
+    finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('probes multiple flags in a single streaming pass including chunk boundaries', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-probe-multi-'))
+    try {
+      const file = path.join(dir, 'fake-runtime')
+      const flagA = '--frameless'
+      const flagB = '--titlebar-hidden'
+      const pad = Buffer.alloc(1024 * 1024 - 5, 0x41)
+      fs.writeFileSync(file, Buffer.concat([
+        Buffer.from(flagA, 'utf8'),
+        pad,
+        Buffer.from(flagB, 'utf8'),
+        Buffer.alloc(32, 0x42),
+      ]))
+      const found = probeRuntimeFlags(file, [flagA, flagB, '--missing-flag'])
+      expect(found.has(flagA)).toBe(true)
+      expect(found.has(flagB)).toBe(true)
+      expect(found.has('--missing-flag')).toBe(false)
     }
     finally {
       fs.rmSync(dir, { recursive: true, force: true })

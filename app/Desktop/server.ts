@@ -204,6 +204,8 @@ export interface AgentServerOptions {
   session?: AgentSessionValues
   /** Startup prefetch & file-indexing coordinator surfaced on `GET /__warmup`. */
   warmup?: StartupWarmupController
+  /** Invoked once after the first `/__health` check responds so warmup never delays launcher handoff. */
+  onFirstHealth?: () => void
 }
 
 export async function startAgentServer(options: AgentServerOptions) {
@@ -278,6 +280,7 @@ export async function startAgentServer(options: AgentServerOptions) {
     tasks: [],
   }
   let splashReady = false
+  let healthNotified = false
   let focusSeq = 0
   const focusSubscribers = new Set<(seq: number) => void>()
 
@@ -317,8 +320,14 @@ export async function startAgentServer(options: AgentServerOptions) {
       if (!isLoopbackHost(url))
         return Response.json({ success: false, error: 'Unknown host' }, { status: 403 })
 
-      if (url.pathname === '/__health')
+      if (url.pathname === '/__health') {
+        if (!healthNotified) {
+          healthNotified = true
+          if (options.onFirstHealth)
+            setTimeout(options.onFirstHealth, 60)
+        }
         return new Response('ok')
+      }
 
       if (url.pathname === '/__splash-ready') {
         if (req.method === 'POST') {
@@ -632,11 +641,18 @@ export async function runAgent(): Promise<void> {
   delete process.env.SYSTEM_CLEANER_SESSION_CODE
 
   const warmup = buildStartupWarmup()
+  let warmupStarted = false
+  const startWarmupOnce = (): void => {
+    if (warmupStarted) return
+    warmupStarted = true
+    void warmup.start()
+  }
   const server = await startAgentServer({
     webRoot,
     port: Number(process.env.SYSTEM_CLEANER_PORT ?? 0),
     session: secret ? { secret, code } : undefined,
     warmup,
+    onFirstHealth: startWarmupOnce,
   })
 
   await recoverInterruptedActivity()
@@ -672,9 +688,8 @@ export async function runAgent(): Promise<void> {
   await Bun.write(Bun.stdout, `system-cleaner-agent listening on ${server.url.origin}\n`)
 
   void startBugHQSession().catch(() => {})
-  setTimeout(() => {
-    void warmup.start()
-  }, 0)
+  // Fallback if the agent is started manually without a launcher health check.
+  setTimeout(startWarmupOnce, 600)
 }
 
 async function warmEndpoint(endpoint: string, body: Record<string, unknown> = {}): Promise<void> {
@@ -776,6 +791,7 @@ function buildStartupWarmup(): StartupWarmupController {
       },
     ],
     {
+      backgroundDelayMs: 500,
       readIndexedFiles: () => {
         const active = scanProgress()
         if (active?.kind === 'tree') return active.scanned

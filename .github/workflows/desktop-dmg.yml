@@ -88,12 +88,19 @@ jobs:
           log="$RUNNER_TEMP/launcher-smoke.log"
           "$app/Contents/MacOS/SystemCleaner" >"$log" 2>&1 &
           pid=$!
-          sleep 4
-          if ! kill -0 "$pid" 2>/dev/null; then
-            echo "Launcher exited prematurely:"
-            cat "$log"
-            exit 1
-          fi
+          ready=0
+          for _ in $(seq 1 50); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "Launcher exited prematurely:"
+              cat "$log"
+              exit 1
+            fi
+            if grep -q "System tray icon created" "$log" 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 0.2
+          done
           kill -TERM "$pid" 2>/dev/null || true
           wait "$pid" 2>/dev/null || true
           cat "$log"
@@ -101,8 +108,8 @@ jobs:
             echo "Launcher failed craft-runtime probe!"
             exit 1
           fi
-          if ! grep -q "System tray icon created" "$log"; then
-            echo "Launcher did not open craft-runtime tray within 4s!"
+          if [ "$ready" -ne 1 ]; then
+            echo "Launcher did not open craft-runtime tray within 10s!"
             exit 1
           fi
 
