@@ -343,13 +343,15 @@ export async function removeStartupItem(filepath: string): Promise<{ success: bo
 
   try {
     if (isUserAgent) {
-      await execFile(['launchctl', 'unload', '-w', resolved], { timeout: 5000 })
+      // Without `-w`, which also writes a lasting "disabled" record under this
+      // label. The app would then never start its agent again if reinstalled.
+      await execFile(['launchctl', 'unload', resolved], { timeout: 5000 })
       fs.unlinkSync(resolved)
       return { success: true }
     }
 
     const shellQuoted = shellEscape(resolved)
-    const cmd = `launchctl unload -w ${shellQuoted} 2>/dev/null; rm -f ${shellQuoted}`
+    const cmd = `launchctl unload ${shellQuoted} 2>/dev/null; rm -f ${shellQuoted}`
     return await runElevatedScript(cmd, 30000)
   }
   catch (e: any) {
@@ -411,13 +413,19 @@ export async function removeStartupItems(
       const cmd = systemPaths
         .map((p) => {
           const quoted = shellEscape(p)
-          return `launchctl unload -w ${quoted} 2>/dev/null; rm -f ${quoted}`
+          return `launchctl unload ${quoted} 2>/dev/null; rm -f ${quoted}`
         })
         .join('; ')
 
       const result = await runElevatedScript(cmd, 60000)
       if (result.success) {
-        succeeded.push(...systemPaths)
+        // The shell answers for the last command only, so look at each file.
+        for (const filepath of systemPaths) {
+          if (pathExists(filepath))
+            failed.push({ filepath, error: 'The file is still there' })
+          else
+            succeeded.push(filepath)
+        }
       }
       else {
         const error = result.error || 'Operation failed'
