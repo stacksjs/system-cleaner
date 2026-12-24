@@ -9,6 +9,9 @@ const RM_ARG_BYTES = 32_768
 const IS_HOME_APP = typeof (globalThis as Record<string, unknown>).__zigjs_require === 'function'
   || (typeof Bun !== 'undefined' && (Bun as unknown as { revision?: string }).revision === 'home-zig-js')
 
+/** Says whether one entry of a folder stays. */
+type EntryTest = (name: string, full: string) => boolean
+
 /**
  * Folders that survive a clean even when a target or a raw path covers them.
  *
@@ -28,11 +31,48 @@ export interface PreserveRule {
   root: string
   /**
    * Path segments below `root`. `*` matches any one folder; a RegExp matches
-   * entries of any kind by name.
+   * entries of any kind by name, and a function makes the test for one clean.
    */
-  pattern: Array<string | RegExp>
+  pattern: Array<string | RegExp | (() => EntryTest)>
   /** Why it is kept, for the next person reading this list. */
   why: string
+}
+
+/** Written to this recently means a session is probably still running. */
+export const SESSION_ACTIVE_MS = 10 * 60_000
+
+/** Sessions a running Claude Code process says it has open. */
+export function openClaudeSessions(home = HOME): Set<string> {
+  const open = new Set<string>()
+  const root = path.join(home, '.claude', 'sessions')
+  let entries: string[]
+  try { entries = fs.readdirSync(root) }
+  catch { return open }
+  for (const entry of entries) {
+    if (!/^\d+\.json$/.test(entry)) continue
+    try {
+      const { pid, sessionId } = JSON.parse(fs.readFileSync(path.join(root, entry), 'utf8'))
+      if (typeof sessionId !== 'string') continue
+      try { process.kill(pid, 0) }
+      catch (error) { if (errCode(error) === 'ESRCH') continue }
+      open.add(sessionId)
+    }
+    catch { /* Written while it was being read. The date check still applies. */ }
+  }
+  return open
+}
+
+function writtenRecently(file: string): boolean {
+  return Date.now() - (fs.lstatSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) < SESSION_ACTIVE_MS
+}
+
+/** A session is a transcript and often a folder of the same name; both stay while it is in use. */
+export function sessionInUse(home = HOME): EntryTest {
+  const open = openClaudeSessions(home)
+  return (name, full) => {
+    const session = name.replace(/\.jsonl$/, '')
+    return open.has(session) || writtenRecently(full) || writtenRecently(path.join(path.dirname(full), `${session}.jsonl`))
+  }
 }
 
 export const PRESERVE_RULES: PreserveRule[] = [
@@ -47,6 +87,16 @@ export const PRESERVE_RULES: PreserveRule[] = [
     root: path.join(HOME, 'Library/Application Support/com.apple.sharedfilelist'),
     pattern: [/^(?!.*Recent)/],
     why: 'Finder sidebar favourites, servers and tags, which nothing rebuilds',
+  },
+  {
+    root: path.join(HOME, '.claude', 'projects'),
+    pattern: ['*', () => sessionInUse()],
+    why: 'Claude Code sessions open right now, which would lose their transcript mid-run',
+  },
+  {
+    root: path.join(HOME, '.codex', 'sessions'),
+    pattern: ['*', '*', '*', () => (_name, full) => writtenRecently(full)],
+    why: 'Codex sessions running right now',
   },
 ]
 
@@ -64,8 +114,9 @@ function expand(rule: PreserveRule): string[] {
   let found = [real(rule.root)]
   for (const segment of rule.pattern) {
     const next: string[] = []
+    const test = typeof segment === 'function' ? segment() : null
     for (const dir of found) {
-      if (segment === '*' || segment instanceof RegExp) {
+      if (segment === '*' || typeof segment !== 'string') {
         let entries: fs.Dirent[] = []
         try {
           entries = fs.readdirSync(dir, { withFileTypes: true })
@@ -74,7 +125,7 @@ function expand(rule: PreserveRule): string[] {
           continue
         }
         for (const e of entries) {
-          if (segment instanceof RegExp ? segment.test(e.name) : e.isDirectory())
+          if (test ? test(e.name, path.join(dir, e.name)) : segment instanceof RegExp ? segment.test(e.name) : e.isDirectory())
             next.push(path.join(dir, e.name))
         }
       }

@@ -282,13 +282,13 @@ const MACOS_TARGETS: CleanTarget[] = [
   t('claude-code-cache', 'Claude Code Cache', `${HOME}/.claude/cache`, 'developer', 'Claude Code internal cache', true),
   t('claude-code-paste-cache', 'Claude Code Paste Cache', `${HOME}/.claude/paste-cache`, 'developer', 'Images and text pasted into Claude Code', true),
   t('claude-code-downloads', 'Claude Code Downloads', `${HOME}/.claude/downloads`, 'developer', 'Files Claude Code downloaded during sessions', true),
-  c('claude-code-projects', 'Claude Code Session History', `${HOME}/.claude/projects`, 'developer', 'Full transcripts of every Claude Code session. Cleaning ends --resume and --continue for past work. Each project\'s memory folder is kept.', true),
+  c('claude-code-projects', 'Claude Code Session History', `${HOME}/.claude/projects`, 'developer', 'Full transcripts of every Claude Code session. Cleaning ends --resume and --continue for past work. Each project\'s memory folder is kept, and so are sessions in use.', true),
   // Codex
   t('codex-cache', 'Codex Cache', `${HOME}/Library/Caches/com.openai.codex`, 'developer', 'Codex CLI cache', true),
   t('codex-runtimes', 'Codex Runtimes', `${HOME}/.cache/codex-runtimes`, 'developer', 'Downloaded Codex runtime images, re-fetched on demand', true),
   t('codex-internal-cache', 'Codex Internal Cache', `${HOME}/.codex/cache`, 'developer', 'Codex working cache', true),
   t('codex-logs', 'Codex Logs', `${HOME}/Library/Logs/com.openai.codex`, 'developer', 'Codex CLI logs', true),
-  c('codex-sessions', 'Codex Sessions', `${HOME}/.codex/sessions`, 'developer', 'Transcripts of current Codex sessions', true),
+  c('codex-sessions', 'Codex Sessions', `${HOME}/.codex/sessions`, 'developer', 'Transcripts of current Codex sessions. Any used in the last 10 minutes are kept.', true),
   c('codex-archived-sessions', 'Codex Archived Sessions', `${HOME}/.codex/archived_sessions`, 'developer', 'Transcripts of past Codex sessions, usually the largest single directory on an agent-heavy machine', true),
   // Codex desktop (Chromium-based)
   t('codex-app-crx', 'Codex App Component Cache', `${HOME}/Library/Application Support/Codex/component_crx_cache`, 'application', 'Codex desktop component downloads', true),

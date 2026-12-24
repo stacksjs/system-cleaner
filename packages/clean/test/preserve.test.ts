@@ -6,7 +6,7 @@ import { HOME } from '@system-cleaner/core'
 import { CLEAN_TARGETS } from '../src/categories'
 import { cleanAll, cleanDirectory } from '../src/cleaner'
 import type { PreserveRule } from '../src/preserve'
-import { PRESERVE_RULES, preservedFor, removeContents, removeContentsAsync } from '../src/preserve'
+import { PRESERVE_RULES, preservedFor, removeContents, removeContentsAsync, sessionInUse } from '../src/preserve'
 
 // A Quick Clean of "Claude Code Session History" on 2026-11-23 removed every
 // project's memory/ folder along with the transcripts. These tests rebuild that
@@ -98,6 +98,40 @@ describe('cleaning the session history folder', () => {
   it('without a rule, the same clean removes everything (the old behaviour)', async () => {
     await cleanDirectory(PROJECTS, [])
     expect(fs.readdirSync(PROJECTS)).toEqual([])
+  })
+})
+
+describe('sessions in use', () => {
+  const OPEN = '0f8fad5b-d9cb-469f-a165-70867728950e'
+  const RECENT = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
+  const OLD = '550e8400-e29b-41d4-a716-446655440000'
+
+  it('keeps an open or just-written session with its folder, and takes old ones', async () => {
+    const before = new Date(Date.now() - 86_400_000)
+    for (const id of [OPEN, RECENT, OLD]) {
+      write(`-Users-a-app/${id}.jsonl`)
+      write(`-Users-a-app/${id}/subagents/agent.jsonl`)
+      fs.utimesSync(path.join(PROJECTS, `-Users-a-app/${id}`), before, before)
+      if (id !== RECENT) fs.utimesSync(path.join(PROJECTS, `-Users-a-app/${id}.jsonl`), before, before)
+    }
+    const sessions = path.join(ROOT, '.claude', 'sessions')
+    fs.mkdirSync(sessions)
+    fs.writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: OPEN }))
+
+    await cleanDirectory(PROJECTS, [...RULES, { root: PROJECTS, pattern: ['*', () => sessionInUse(ROOT)], why: 'test' }])
+
+    for (const id of [OPEN, RECENT]) {
+      expect(exists(`-Users-a-app/${id}.jsonl`)).toBe(true)
+      expect(exists(`-Users-a-app/${id}/subagents/agent.jsonl`)).toBe(true)
+    }
+    expect(exists(`-Users-a-app/${OLD}.jsonl`)).toBe(false)
+    expect(exists(`-Users-a-app/${OLD}`)).toBe(false)
+  })
+
+  it('covers the Claude Code and Codex targets', () => {
+    const roots = PRESERVE_RULES.filter(r => r.pattern.some(segment => typeof segment === 'function')).map(r => r.root)
+    for (const id of ['claude-code-projects', 'codex-sessions'])
+      expect(roots).toContain(CLEAN_TARGETS.find(t => t.id === id)!.path)
   })
 })
 
