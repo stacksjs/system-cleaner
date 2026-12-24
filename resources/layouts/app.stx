@@ -1817,7 +1817,7 @@ const localAgent = isLocalAgent()
         <div class='native-palette' data-native-palette>
           <div class='native-palette-head'>
             <span class='i-f7-search' aria-hidden='true'></span>
-            <input type='text' class='native-palette-input' data-native-palette-input placeholder='Jump to any screen or run an action…' autocomplete='off' spellcheck='false' />
+            <input type='text' class='native-palette-input' data-native-palette-input aria-label='Jump to any screen or run an action' placeholder='Jump to any screen or run an action…' autocomplete='off' spellcheck='false' />
             <span class='native-palette-kbd'>ESC</span>
           </div>
           <div class='native-palette-list' data-native-palette-list role='listbox'></div>

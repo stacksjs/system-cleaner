@@ -82,7 +82,7 @@
       <!-- Built from an array rather than `x-for='n in 24'`: the stx runtime
            iterates arrays, not integer ranges, and a numeric range renders no
            options at all — a dropdown that looks enabled and is empty. -->
-      <select class='sc-input' :value='spec.hour' :disabled='!ready()' @change="set('hour', Number($event.target.value))">
+      <select class='sc-input' :value='spec.hour' aria-label='Hour' :disabled='!ready()' @change="set('hour', Number($event.target.value))">
         <template x-for='hour in hours()' :key='hour.value'>
           <option :value='hour.value' x-text='hour.label'></option>
         </template>
