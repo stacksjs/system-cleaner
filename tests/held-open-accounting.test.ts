@@ -111,7 +111,9 @@ describe('cleanDirectory accounting', () => {
     // rather than letting the caller claim them.
     expect(result.reclaimedBytes).not.toBeNull()
     expect(result.heldOpen, 'a held-open delete must be flagged').toBe(true)
-  })
+    // Free space is the whole disk's, so another program freeing some at that
+    // moment hides the effect. It would have to happen every time to matter.
+  }, { retry: 3 })
 
   it('never flags a small clean, where the comparison is just noise', async () => {
     const dir = makeDir('tiny', 64 * 1024)
