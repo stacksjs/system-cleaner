@@ -121,6 +121,13 @@ export const SECTIONS: Section[] = [
         description: 'node_modules, build output and caches inside your projects.',
       },
       {
+        id: 'ai-sessions',
+        label: 'AI Sessions',
+        href: '/app/ai-sessions',
+        icon: 'i-f7-chat-bubble-2-fill',
+        description: 'Chats, work folders and images Codex, Claude Code and others keep.',
+      },
+      {
         id: 'orphans',
         label: 'Leftover Data',
         href: '/app/orphans',

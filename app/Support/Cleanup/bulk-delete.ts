@@ -119,6 +119,10 @@ export interface BulkDeleteOptions {
    * nothing else is touched: an app that will not uninstall must keep its data.
    */
   first?: { path: string, otherwise: string }
+  /** One click sent as several requests shares an id, and one line of history. */
+  run?: string
+  /** How many things the removed paths add up to, when that is not one each. */
+  itemCount?: (succeeded: ReadonlySet<string>) => number
 }
 
 async function removeOne(target: string, mode: DeleteMode): Promise<string | null> {
@@ -269,10 +273,10 @@ export async function bulkDelete(
     await recordRemoval({
       source,
       mode,
-      itemCount: succeeded.length,
+      itemCount: options.itemCount?.(new Set(succeeded)) ?? succeeded.length,
       failedCount: failed.length,
       freedBytes,
-    })
+    }, options.run)
   }
 
   return {

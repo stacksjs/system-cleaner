@@ -38,6 +38,7 @@ export default {
           { text: 'Disk Analyzer', link: '/features/disk-analyzer' },
           { text: 'Large Files', link: '/features/large-files' },
           { text: 'Duplicates', link: '/features/duplicates' },
+          { text: 'AI Sessions', link: '/features/ai-sessions' },
           { text: 'Applications', link: '/features/applications' },
           { text: 'Privacy', link: '/features/privacy' },
           { text: 'Maintenance', link: '/features/maintenance' },

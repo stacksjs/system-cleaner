@@ -52,6 +52,8 @@ import { diskSuggestions } from '../app/Support/Cleanup/disk-suggestions';
 import { DAY_MS, overlapsProtectedPath, removeAIWorktree, WORKTREE_BATCH } from '../app/Support/Cleanup/disk-worktrees';
 import { activityReport, recordScreenVisit, trimActivity } from '../app/Support/Activity/history';
 import { savePreference } from '../app/Support/Database/store';
+import { AI_SESSION_BATCH, AI_SESSION_GROUPS, AI_TOOLS, deleteAISessions, listAISessions } from '../app/Support/Cleanup/ai-sessions';
+import type { AISessionItem } from '../app/Support/Cleanup/ai-sessions';
 import { measurementStream } from '../app/Support/measurement-stream';
 import { oneAtATime } from '../app/Support/one-at-a-time';
 import { lastScanResult, runDiskScan, runDuplicateScan, runLargeFileScan, runSimilarScan, scanJobs, scanProgress } from '../app/Workers/scan-pool';
@@ -304,6 +306,7 @@ function invalidateSizeCaches(): void {
   junkScanCache.clear();
   dashboardStatsCache.clear();
   projectArtifactsCache.clear();
+  aiSessionsCache.clear();
   orphanCache.clear();
   privacyScanCache.clear();
   // Free space is a measurement of the same thing these caches describe, and
@@ -313,6 +316,12 @@ function invalidateSizeCaches(): void {
   invalidateCleanupTargetsCache();
   invalidateDiskInfoCache();
   invalidateSystemStatusDiskCache();
+}
+/** Rows carry whether they are protected, so changing that list makes them wrong. */
+function forgetProtectedRows(): void {
+  aiSessionsCache.clear();
+  orphanCache.clear();
+  junkScanCache.clear();
 }
 // A full orphan sweep reads every bundle id under ~/Library and sizes what it
 // finds, which is seconds of work for an answer that changes when an app is
@@ -330,6 +339,9 @@ const projectArtifactsCache = new TtlCache<{ artifacts: unknown[], totalBytes: n
  * cleaned.
  */
 const safeToCleanCache = new TtlCache<{ bytes: number, count: number }>(2 * 60_000);
+
+/** AI chats and work folders. Sizing them reads every work folder. */
+const aiSessionsCache = new TtlCache<AISessionItem[]>(2 * 60_000);
 
 /** Maintenance's junk scan: .DS_Store files and abandoned downloads. */
 const junkScanCache = new TtlCache<Record<string, unknown>>(2 * 60_000);
@@ -1911,6 +1923,35 @@ export default async function (router: Router) {
     const payload = { artifacts, totalBytes, safeBytes };
     projectArtifactsCache.set('artifacts', payload);
     return Response.json({ success: true, ...payload, cached: false });
+  });
+
+  // ── AI session data ──────────────────────────────────────────
+
+  await router.post('/ai-sessions', async (req: Request) => {
+    const body = await readJsonBody<{ refresh?: unknown }>(req);
+    if (body === null) return badJson();
+    let items = body.refresh === true ? undefined : aiSessionsCache.get('items');
+    if (!items) {
+      const generation = sizeCacheGeneration;
+      items = await coalesce(`ai-sessions-${generation}`, () => listAISessions());
+      if (generation === sizeCacheGeneration) aiSessionsCache.set('items', items);
+    }
+    return Response.json({ success: true, tools: AI_TOOLS, groups: AI_SESSION_GROUPS, items, batch: AI_SESSION_BATCH });
+  });
+
+  await router.post('/ai-sessions-delete', async (req: Request) => {
+    const body = await readJsonBody<{ ids?: unknown, mode?: unknown, run?: unknown }>(req);
+    if (body === null) return badJson();
+    const ids = sanitizeStringArray(body.ids, AI_SESSION_BATCH);
+    if (ids === null) return badRequest(`ids must be a non-empty string array (≤${AI_SESSION_BATCH})`);
+    if (body.mode !== 'trash' && body.mode !== 'permanent') return badRequest('mode must be trash or permanent');
+
+    const outcome = await deleteAISessions(ids, body.mode, { run: isRunId(body.run) ? body.run : undefined });
+    if (outcome.succeeded.length || outcome.failed.length) {
+      scanJobs.pruneDeletedPaths(outcome.succeeded);
+      invalidateSizeCaches();
+    }
+    return Response.json({ success: outcome.failed.length === 0, ...outcome });
   });
 
   // ── Open System Settings → Software Update ───────────────────

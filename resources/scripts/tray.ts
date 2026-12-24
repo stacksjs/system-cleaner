@@ -295,6 +295,7 @@ async function install(): Promise<void> {
     item('Quick Clean…', 'open-cleanup'),
     item('Disk Usage…', 'open-disk'),
     item('Large Files…', 'open-large-files'),
+    item('AI Sessions…', 'open-ai-sessions'),
     item('System Monitor…', 'open-monitor'),
     item('Updates…', 'open-updates'),
     { type: 'separator', separator: true },
@@ -309,6 +310,7 @@ async function install(): Promise<void> {
     if (action === 'open-cleanup') void openApp('/app/cleanup')
     if (action === 'open-disk') void openApp('/app/disk')
     if (action === 'open-large-files') void openApp('/app/large-files')
+    if (action === 'open-ai-sessions') void openApp('/app/ai-sessions')
     if (action === 'open-monitor') void openApp('/app/monitor')
     if (action === 'open-updates') void openApp('/app/updates')
     if (action === 'clear-clipboard') {

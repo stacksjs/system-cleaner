@@ -439,6 +439,7 @@ const SOURCE_LABELS: Record<string, { label: string, icon: string }> = {
   'junk': { label: 'Maintenance', icon: 'i-f7-wrench-fill' },
   'malware': { label: 'Security scan', icon: 'i-f7-shield-lefthalf-fill' },
   'shred': { label: 'Secure Erase', icon: 'i-f7-wrench-fill' },
+  'ai-sessions': { label: 'AI Sessions', icon: 'i-f7-chat-bubble-2-fill' },
   'ai-worktrees': { label: 'AI Worktrees', icon: 'i-f7-folder-fill' },
   'disk': { label: 'Disk Usage', icon: 'i-f7-chart-pie-fill' },
   'trash': { label: 'Trash', icon: 'i-f7-trash-fill' },

@@ -51,6 +51,7 @@ const SCREENS: Record<string, Array<Warm | (() => Promise<void>)>> = {
   '/app/clean': [{ path: 'cleanup-history' }, { path: 'schedule' }, { path: 'safe-to-clean' }],
   '/app/cleanup': [{ path: 'system-disk-info' }, warmCleanupSizes],
   '/app/developer': [{ path: 'project-artifacts', body: {} }],
+  '/app/ai-sessions': [{ path: 'ai-sessions', body: {} }],
   '/app/orphans': [{ path: 'orphaned-data' }],
   '/app/schedule': [{ path: 'schedule' }, { path: 'cleanup-targets' }],
 

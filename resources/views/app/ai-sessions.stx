@@ -1,0 +1,253 @@
+@extends('layouts/app')
+@section('nav', 'ai-sessions')
+@section('body')
+
+<!--
+  AI session data: what Codex, Claude Code and similar tools keep on disk.
+
+  Quick Clean takes one of these folders whole. Here the unit is a session, so
+  the age filter can spare recent work and the server can spare a session that
+  is open. The buttons are quick actions: one for each tool, one for each kind
+  of data, and one for each item once a kind is opened.
+
+  No `//` comments and no double quotes inside this `x-data`: STX flattens the
+  attribute onto one line. `tests/xdata-parses.test.ts` guards both.
+
+  - `deletable` is the one definition of what a button removes: the items in
+    reach of the age filter that the server did not mark `kept`. Sizes, counts,
+    the confirmation and the request all come from it.
+  - `rows` is one flat list because the table draws tools, kinds and items as
+    sibling rows.
+-->
+<div data-ai-sessions-page x-data="{
+  tools: {},
+  groups: [],
+  items: [],
+  batch: 25,
+  days: 0,
+  mode: 'permanent',
+  open: '',
+  deleting: '',
+  loading: true,
+  loaded: false,
+  scanError: '',
+
+  init() { this.load(false); },
+
+  async load(refresh) {
+    this.loading = true;
+    this.scanError = '';
+    try {
+      var answer = await postJson('/api/ai-sessions', { refresh: refresh === true });
+      if (!answer.success) throw new Error(answer.error || 'The scan did not finish.');
+      this.tools = answer.tools || {};
+      this.groups = answer.groups || [];
+      this.items = answer.items || [];
+      this.batch = answer.batch || 25;
+      this.loaded = true;
+    }
+    catch (error) {
+      this.scanError = (this.loaded ? 'Could not rescan, so this is the last result. ' : 'Could not look for AI session data. ') + errorText(error);
+    }
+    this.loading = false;
+  },
+
+  inReach(item) { return this.days === 0 || Date.now() - item.modifiedAt >= this.days * 86400000; },
+  toolOf(groupId) { var group = this.groups.find(function(g) { return g.id === groupId; }); return group ? group.tool : ''; },
+  itemsIn(scope) {
+    var self = this;
+    return this.items.filter(function(item) {
+      return scope === 'all' || item.group === scope || item.id === scope || self.toolOf(item.group) === scope;
+    });
+  },
+  deletable(scope) {
+    var self = this;
+    return this.itemsIn(scope).filter(function(item) { return !item.kept && self.inReach(item); });
+  },
+  keptIn(scope) { return this.itemsIn(scope).filter(function(item) { return item.kept; }).length; },
+  bytesOf(list) { return list.reduce(function(sum, item) { return sum + (item.bytes || 0); }, 0); },
+  sizeOf(list) { return formatMeasured(this.bytesOf(list), !list.some(function(item) { return !item.measured; })); },
+  countOf(list) { return list.length + (list.length === 1 ? ' item' : ' items'); },
+
+  rows() {
+    var self = this;
+    var out = [];
+    Object.keys(this.tools).forEach(function(tool) {
+      if (!self.itemsIn(tool).length) return;
+      out.push({ key: tool, scope: tool, kind: 'tool', name: self.tools[tool], detail: '', kept: '' });
+      self.groups.forEach(function(group) {
+        var all = self.itemsIn(group.id);
+        if (group.tool !== tool || !all.length) return;
+        out.push({ key: group.id, scope: group.id, kind: 'group', name: group.label, detail: group.detail, kept: '' });
+        if (self.open !== group.id) return;
+        all.filter(function(item) { return self.inReach(item); }).slice(0, 200).forEach(function(item) {
+          out.push({ key: item.id, scope: item.id, kind: 'item', name: item.name, detail: item.kept || self.when(item), kept: item.kept });
+        });
+      });
+    });
+    return out;
+  },
+  rowSize(row) { return this.sizeOf(row.kept ? this.itemsIn(row.scope) : this.deletable(row.scope)); },
+  rowCount(row) {
+    if (row.kind === 'item') return '';
+    var kept = this.keptIn(row.scope);
+    return this.countOf(this.deletable(row.scope)) + (kept ? ', ' + kept + ' kept' : '');
+  },
+  when(item) { return 'Last used ' + new Date(item.modifiedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); },
+  toggleOpen(id) { this.open = this.open === id ? '' : id; },
+
+  scopeName(scope) {
+    if (scope === 'all') return 'all AI session data';
+    if (this.tools[scope]) return 'all ' + this.tools[scope] + ' data';
+    var group = this.groups.find(function(g) { return g.id === scope; });
+    if (group) return this.tools[group.tool] + ' ' + group.label.toLowerCase();
+    var item = this.items.find(function(i) { return i.id === scope; });
+    return item ? item.name : 'this data';
+  },
+  breakdown(list) {
+    var self = this;
+    return this.groups.map(function(group) {
+      var part = list.filter(function(item) { return item.group === group.id; });
+      return part.length ? self.tools[group.tool] + ' ' + group.label.toLowerCase() + ' (' + part.length + ', ' + self.sizeOf(part) + ')' : '';
+    }).filter(Boolean).join('; ');
+  },
+
+  async remove(scope) {
+    if (this.deleting || this.loading) return;
+    var self = this;
+    var list = this.deletable(scope);
+    if (!list.length) return;
+    var trash = this.mode === 'trash';
+    var age = this.days ? ' older than ' + this.days + ' days' : '';
+    var kept = this.keptIn(scope);
+    var agreed = await window.nativeConfirm({
+      title: (trash ? 'Move ' : 'Delete ') + this.scopeName(scope) + age + (trash ? ' to the Trash?' : '?'),
+      message: 'Removes ' + this.countOf(list) + ', ' + aboutSize(this.bytesOf(list), !list.some(function(i) { return !i.measured; })) + ': ' + this.breakdown(list) + '. '
+        + (kept ? kept + (kept === 1 ? ' item is' : ' items are') + ' in use, protected or hold a Git repository, and will be kept. ' : '')
+        + (trash ? 'The space comes back when you empty the Trash.' : 'There is no undo. Sign-ins, settings and memory are not touched.'),
+      confirmLabel: trash ? 'Move to Trash' : 'Delete',
+      destructive: true,
+    });
+    if (!agreed || this.deleting) return;
+    this.deleting = scope;
+    var ids = list.map(function(item) { return item.id; });
+    var run = newRunId();
+    var size = this.batch;
+    try {
+      await trackRemoval({
+        title: (trash ? 'Moving ' : 'Deleting ') + this.scopeName(scope) + '…',
+        finished: 'AI session data removed',
+        target: 'AI Sessions',
+        trash: trash,
+        total: ids.length,
+      }, async function(advance) {
+        var total = { succeeded: [], failed: [], skipped: [], freedBytes: 0 };
+        for (var at = 0; at < ids.length; at += size) {
+          var part = ids.slice(at, at + size);
+          try {
+            var result = await postJson('/api/ai-sessions-delete', { ids: part, mode: trash ? 'trash' : 'permanent', run: run });
+            total.succeeded = total.succeeded.concat(result.succeeded || []);
+            total.failed = total.failed.concat(result.failed || []);
+            total.skipped = total.skipped.concat(result.skipped || []);
+            total.freedBytes += result.freedBytes || 0;
+            var gone = {};
+            (result.succeeded || []).forEach(function(id) { gone[id] = true; });
+            self.items = self.items.filter(function(item) { return !gone[item.id]; });
+          }
+          catch (error) {
+            total.failed.push({ path: self.countOf(part), error: errorText(error) });
+          }
+          advance(Math.min(at + size, ids.length), { freedBytes: total.freedBytes });
+        }
+        return total;
+      });
+    }
+    catch (error) { this.deleting = ''; }
+    this.deleting = '';
+    this.load(true);
+  }
+}">
+
+<div class='main-header'>
+  <div class='main-title'>AI Sessions</div>
+  <div class='main-subtitle'>Chats, work folders and images that AI coding tools keep on this computer</div>
+</div>
+
+<div class='main-content'>
+  <div class='filter-row' role='group' aria-label='Age'>
+    <button class='btn btn-sm' :class="days === 0 ? 'btn-active' : ''" :aria-pressed='days === 0' @click='days = 0'>Any age</button>
+    <button class='btn btn-sm' :class="days === 7 ? 'btn-active' : ''" :aria-pressed='days === 7' @click='days = 7'>Over 7 days</button>
+    <button class='btn btn-sm' :class="days === 30 ? 'btn-active' : ''" :aria-pressed='days === 30' @click='days = 30'>Over 30 days</button>
+    <button class='btn btn-sm' :class="days === 90 ? 'btn-active' : ''" :aria-pressed='days === 90' @click='days = 90'>Over 90 days</button>
+  </div>
+
+  <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap;'>
+    <button class='btn btn-danger btn-icon' :aria-busy="deleting === 'all'" :disabled="loading || !!deleting || deletable('all').length === 0" @click="remove('all')">
+      <span :class="deleting ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
+      <span x-text="deleting ? 'Deleting…' : 'Delete All · ' + sizeOf(deletable('all'))">Delete All</span>
+    </button>
+    <select class='search-box' style='width: auto; margin-left: auto;' x-model='mode' :disabled='!!deleting' aria-label='How to delete'>
+      <option value='permanent'>Delete for good</option>
+      <option value='trash'>Move to Trash</option>
+    </select>
+    <button class='btn btn-icon btn-sm' data-rescan @click='load(true)' :aria-busy='loading' :disabled='loading || !!deleting'>
+      <span class='i-f7-arrow-2-circlepath rescan-icon' aria-hidden='true'></span>
+      <span x-text="loading ? 'Scanning…' : 'Rescan'">Rescan</span>
+    </button>
+  </div>
+
+  <div class='sc-err' role='alert' x-show='scanError' x-cloak>
+    <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+    <span x-text='scanError'></span>
+    <button type='button' class='btn btn-sm' style='margin-left: auto;' :disabled='loading' @click='load(true)'>Try Again</button>
+  </div>
+
+  <div class='tbl-wrap'>
+    <div class='tbl-bar'>
+      <div>
+        <span class='tbl-title'>AI Tools</span>
+        <span class='tbl-count' x-show='loaded' x-cloak><span x-text="countOf(items)">0 items</span> &middot; <span x-text='sizeOf(items)'>0 B</span></span>
+      </div>
+    </div>
+    <div class='tbl-live-strip' role='status' x-show='loading' x-cloak>
+      <span class='tbl-live-dot' aria-hidden='true'></span>
+      <span>Measuring sessions and work folders…</span>
+    </div>
+    <table style='table-layout: fixed;' x-show='items.length > 0' x-cloak>
+      <thead>
+        <tr>
+          <th>Data</th>
+          <th style='width: 140px;'>Items</th>
+          <th style='width: 110px;'>Size</th>
+          <th style='width: 190px;'>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <template x-for='row in rows()' :key='row.key'>
+          <tr :data-kind='row.kind'>
+            <td :style="row.kind === 'tool' ? '' : row.kind === 'group' ? 'padding-left: 28px;' : 'padding-left: 48px;'">
+              <div class='item-row'><span class='item-name' :style="row.kind === 'tool' ? 'font-weight: 600;' : ''" x-text='row.name' :title='row.name'></span></div>
+              <div style='color: var(--secondary); font-size: 11px;' x-show='row.detail' x-text='row.detail'></div>
+            </td>
+            <td class='num-cell' x-text='rowCount(row)'></td>
+            <td class='num-cell' x-text='rowSize(row)'></td>
+            <td class='action-cell'>
+              <button class='btn btn-sm' x-show="row.kind === 'group'" :aria-expanded='open === row.key' :aria-label="(open === row.key ? 'Hide ' : 'Show ') + scopeName(row.scope)" @click='toggleOpen(row.key)' x-text="open === row.key ? 'Hide' : 'Show'">Show</button>
+              <button class='btn btn-sm' x-show="row.kind === 'tool' || !row.kept" :disabled='loading || !!deleting || deletable(row.scope).length === 0' :aria-label="'Delete ' + scopeName(row.scope)" @click='remove(row.scope)' x-text="row.kind === 'tool' ? 'Delete All…' : 'Delete…'">Delete…</button>
+            </td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+    <div x-cloak x-show='loaded && !loading && items.length === 0' class='empty-state'>
+      <span class='empty-mark' data-kind='clear'><span class='i-f7-checkmark-alt' aria-hidden='true'></span></span>
+      <strong class='empty-title'>No AI session data found</strong>
+      <p class='empty-body'>Codex, Claude Code, Cursor, Gemini CLI and Copilot CLI have nothing stored here.</p>
+    </div>
+  </div>
+  <p style='margin-top: var(--space-3); color: var(--secondary); font-size: 12px;'>
+    Sessions in use and folders holding a Git repository are kept. Git worktrees made by AI tools are in <a href='/app/disk'>Disk Usage</a>.
+  </p>
+</div>
+</div>
+@endsection

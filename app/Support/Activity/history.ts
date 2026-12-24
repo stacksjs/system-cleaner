@@ -186,10 +186,10 @@ export function trackActivity(action: string, handler: Handler): Handler {
       if (details.manualFlag && body?.[details.manualFlag] !== true) return handler(req)
       if (action === 'disk-scan' && body?.backgroundRefresh === true) source = 'automatic'
     }
-    if (action === 'clean-dir') {
+    if (action === 'clean-dir' || action === 'ai-sessions-delete') {
       const body = await req.clone().json().catch(() => ({})) as { run?: unknown, source?: unknown }
       if (isRunId(body.run))
-        return trackRun(body.run, body.source === 'developer' ? 'clean-developer' : 'clean-dirs', req, handler)
+        return trackRun(body.run, action !== 'clean-dir' ? action : body.source === 'developer' ? 'clean-developer' : 'clean-dirs', req, handler)
     }
     const id = await start('action', action, source)
     try {

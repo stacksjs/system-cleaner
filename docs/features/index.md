@@ -15,6 +15,7 @@ it changes anything, and reports removed, skipped and failed separately.
 | [Disk Analyzer](./disk-analyzer.md) | An interactive map of where the space actually went |
 | [Large Files](./large-files.md) | The biggest individual items, with bulk selection and a protect list |
 | [Duplicates](./duplicates.md) | Byte-for-byte identical files, verified by a full content hash |
+| [AI Sessions](./ai-sessions.md) | Chats, work folders and logs left by Codex, Claude Code and other coding tools |
 | [Applications](./applications.md) | Everything installed, what it takes up, and what it leaves behind when it goes |
 
 ## Keeping it clean

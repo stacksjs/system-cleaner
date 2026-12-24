@@ -106,4 +106,7 @@ export const RUNTIME_ICON_CLASSES: string[] = [
   // The App Store edition's home folder panel and Overview banner, which
   // platform-gate.ts writes into the page at runtime.
   'i-f7-folder-badge-person-crop',
+
+  // AI Sessions row in the section panels
+  'i-f7-chat-bubble-2-fill',
 ]

@@ -21,6 +21,7 @@ export const activityActions: Record<string, ActivityAction> = {
   'delete-path': { label: 'Delete an item from Disk Usage', category: 'Cleanup' },
   'clean-dir': { label: 'Clean a folder', category: 'Cleanup' },
   'clean-dirs': { label: 'Run Quick Clean', category: 'Cleanup' },
+  'ai-sessions-delete': { label: 'Delete AI session data', category: 'Cleanup' },
   'clean-developer': { label: 'Clean developer junk', category: 'Cleanup' },
   'bulk-delete': { label: 'Remove selected items', category: 'Cleanup' },
   'delete-similar': { label: 'Remove similar images', category: 'Cleanup' },

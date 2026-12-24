@@ -22,13 +22,15 @@ downloaded models, and **Select All Safe** leaves them alone.
 
 ## Reclaiming real space
 
-When Quick Clean is not enough, the space is usually in one of four places, and
+When Quick Clean is not enough, the space is usually in one of five places, and
 each has a screen:
 
 - **Disk Usage** — an interactive sunburst of where it actually went. Start here
   when you do not yet know.
 - **Large Files** — the biggest individual items, with bulk selection.
 - **Duplicates** — files that are identical byte for byte, keeping one of each.
+- **AI Sessions** — chats, work folders and logs from Codex, Claude Code and
+  other coding tools, by age or all at once.
 - **Applications** — everything installed, what it takes up, and everything it
   leaves behind when it goes.
 
