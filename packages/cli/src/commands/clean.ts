@@ -1,9 +1,10 @@
 import type { CLI } from '@stacksjs/clapp'
 import type { CleanResult, CleanTarget } from '@system-cleaner/clean'
-import { cleanTargets, dedupeNestedPaths, getCleanTargets, scanExistingTargets } from '@system-cleaner/clean'
+import process from 'node:process'
+import { cleanTargets, dedupeNestedPaths, getCategories, getCleanTargets, scanExistingTargets } from '@system-cleaner/clean'
 import { formatBytes } from '@system-cleaner/core'
 import { databasePath, loadProtection, recordHistory } from '../support/app-data'
-import { createUi } from '../support/ui'
+import { CliError, createUi } from '../support/ui'
 
 export interface CleanRun {
   results: CleanResult[]
@@ -47,6 +48,20 @@ export async function cleanUnprotected(
   return run
 }
 
+/** The category asked for. A misspelt one used to report that there was nothing to clean. */
+export function knownCategory(category: string): string {
+  const known = getCategories()
+  if (!known.includes(category))
+    throw new CliError(`Unknown category: ${category}. Use one of ${known.join(', ')}.`)
+  return category
+}
+
+/** Targets that were tried and not cleaned. One that only sudo can clean was never tried. */
+export function failedCleans(results: CleanResult[], targets: CleanTarget[]): CleanResult[] {
+  const needsSudo = new Set(targets.filter(target => target.requiresSudo).map(target => target.id))
+  return results.filter(result => !result.success && !needsSudo.has(result.targetId))
+}
+
 export function registerCleanCommand(app: CLI): void {
   app.command('clean', 'Deep clean caches, logs, browser data, and temporary files')
     .option('-c, --category <category>', 'Filter by category (cache, log, browser, developer, system, application, trash, homebrew)')
@@ -67,7 +82,7 @@ export function registerCleanCommand(app: CLI): void {
       if (options.browser) categories = ['browser']
       else if (options.developer) categories = ['developer']
       else if (options.system) categories = ['system', 'log']
-      else if (options.category) categories = [options.category]
+      else if (options.category) categories = [knownCategory(options.category)]
 
       const targets = getCleanTargets(categories)
 
@@ -135,7 +150,9 @@ export function registerCleanCommand(app: CLI): void {
         dryRun: options.dryRun,
         onProgress: id => s.message(`Cleaning ${id}...`),
       })
-      s.stop(`${options.dryRun ? 'Checked' : 'Cleaned'} ${result.results.length} items`)
+      s.stop(`${options.dryRun ? 'Checked' : 'Cleaned'} ${result.results.filter(r => r.success).length} of ${result.results.length} items`)
+      if (failedCleans(result.results, selectedTargets).length > 0)
+        process.exitCode = 1
 
       // Report results
       for (const r of result.results) {
