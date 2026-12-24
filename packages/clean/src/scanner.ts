@@ -110,6 +110,11 @@ export async function scanTargets(
   return results.sort((a, b) => b.sizeBytes - a.sizeBytes)
 }
 
+/** Too slow to size is not empty. Those folders are rarely the small ones. */
+export function hasSomethingToClean(result: Pick<CleanScanResult, 'exists' | 'sizeBytes' | 'unmeasured'>): boolean {
+  return result.exists && (result.sizeBytes > 0 || result.unmeasured === true)
+}
+
 /**
  * Scan targets and return only those that exist and have data
  */
@@ -118,5 +123,5 @@ export async function scanExistingTargets(
   onProgress?: (completed: number, total: number, current: string) => void,
 ): Promise<CleanScanResult[]> {
   const all = await scanTargets(targets, onProgress)
-  return all.filter(r => r.exists && r.sizeBytes > 0)
+  return all.filter(hasSomethingToClean)
 }

@@ -246,6 +246,16 @@ export interface MaintenanceRunResult {
 }
 
 /**
+ * `killall Finder` writes nothing and exits 0; `plutil -lint` exits non-zero
+ * when it finds a bad file, which is a successful *check*. The exit code alone
+ * is not the answer for either, so a task that produced output is treated as
+ * having run. One stopped at the deadline did not finish.
+ */
+export function taskFinished(result: { ok: boolean, stdout: string, timedOut?: boolean }): boolean {
+  return result.ok || (!result.timedOut && result.stdout.length > 0)
+}
+
+/**
  * Run one maintenance task.
  *
  * A `sudo` task is refused rather than attempted: `exec` has no terminal, so
@@ -291,11 +301,7 @@ export async function runMaintenanceTask(id: string): Promise<MaintenanceRunResu
   return {
     id: task.id,
     name: task.name,
-    // `killall Finder` writes nothing and exits 0; `plutil -lint` exits
-    // non-zero when it finds a bad file, which is a successful *check*. The
-    // exit code alone is not the answer for either, so a task that produced
-    // output is treated as having run.
-    success: result.ok || result.stdout.length > 0,
+    success: taskFinished(result),
     needsSudo: false,
     output: (result.stdout || '').slice(0, 4000),
     error: result.ok ? undefined : (result.stderr || '').slice(0, 500) || undefined,
@@ -304,7 +310,7 @@ export async function runMaintenanceTask(id: string): Promise<MaintenanceRunResu
 }
 
 /** Run a cmd.exe command line, without a shell wrapper in between. */
-async function runThroughCmd(command: string): Promise<{ ok: boolean, stdout: string, stderr: string }> {
+async function runThroughCmd(command: string): Promise<{ ok: boolean, stdout: string, stderr: string, timedOut?: boolean }> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const proc = Bun.spawn(['cmd.exe', '/d', '/c', command], {
@@ -334,7 +340,7 @@ async function runThroughCmd(command: string): Promise<{ ok: boolean, stdout: st
       collected.catch(() => {})
       void (proc.stdout as ReadableStream<Uint8Array>).cancel().catch(() => {})
       void (proc.stderr as ReadableStream<Uint8Array>).cancel().catch(() => {})
-      return { ok: false, stdout: '', stderr: 'timed out after 120000ms' }
+      return { ok: false, stdout: '', stderr: 'timed out after 120000ms', timedOut: true }
     }
     return settled
   }

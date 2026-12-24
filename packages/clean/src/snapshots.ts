@@ -156,22 +156,23 @@ interface DiskutilSnapshot {
  * whose indented tree would need a parser of its own and has changed shape
  * between releases. A mount point `diskutil` does not recognise prints
  * `Could not find disk for ...` and still exits 0, so the JSON parse failing
- * is a normal outcome here and not an error worth surfacing.
+ * is a normal outcome for one volume. It answers null, so that no volume
+ * answering is not reported as a Mac without snapshots.
  */
-async function snapshotsOnVolume(volume: string): Promise<LocalSnapshot[]> {
+async function snapshotsOnVolume(volume: string): Promise<LocalSnapshot[] | null> {
   const result = await exec(
     `diskutil apfs listSnapshots -plist ${shellEscape(volume)} 2>/dev/null | plutil -convert json -o - - 2>/dev/null`,
     { timeout: 20_000 },
   )
   if (!result.ok || !result.stdout.trim())
-    return []
+    return null
 
   let parsed: { Snapshots?: unknown }
   try {
     parsed = JSON.parse(result.stdout)
   }
   catch {
-    return []
+    return null
   }
 
   if (!Array.isArray(parsed.Snapshots))
@@ -247,12 +248,21 @@ export async function listLocalSnapshots(): Promise<LocalSnapshotScan> {
     timeMachineDates(),
   ])
 
+  if (perVolume.every(found => found === null)) {
+    return {
+      snapshots: [],
+      volumes: [],
+      unavailable: true,
+      reason: 'macOS did not answer when asked for its snapshots. Try again in a moment.',
+    }
+  }
+
   // The same snapshot can be reported on both mount points of one volume
   // group. UUID is the identity; the first volume to report it keeps it.
   const seen = new Set<string>()
   const snapshots: LocalSnapshot[] = []
   for (const found of perVolume) {
-    for (const snapshot of found) {
+    for (const snapshot of found ?? []) {
       const key = snapshot.uuid || `${snapshot.volume}:${snapshot.name}`
       if (seen.has(key))
         continue
