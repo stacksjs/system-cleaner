@@ -441,11 +441,9 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
 
       hashBuffer ??= Buffer.allocUnsafe(1024 * 1024)
       const byHash = new Map<string, Candidate[]>()
-      let timedOut = false
       for (const candidate of bucket) {
         if (Date.now() > deadline) {
           truncated = true
-          timedOut = true
           break
         }
         const hashed = fullHash(candidate.path, hashBuffer, deadline, () => {
@@ -457,7 +455,6 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
         })
         if (hashed.timedOut) {
           truncated = true
-          timedOut = true
           break
         }
         if (!hashed.hash)
@@ -475,9 +472,7 @@ export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateSca
         }
       }
 
-      if (timedOut)
-        break
-
+      // Files hashed before the time ran out are still proven copies.
       for (const [hash, identical] of byHash) {
         if (identical.length < 2)
           continue
