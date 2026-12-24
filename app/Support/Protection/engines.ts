@@ -15,7 +15,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
-import { execFile, HOME, isMacOS, TtlCache } from '@system-cleaner/core'
+import { execFile, HOME, isMacOS, isWindows, TtlCache } from '@system-cleaner/core'
 
 export interface AntivirusEngineStatus {
   available: boolean
@@ -383,6 +383,8 @@ export function parseHostAuditJson(stdout: string, version: string | null, durat
   if (start < 0 || end <= start) return null
   try {
     const raw = JSON.parse(stdout.slice(start, end + 1)) as Record<string, unknown>
+    // No score is no answer. It must never read as a perfect one.
+    if (typeof raw.score !== 'number' || !Number.isFinite(raw.score)) return null
     const rawFindings = Array.isArray(raw.findings) ? raw.findings : []
     const findings: HostAuditFinding[] = rawFindings
       .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
@@ -395,7 +397,7 @@ export function parseHostAuditJson(stdout: string, version: string | null, durat
         remediation: String(item.remediation ?? ''),
       }))
     return {
-      score: typeof raw.score === 'number' && Number.isFinite(raw.score) ? raw.score : 100,
+      score: raw.score,
       label: typeof raw.label === 'string' ? raw.label : 'unknown',
       highest: typeof raw.highest === 'string' ? raw.highest : 'none',
       findings,
@@ -440,7 +442,9 @@ function isAllowedScanPath(candidate: string): string | null {
   const resolved = path.resolve(expandHome(candidate))
   const homePrefix = HOME.endsWith(path.sep) ? HOME : HOME + path.sep
   const appsPrefix = '/Applications/'
-  if (resolved !== HOME && !resolved.startsWith(homePrefix) && resolved !== '/Applications' && !resolved.startsWith(appsPrefix))
+  // `/Volumes/<name>`: a borrowed USB stick is what most needs scanning.
+  const onVolume = !isWindows && /^\/Volumes\/[^/]+/.test(resolved)
+  if (resolved !== HOME && !resolved.startsWith(homePrefix) && resolved !== '/Applications' && !resolved.startsWith(appsPrefix) && !onVolume)
     return null
   try {
     fs.statSync(resolved)
@@ -515,7 +519,7 @@ export async function runMalwareScan(
   const rawTarget = (requestedPath || path.join(HOME, 'Downloads')).trim()
   const targetPath = isAllowedScanPath(rawTarget)
   if (!targetPath)
-    return { ok: false, error: 'Choose an existing folder or file inside your home folder or /Applications.' }
+    return { ok: false, error: 'Choose an existing folder or file inside your home folder, /Applications or an external drive.' }
 
   const dbs = findSignatureDatabases()
   const dbPath = options.dbPath && dbs.includes(path.resolve(options.dbPath))
@@ -524,7 +528,7 @@ export async function runMalwareScan(
   if (!dbPath)
     return { ok: false, error: 'No signature database was found. Install Guardian or sync definitions to enable malware scans.' }
 
-  const timeoutMs = Math.min(60_000, Math.max(3_000, options.timeoutMs ?? 25_000))
+  const timeoutMs = Math.min(240_000, Math.max(3_000, options.timeoutMs ?? 120_000))
   const t0 = Date.now()
   const res = await execFile(
     [cliPath, 'scan', '--db', dbPath, '--allow-unsigned', '--json', targetPath],
