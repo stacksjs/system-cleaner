@@ -1,5 +1,35 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.4.3...v1.4.4)
+
+## ✨ Features
+
+- **cleanup**: add an AI Sessions screen ([917ddb0](https://github.com/stacksjs/system-cleaner/commit/917ddb0)) _(by Chris)_
+
+## 🐛 Bug Fixes
+
+- **ci,ui**: fix Windows test failures and polish AI Sessions screen ([36030cd](https://github.com/stacksjs/system-cleaner/commit/36030cd)) _(by glennmichael123)_
+- **activity**: do not list a bug report that was never sent as failed ([b6a066d](https://github.com/stacksjs/system-cleaner/commit/b6a066d)) _(by Chris)_
+- **ui**: add space between paired buttons in table rows ([fa81347](https://github.com/stacksjs/system-cleaner/commit/fa81347)) _(by Chris)_
+- **a11y**: label the search fields, hour picker and command palette ([52bf790](https://github.com/stacksjs/system-cleaner/commit/52bf790)) _(by Chris)_
+- **maintenance**: say when the task list could not load ([e5afa42](https://github.com/stacksjs/system-cleaner/commit/e5afa42)) _(by Chris)_
+- **cleanup**: clean the folders inside one that was refused ([33d4405](https://github.com/stacksjs/system-cleaner/commit/33d4405)) _(by Chris)_
+- **cache**: drop figures a clean or protection change made stale ([5b42d29](https://github.com/stacksjs/system-cleaner/commit/5b42d29)) _(by Chris)_
+- **cli**: fail clean on an unknown category or a failed target ([60eed80](https://github.com/stacksjs/system-cleaner/commit/60eed80)) _(by Chris)_
+- **clean**: stop reporting unfinished work as done ([f93a9d0](https://github.com/stacksjs/system-cleaner/commit/f93a9d0)) _(by Chris)_
+- **clean**: respect protected paths in every cleaner ([dfa60fe](https://github.com/stacksjs/system-cleaner/commit/dfa60fe)) _(by Chris)_
+- **privacy**: clear Terminal's per-window shell history too ([3be9f20](https://github.com/stacksjs/system-cleaner/commit/3be9f20)) _(by Chris)_
+- **clean**: keep Claude Code and Codex sessions that are in use ([afe051f](https://github.com/stacksjs/system-cleaner/commit/afe051f)) _(by Chris)_
+
+## ✅ Tests
+
+- **clean**: retry the disk-wide free space measurement ([320d3f3](https://github.com/stacksjs/system-cleaner/commit/320d3f3)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+- _glennmichael123_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.4.2...v1.4.3)
 
 ## 🐛 Bug Fixes
