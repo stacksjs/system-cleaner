@@ -385,7 +385,17 @@ async function doCleanSelected() {
           }
           if (!result.success) failures.push({ path: t.path, error: (result.errors || []).join('; ') || result.error || 'Could not clean this category.' });
         }
-        catch (error) { failures.push({ path: t.path, error: error.message }); }
+        catch (error) {
+          failures.push({ path: t.path, error: error.message });
+          // Refused as a whole, usually for one protected folder inside it. The
+          // selected folders beneath it can still be cleaned one by one.
+          if (covered.length > 0) {
+            var beneath = _partitionNestedTargets(covered);
+            Object.assign(partitioned.coveredByRoot, beneath.coveredByRoot);
+            queue = queue.concat(beneath.roots);
+            groupIds = [t.id];
+          }
+        }
         finally {
           window.__cleanupBatchIds = groupIds;
           _exec('clearCleaningMany(window.__cleanupBatchIds)');
