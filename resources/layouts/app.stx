@@ -1033,6 +1033,7 @@ const localAgent = isLocalAgent()
     .badge-gray { background: color-mix(in srgb, var(--tertiary) 12%, transparent); color: var(--secondary); }
     .badge-blue { background: color-mix(in srgb, var(--accent) 12%, transparent); color: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
     .action-cell { min-width: 88px; white-space: nowrap; }
+    .action-cell > .btn:not(:last-child) { margin-right: var(--space-2); }
 
     .btn { padding: 5px var(--space-3); border: .5px solid var(--line); border-radius: 7px; background: var(--surface-soft); color: var(--ink); cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; box-shadow: 0 .5px 1px rgb(0 0 0 / .05); transition: background .1s, border-color .1s, opacity .12s; }
     .btn:hover { background: var(--pressed); }
