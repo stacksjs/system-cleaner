@@ -16,6 +16,10 @@
   - `deletable` is the one definition of what a button removes: the items in
     reach of the age filter that the server did not mark `kept`. Sizes, counts,
     the confirmation and the request all come from it.
+  - The age filter decides what gets deleted, not only what is listed. So every
+    place that acts on it says `last used over N days ago` in full: the choices,
+    the sentence under them, each count, and the confirmation. The server checks
+    the age again, because a session can be reopened after the scan.
   - `rows` is one flat list because the table draws tools, kinds and items as
     sibling rows.
 -->
@@ -25,6 +29,9 @@
   items: [],
   batch: 25,
   days: 0,
+  ages: [0, 7, 14, 30, 90],
+  sortBy: 'size',
+  stopping: false,
   mode: 'permanent',
   open: '',
   deleting: '',
@@ -52,7 +59,37 @@
     this.loading = false;
   },
 
-  inReach(item) { return this.days === 0 || Date.now() - item.modifiedAt >= this.days * 86400000; },
+  oldEnough(item, days) { return days === 0 || Date.now() - item.modifiedAt >= days * 86400000; },
+  inReach(item) { return this.oldEnough(item, this.days); },
+  setDays(days) { this.days = days; },
+  ageLabel(days) { return days === 0 ? 'Any time' : 'Over ' + days + ' days ago'; },
+  ageSize(days) {
+    var self = this;
+    var list = this.items.filter(function(item) { return !item.kept && self.oldEnough(item, days); });
+    return list.length ? this.sizeOf(list) : 'None';
+  },
+  usedPhrase() { return this.days ? ' last used over ' + this.days + ' days ago' : ''; },
+  mainLabel() {
+    var trash = this.mode === 'trash';
+    if (this.deleting) return trash ? 'Moving…' : 'Deleting…';
+    var verb = trash ? 'Move ' : 'Delete ';
+    var list = this.deletable('all');
+    if (!list.length) return verb + (this.days ? 'sessions' + this.usedPhrase() : 'all');
+    return verb + (this.days ? '' : 'all ') + this.countOf(list.length) + this.usedPhrase() + ' · ' + this.sizeOf(list);
+  },
+  dateOf(time) { return new Date(time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); },
+  newerCount() {
+    var self = this;
+    return this.items.filter(function(item) { return !self.inReach(item); }).length;
+  },
+  ageSummary() {
+    if (!this.days) return 'Deletes sessions of any age, including ones you used today.';
+    var before = this.dateOf(Date.now() - this.days * 86400000);
+    var newer = this.newerCount();
+    if (!this.deletable('all').length) return 'Nothing to delete here was last used over ' + this.days + ' days ago (before ' + before + ').';
+    return 'Deletes only what you last used over ' + this.days + ' days ago (before ' + before + '). '
+      + (newer ? this.countOf(newer) + ' used since then ' + (newer === 1 ? 'stays.' : 'stay.') : 'Nothing has been used since then.');
+  },
   toolOf(groupId) { var group = this.groups.find(function(g) { return g.id === groupId; }); return group ? group.tool : ''; },
   itemsIn(scope) {
     var self = this;
@@ -64,10 +101,13 @@
     var self = this;
     return this.itemsIn(scope).filter(function(item) { return !item.kept && self.inReach(item); });
   },
-  keptIn(scope) { return this.itemsIn(scope).filter(function(item) { return item.kept; }).length; },
+  keptIn(scope) {
+    var self = this;
+    return this.itemsIn(scope).filter(function(item) { return item.kept && self.inReach(item); }).length;
+  },
   bytesOf(list) { return list.reduce(function(sum, item) { return sum + (item.bytes || 0); }, 0); },
   sizeOf(list) { return formatMeasured(this.bytesOf(list), !list.some(function(item) { return !item.measured; })); },
-  countOf(list) { return list.length + (list.length === 1 ? ' item' : ' items'); },
+  countOf(count) { return count.toLocaleString() + (count === 1 ? ' item' : ' items'); },
 
   rows() {
     var self = this;
@@ -80,20 +120,34 @@
         if (group.tool !== tool || !all.length) return;
         out.push({ key: group.id, scope: group.id, kind: 'group', name: group.label, detail: group.detail, kept: '' });
         if (self.open !== group.id) return;
-        all.filter(function(item) { return self.inReach(item); }).slice(0, 200).forEach(function(item) {
-          out.push({ key: item.id, scope: item.id, kind: 'item', name: item.name, detail: item.kept || self.when(item), kept: item.kept });
+        var shown = all.filter(function(item) { return self.inReach(item); });
+        if (self.sortBy === 'oldest') shown.sort(function(a, b) { return a.modifiedAt - b.modifiedAt; });
+        shown.slice(0, 200).forEach(function(item) {
+          out.push({ key: item.id, scope: item.id, kind: 'item', name: item.name, detail: self.itemDetail(item), kept: item.kept, path: item.path });
         });
+        if (!shown.length) out.push({ key: group.id + ':none', scope: '', kind: 'note', name: 'Nothing here was last used over ' + self.days + ' days ago.', detail: '', kept: '' });
+        if (shown.length > 200) out.push({ key: group.id + ':more', scope: '', kind: 'note', name: 'Showing 200 of ' + shown.length.toLocaleString() + '. Delete on the row above takes them all.', detail: '', kept: '' });
       });
     });
     return out;
   },
-  rowSize(row) { return this.sizeOf(row.kept ? this.itemsIn(row.scope) : this.deletable(row.scope)); },
+  rowSize(row) { return row.kind === 'note' ? '' : this.sizeOf(row.kept ? this.itemsIn(row.scope) : this.deletable(row.scope)); },
   rowCount(row) {
-    if (row.kind === 'item') return '';
-    var kept = this.keptIn(row.scope);
-    return this.countOf(this.deletable(row.scope)) + (kept ? ', ' + kept + ' kept' : '');
+    if (row.kind === 'item' || row.kind === 'note') return '';
+    var going = this.deletable(row.scope).length;
+    var all = this.itemsIn(row.scope).length;
+    return going === all ? this.countOf(all) : (going ? going.toLocaleString() : 'None') + ' of ' + this.countOf(all);
   },
-  when(item) { return 'Last used ' + new Date(item.modifiedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); },
+  rowKept(row) {
+    var kept = row.kind === 'tool' || row.kind === 'group' ? this.keptIn(row.scope) : 0;
+    return kept ? kept + ' in use or protected' : '';
+  },
+  when(item) {
+    var days = Math.floor((Date.now() - item.modifiedAt) / 86400000);
+    return 'Last used ' + (days < 1 ? 'in the last 24 hours' : days === 1 ? '1 day ago' : days + ' days ago') + ' (' + this.dateOf(item.modifiedAt) + ')';
+  },
+  itemDetail(item) { return [item.kept ? 'Kept: ' + item.kept : '', this.when(item), homePath(item.project || '')].filter(Boolean).join(' · '); },
+  reveal(path) { window.revealPath(path); },
   toggleOpen(id) { this.open = this.open === id ? '' : id; },
 
   scopeName(scope) {
@@ -118,18 +172,22 @@
     var list = this.deletable(scope);
     if (!list.length) return;
     var trash = this.mode === 'trash';
-    var age = this.days ? ' older than ' + this.days + ' days' : '';
+    var days = this.days;
+    var age = this.usedPhrase();
+    var newer = this.itemsIn(scope).filter(function(item) { return !self.inReach(item); }).length;
     var kept = this.keptIn(scope);
     var agreed = await window.nativeConfirm({
       title: (trash ? 'Move ' : 'Delete ') + this.scopeName(scope) + age + (trash ? ' to the Trash?' : '?'),
-      message: 'Removes ' + this.countOf(list) + ', ' + aboutSize(this.bytesOf(list), !list.some(function(i) { return !i.measured; })) + ': ' + this.breakdown(list) + '. '
+      message: 'Removes ' + this.countOf(list.length) + ', ' + aboutSize(this.bytesOf(list), !list.some(function(i) { return !i.measured; })) + ': ' + this.breakdown(list) + '. '
+        + (days ? 'Last used before ' + this.dateOf(Date.now() - days * 86400000) + '. ' + (newer ? this.countOf(newer) + ' used since then will stay. ' : '') : scope === 'all' || this.tools[scope] ? 'This includes recent sessions. ' : '')
         + (kept ? kept + (kept === 1 ? ' item is' : ' items are') + ' in use, protected or hold a Git repository, and will be kept. ' : '')
         + (trash ? 'The space comes back when you empty the Trash.' : 'There is no undo. Sign-ins, settings and memory are not touched.'),
-      confirmLabel: trash ? 'Move to Trash' : 'Delete',
+      confirmLabel: trash ? 'Move to Trash' : 'Delete ' + this.countOf(list.length),
       destructive: true,
     });
     if (!agreed || this.deleting) return;
     this.deleting = scope;
+    this.stopping = false;
     var ids = list.map(function(item) { return item.id; });
     var run = newRunId();
     var size = this.batch;
@@ -142,10 +200,10 @@
         total: ids.length,
       }, async function(advance) {
         var total = { succeeded: [], failed: [], skipped: [], freedBytes: 0 };
-        for (var at = 0; at < ids.length; at += size) {
+        for (var at = 0; at < ids.length && !self.stopping; at += size) {
           var part = ids.slice(at, at + size);
           try {
-            var result = await postJson('/api/ai-sessions-delete', { ids: part, mode: trash ? 'trash' : 'permanent', run: run });
+            var result = await postJson('/api/ai-sessions-delete', { ids: part, mode: trash ? 'trash' : 'permanent', run: run, unusedDays: days });
             total.succeeded = total.succeeded.concat(result.succeeded || []);
             total.failed = total.failed.concat(result.failed || []);
             total.skipped = total.skipped.concat(result.skipped || []);
@@ -155,7 +213,7 @@
             self.items = self.items.filter(function(item) { return !gone[item.id]; });
           }
           catch (error) {
-            total.failed.push({ path: self.countOf(part), error: errorText(error) });
+            total.failed.push({ path: self.countOf(part.length), error: errorText(error) });
           }
           advance(Math.min(at + size, ids.length), { freedBytes: total.freedBytes });
         }
@@ -164,6 +222,7 @@
     }
     catch (error) { this.deleting = ''; }
     this.deleting = '';
+    this.stopping = false;
     this.load(true);
   }
 }">
@@ -174,18 +233,25 @@
 </div>
 
 <div class='main-content'>
-  <div class='filter-row' role='group' aria-label='Age'>
-    <button class='btn btn-sm' :class="days === 0 ? 'btn-active' : ''" :aria-pressed='days === 0' @click='days = 0'>Any age</button>
-    <button class='btn btn-sm' :class="days === 7 ? 'btn-active' : ''" :aria-pressed='days === 7' @click='days = 7'>Over 7 days</button>
-    <button class='btn btn-sm' :class="days === 30 ? 'btn-active' : ''" :aria-pressed='days === 30' @click='days = 30'>Over 30 days</button>
-    <button class='btn btn-sm' :class="days === 90 ? 'btn-active' : ''" :aria-pressed='days === 90' @click='days = 90'>Over 90 days</button>
+  <div class='ai-age'>
+    <div class='ai-age-title' id='ai-age-title'>Delete sessions last used:</div>
+    <div class='filter-row' role='group' aria-labelledby='ai-age-title' aria-describedby='ai-age-summary'>
+      <template x-for='age in ages' :key='age'>
+        <button class='ai-age-choice btn' :class="days === age ? 'btn-active' : ''" :aria-pressed='days === age' :disabled='!!deleting' @click='setDays(age)'>
+          <span x-text='ageLabel(age)'></span>
+          <span class='ai-age-size' x-show='loaded' x-text='ageSize(age)'></span>
+        </button>
+      </template>
+    </div>
+    <p class='ai-age-summary' id='ai-age-summary' role='status' x-show='loaded && items.length > 0' x-cloak x-text='ageSummary()'></p>
   </div>
 
   <div style='display: flex; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center; flex-wrap: wrap;'>
     <button class='btn btn-danger btn-icon' :aria-busy="deleting === 'all'" :disabled="loading || !!deleting || deletable('all').length === 0" @click="remove('all')">
       <span :class="deleting ? 'i-f7-arrow-2-circlepath busy-spin' : 'i-f7-trash-fill'" aria-hidden='true'></span>
-      <span x-text="deleting ? 'Deleting…' : 'Delete All · ' + sizeOf(deletable('all'))">Delete All</span>
+      <span x-text='mainLabel()'>Delete all</span>
     </button>
+    <button class='btn' x-show='!!deleting' x-cloak :disabled='stopping' @click='stopping = true' x-text="stopping ? 'Stopping…' : 'Stop'">Stop</button>
     <select class='search-box' style='width: auto; margin-left: auto;' x-model='mode' :disabled='!!deleting' aria-label='How to delete'>
       <option value='permanent'>Delete for good</option>
       <option value='trash'>Move to Trash</option>
@@ -206,8 +272,12 @@
     <div class='tbl-bar'>
       <div>
         <span class='tbl-title'>AI Tools</span>
-        <span class='tbl-count' x-show='loaded' x-cloak><span x-text="countOf(items)">0 items</span> &middot; <span x-text='sizeOf(items)'>0 B</span></span>
+        <span class='tbl-count' x-show='loaded' x-cloak><span x-text='countOf(items.length)'>0 items</span> &middot; <span x-text='sizeOf(items)'>0 B</span> stored</span>
       </div>
+      <select class='search-box' style='width: auto;' x-model='sortBy' aria-label='Sort opened items'>
+        <option value='size'>Largest first</option>
+        <option value='oldest'>Last used longest ago</option>
+      </select>
     </div>
     <div class='tbl-live-strip' role='status' x-show='loading' x-cloak>
       <span class='tbl-live-dot' aria-hidden='true'></span>
@@ -217,9 +287,9 @@
       <thead>
         <tr>
           <th>Data</th>
-          <th style='width: 140px;'>Items</th>
+          <th style='width: 150px;'>To delete</th>
           <th style='width: 110px;'>Size</th>
-          <th style='width: 190px;'>Actions</th>
+          <th style='width: 170px;'>Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -248,16 +318,20 @@
           </tr>
         </template>
         <template x-for='row in rows()' :key='row.key'>
-          <tr :data-kind='row.kind' :data-native-path="row.kind === 'item' ? row.scope : null">
+          <tr :data-kind='row.kind' :data-native-path="row.path || null" :data-native-quicklook="row.path ? '1' : null">
             <td :style="row.kind === 'tool' ? '' : row.kind === 'group' ? 'padding-left: 28px;' : 'padding-left: 48px;'">
               <div class='item-row'><span class='item-name' :style="row.kind === 'tool' ? 'font-weight: 600;' : ''" x-text='row.name' :title='row.name'></span></div>
-              <div style='color: var(--secondary); font-size: 11px;' x-show='row.detail' x-text='row.detail'></div>
+              <div style='color: var(--secondary); font-size: 11px;' x-show='row.detail' x-text='row.detail' :title='row.detail'></div>
             </td>
-            <td class='num-cell' x-text='rowCount(row)'></td>
+            <td class='num-cell'>
+              <div x-text='rowCount(row)'></div>
+              <div style='color: var(--secondary); font-size: 11px;' x-show='rowKept(row)' x-text='rowKept(row)'></div>
+            </td>
             <td class='num-cell' x-text='rowSize(row)'></td>
             <td class='action-cell'>
               <button class='btn btn-sm' x-show="row.kind === 'group'" :aria-expanded='open === row.key' :aria-label="(open === row.key ? 'Hide ' : 'Show ') + scopeName(row.scope)" @click='toggleOpen(row.key)' x-text="open === row.key ? 'Hide' : 'Show'">Show</button>
-              <button class='btn btn-sm' x-show="row.kind === 'tool' || !row.kept" :disabled='loading || !!deleting || deletable(row.scope).length === 0' :aria-label="'Delete ' + scopeName(row.scope)" @click='remove(row.scope)' x-text="row.kind === 'tool' ? 'Delete All…' : 'Delete…'">Delete…</button>
+              <button class='btn btn-sm' x-show='!!row.path' :aria-label="'Reveal ' + row.name" @click='reveal(row.path)'>Reveal</button>
+              <button class='btn btn-sm' x-show="row.kind !== 'note' && !row.kept" :disabled='loading || !!deleting || deletable(row.scope).length === 0' :aria-label="'Delete ' + scopeName(row.scope) + usedPhrase()" :title="'Delete ' + scopeName(row.scope) + usedPhrase()" @click='remove(row.scope)' x-text="row.kind === 'tool' && days === 0 ? 'Delete All…' : 'Delete…'">Delete…</button>
             </td>
           </tr>
         </template>
@@ -274,4 +348,13 @@
   </p>
 </div>
 </div>
+
+<style>
+.ai-age { margin-bottom: var(--space-4); }
+.ai-age-title { margin-bottom: var(--space-2); font-size: 14px; font-weight: 600; }
+.ai-age .filter-row { margin-bottom: var(--space-2); }
+.ai-age-choice { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: var(--space-tight) var(--space-3); }
+.ai-age-size { color: var(--secondary); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.ai-age-summary { margin: 0; color: var(--ink); font-size: 12px; }
+</style>
 @endsection

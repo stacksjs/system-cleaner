@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import * as zlib from 'node:zlib'
 import { openClaudeSessions, SESSION_ACTIVE_MS } from '@system-cleaner/clean'
 import { execFile, HOME, isWithin, measureDirSize } from '@system-cleaner/core'
 import { bulkDelete, protectedPathSet } from './bulk-delete'
@@ -50,6 +51,10 @@ export interface AISessionItem {
   id: string
   group: string
   name: string
+  /** What Finder can show. `id` is not always a file: a Claude Code session is two. */
+  path: string
+  /** The folder the session worked in, or empty when it does not say. */
+  project: string
   modifiedAt: number
   bytes: number
   /** False when the folder was too slow to size and `bytes` is only a floor. */
@@ -57,6 +62,9 @@ export interface AISessionItem {
   /** Why it cannot be deleted, or empty when it can. */
   kept: string
 }
+
+/** The longest age filter a request may ask for: ten years. */
+export const MAX_UNUSED_DAYS = 3650
 
 /** One request deletes at most this many, so none outlives the connection. */
 export const AI_SESSION_BATCH = 25
@@ -198,6 +206,57 @@ const SOURCES: Source[] = [
 
 export const AI_SESSION_GROUPS = SOURCES.map(({ id, tool, label, detail }) => ({ id, tool, label, detail }))
 
+/** The start of a transcript. Codex compresses its older ones. */
+async function readHead(file: string): Promise<string> {
+  const packed = file.endsWith('.zst')
+  const handle = await fs.promises.open(file, 'r')
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(packed ? 65_536 : 196_608), 0, undefined, 0)
+    const head = buffer.subarray(0, bytesRead)
+    // Flushing rather than finishing accepts a file that was cut short.
+    return (packed ? zlib.zstdDecompressSync(head, { finishFlush: zlib.constants.ZSTD_e_flush }) : head).toString('utf8')
+  }
+  finally { await handle.close() }
+}
+
+/** What a person typed. Tools put their own context in as well, tagged or as a heading. */
+function typedText(content: unknown): string {
+  const parts = Array.isArray(content) ? content.map(part => part?.text) : [content]
+  const typed = parts.find(text => typeof text === 'string' && text.trim() && !/^\s*[<#]/.test(text))
+  return typeof typed === 'string' ? typed.replace(/\s+/g, ' ').trim() : ''
+}
+
+/** Where a session ran and what it was first asked, as far as its opening lines say. */
+export function describeTranscript(head: string): { project: string, prompt: string } {
+  let project = ''
+  let prompt = ''
+  for (const line of head.split('\n')) {
+    if (project && prompt) break
+    let entry: any
+    // The last line is usually cut off.
+    try { entry = JSON.parse(line) }
+    catch { continue }
+    const cwd = entry?.cwd ?? entry?.payload?.cwd
+    if (!project && typeof cwd === 'string') project = cwd
+    const message = entry?.type === 'user' ? entry.message : entry?.type === 'response_item' ? entry.payload : null
+    if (!prompt && message?.role === 'user') prompt = typedText(message.content)
+  }
+  return { project, prompt }
+}
+
+/** A name a person can recognise, in place of a file name made of ids. */
+async function describe(item: Pick<Checked, 'name' | 'paths'>): Promise<{ name: string, project: string }> {
+  const transcript = item.paths.find(file => /\.jsonl(?:\.zst)?$/.test(file))
+  if (!transcript) return { name: item.name, project: '' }
+  try {
+    const { project, prompt } = describeTranscript(await readHead(transcript))
+    const started = /^rollout-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)/.exec(path.basename(transcript))
+    const fallback = project && started ? `${path.basename(project)}, started ${started[1]} at ${started[2]}:${started[3]}` : item.name
+    return { name: prompt ? prompt.length > 90 ? `${prompt.slice(0, 89).trimEnd()}…` : prompt : fallback, project }
+  }
+  catch { return { name: item.name, project: '' } }
+}
+
 function modifiedAt(paths: string[]): number {
   let newest = 0
   const see = (target: string) => {
@@ -242,7 +301,7 @@ export interface AISessionOptions {
   isOpen?: typeof openFiles
 }
 
-type Checked = Omit<AISessionItem, 'bytes' | 'measured'> & { paths: string[] }
+type Checked = Omit<AISessionItem, 'bytes' | 'measured' | 'path' | 'project'> & { paths: string[] }
 
 /** Find the items, and say which ones have to stay and why. */
 async function check(wanted: ReadonlySet<string> | null, options: AISessionOptions): Promise<Checked[]> {
@@ -298,7 +357,7 @@ export async function listAISessions(options: AISessionOptions = {}): Promise<AI
     while (next < items.length) {
       const index = next++
       const { paths, ...item } = items[index]
-      sized[index] = { ...item, ...await sizeOf(paths) }
+      sized[index] = { ...item, path: paths[0], ...await describe(items[index]), ...await sizeOf(paths) }
     }
   }))
   return sized.sort((a, b) => b.bytes - a.bytes)
@@ -311,11 +370,15 @@ export type AISessionDeletion = Omit<BulkDeleteOutcome, 'freedFormatted'>
  *
  * The ids come from the client, so they only select. Everything is found and
  * checked again here, and an id that no source produces is refused rather than
- * treated as a path.
+ * treated as a path. So is the age filter: a session can be old when the
+ * screen lists it and in use again by the time someone clicks Delete.
  */
-export async function deleteAISessions(ids: string[], mode: DeleteMode, options: AISessionOptions & { run?: string } = {}): Promise<AISessionDeletion> {
+export async function deleteAISessions(ids: string[], mode: DeleteMode, options: AISessionOptions & { run?: string, unusedDays?: number } = {}): Promise<AISessionDeletion> {
   const wanted = new Set(ids)
-  const items = await check(wanted, options)
+  const newest = (options.now ?? Date.now()) - (options.unusedDays ?? 0) * 86_400_000
+  const items = (await check(wanted, options)).map(item => !item.kept && options.unusedDays && item.modifiedAt > newest
+    ? { ...item, kept: `Used again in the last ${options.unusedDays} days` }
+    : item)
   const known = new Set(items.map(item => item.id))
   const skipped = [
     ...ids.filter(id => !known.has(id)).map(id => ({ path: id, reason: 'No longer there, or not AI session data' })),

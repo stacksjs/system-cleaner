@@ -52,7 +52,7 @@ import { diskSuggestions } from '../app/Support/Cleanup/disk-suggestions';
 import { DAY_MS, overlapsProtectedPath, removeAIWorktree, WORKTREE_BATCH } from '../app/Support/Cleanup/disk-worktrees';
 import { activityReport, recordScreenVisit, trimActivity } from '../app/Support/Activity/history';
 import { savePreference } from '../app/Support/Database/store';
-import { AI_SESSION_BATCH, AI_SESSION_GROUPS, AI_TOOLS, deleteAISessions, listAISessions } from '../app/Support/Cleanup/ai-sessions';
+import { AI_SESSION_BATCH, AI_SESSION_GROUPS, AI_TOOLS, deleteAISessions, listAISessions, MAX_UNUSED_DAYS } from '../app/Support/Cleanup/ai-sessions';
 import type { AISessionItem } from '../app/Support/Cleanup/ai-sessions';
 import { measurementStream } from '../app/Support/measurement-stream';
 import { oneAtATime } from '../app/Support/one-at-a-time';
@@ -1946,13 +1946,18 @@ export default async function (router: Router) {
   });
 
   await router.post('/ai-sessions-delete', async (req: Request) => {
-    const body = await readJsonBody<{ ids?: unknown, mode?: unknown, run?: unknown }>(req);
+    const body = await readJsonBody<{ ids?: unknown, mode?: unknown, run?: unknown, unusedDays?: unknown }>(req);
     if (body === null) return badJson();
     const ids = sanitizeStringArray(body.ids, AI_SESSION_BATCH);
     if (ids === null) return badRequest(`ids must be a non-empty string array (≤${AI_SESSION_BATCH})`);
     if (body.mode !== 'trash' && body.mode !== 'permanent') return badRequest('mode must be trash or permanent');
 
-    const outcome = await deleteAISessions(ids, body.mode, { run: isRunId(body.run) ? body.run : undefined });
+    // Refused rather than ignored: ignoring it would delete recent sessions too.
+    const unusedDays = body.unusedDays ?? 0;
+    if (typeof unusedDays !== 'number' || !Number.isInteger(unusedDays) || unusedDays < 0 || unusedDays > MAX_UNUSED_DAYS)
+      return badRequest(`unusedDays must be a whole number from 0 to ${MAX_UNUSED_DAYS}`);
+
+    const outcome = await deleteAISessions(ids, body.mode, { run: isRunId(body.run) ? body.run : undefined, unusedDays });
     if (outcome.succeeded.length || outcome.failed.length) {
       scanJobs.pruneDeletedPaths(outcome.succeeded);
       invalidateSizeCaches();

@@ -93,6 +93,27 @@ describe('AI session data', () => {
     expect(fs.readdirSync(path.join(home, '.claude/projects/-p')).sort()).toEqual([`${B}.jsonl`, 'memory'])
   })
 
+  it('keeps a session that was used again after the scan', async () => {
+    const old = write('.codex/sessions/2026/11/02/rollout-old.jsonl', 40)
+    const back = write('.codex/sessions/2026/11/02/rollout-back.jsonl', 2)
+    const outcome = await ai.deleteAISessions([old, back], 'permanent', { home, ...idle, unusedDays: 30 })
+    expect(outcome.succeeded).toEqual([old])
+    expect(outcome.skipped).toEqual([{ path: back, reason: 'Used again in the last 30 days' }])
+  })
+
+  it('names a session by what it was asked, or by its project', async () => {
+    const chat = write(`.claude/projects/-p/${A}.jsonl`)
+    fs.writeFileSync(chat, [
+      { type: 'user', cwd: '/w/site', message: { role: 'user', content: '<context>ignored</context>' } },
+      { type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'Fix the\n login page' }] } },
+    ].map(line => JSON.stringify(line)).join('\n'))
+    const packed = write('.codex/sessions/2026/11/02/rollout-2026-11-02T14-33-10-x.jsonl.zst')
+    fs.writeFileSync(packed, Bun.zstdCompressSync(`${JSON.stringify({ type: 'session_meta', payload: { cwd: '/w/shop' } })}\n`))
+    const items = await scan()
+    expect(items.get(`.claude/projects/-p/${A}`)).toMatchObject({ name: 'Fix the login page', project: '/w/site', path: chat })
+    expect(items.get('.codex/sessions/2026/11/02/rollout-2026-11-02T14-33-10-x.jsonl.zst')).toMatchObject({ name: 'shop, started 2026-11-02 at 14:33', project: '/w/shop' })
+  })
+
   it('refuses a path the scan would not list', async () => {
     const auth = write('.codex/auth.json')
     const memory = write('.claude/projects/-p/memory/MEMORY.md')
@@ -183,16 +204,17 @@ describe('AI Sessions screen', () => {
     ],
   }
 
-  async function screen(agree = true) {
+  async function screen(agree = true, onDelete: (state: any) => void = () => {}) {
     const sent: any[] = []
     const confirms: any[] = []
-    const state = await screenState('ai-sessions', {
+    const state: any = await screenState('ai-sessions', {
       window: { nativeConfirm: async (options: any) => { confirms.push(options); return agree } },
       trackRemoval: async (_options: unknown, run: (advance: () => void) => unknown) => await run(() => {}),
       fetch: async (url: string, init: { body: string }) => {
         if (url === '/api/ai-sessions') return Response.json(answer)
         const body = JSON.parse(init.body)
         sent.push(body)
+        onDelete(state)
         return Response.json({ success: true, succeeded: body.ids, failed: [], skipped: [], freedBytes: 1 })
       },
     })
@@ -215,7 +237,49 @@ describe('AI Sessions screen', () => {
     expect(state.rows().map((row: any) => [row.key, state.rowSize(row)])).toEqual([['codex', '4.0 GB'], ['cs', '4.0 GB'], ['claude', '1.0 GB'], ['cl', '1.0 GB']])
     await state.remove('codex')
     expect(sent.map(body => body.ids)).toEqual([['/a']])
-    expect(confirms[0].title).toBe('Delete all Codex data older than 30 days?')
+    expect(confirms[0].title).toBe('Delete all Codex data last used over 30 days ago?')
+    expect(confirms[0].message).toContain('1 item used since then will stay')
+    expect(sent[0].unusedDays).toBe(30)
+  })
+
+  it('says what each age choice deletes, and what stays', async () => {
+    const { state } = await screen()
+    expect(state.ages.map((age: number) => [state.ageLabel(age), state.ageSize(age)])).toEqual([
+      ['Any time', '7.0 GB'], ['Over 7 days ago', '5.0 GB'], ['Over 14 days ago', '5.0 GB'], ['Over 30 days ago', '5.0 GB'], ['Over 90 days ago', 'None'],
+    ])
+    expect(state.ageSummary()).toContain('any age')
+    state.setDays(30)
+    expect(state.ageSummary()).toContain('last used over 30 days ago (before ')
+    expect(state.ageSummary()).toEndWith('1 item used since then stays.')
+    expect(state.rowCount({ kind: 'group', scope: 'cs' })).toBe('1 of 3 items')
+    state.setDays(90)
+    expect(state.ageSummary()).toStartWith('Nothing to delete')
+    expect(state.mainLabel()).toBe('Delete sessions last used over 90 days ago')
+    state.setDays(0)
+    expect(state.mainLabel()).toBe('Delete all 3 items · 7.0 GB')
+    state.items = []
+    expect(state.mainLabel()).toBe('Delete all')
+    state.items = answer.items
+    state.setDays(90)
+    state.toggleOpen('cl')
+    expect(state.rows().at(-1)).toMatchObject({ kind: 'note', name: 'Nothing here was last used over 90 days ago.' })
+  })
+
+  it('opens a kind oldest first when asked, with the date each was used', async () => {
+    const { state } = await screen()
+    state.toggleOpen('cs')
+    state.sortBy = 'oldest'
+    const items = state.rows().filter((row: any) => row.kind === 'item')
+    expect(items.map((row: any) => row.key)).toEqual(['/a', '/c', '/b'])
+    expect(items[0].detail).toStartWith('Last used 40 days ago (')
+    expect(items[1].detail).toStartWith('Kept: Open in Codex')
+  })
+
+  it('stops between batches when told to', async () => {
+    const { state, sent } = await screen(true, (state) => { state.stopping = true })
+    await state.remove('all')
+    expect(sent).toHaveLength(1)
+    expect(state.stopping).toBe(false)
   })
 
   it('deletes nothing without a yes', async () => {
