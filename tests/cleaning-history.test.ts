@@ -138,3 +138,20 @@ describe('how long activity is kept', () => {
     expect(JSON.stringify(plan)).toContain('activity_events_started_at')
   })
 })
+
+describe('sharing a report', () => {
+  const recorded = () => store.sqlite().query('SELECT status FROM activity_events WHERE action = ?').all('bughq-report')
+  const report = (body: object) => activity.trackActivity('bughq-report', async () => Response.json(body))(new Request('http://127.0.0.1/', { method: 'POST' }))
+
+  it('is not listed as failed when sharing is off and nothing was sent', async () => {
+    const response = await report({ success: false, configured: true, skipped: true })
+    expect(await response.json()).toMatchObject({ skipped: true })
+    expect(recorded()).toEqual([])
+  })
+
+  it('is listed when it was sent, or tried', async () => {
+    await report({ success: true, configured: true })
+    await report({ success: false, configured: true, error: 'HTTP 400' })
+    expect(recorded()).toEqual([{ status: 'completed' }, { status: 'failed' }])
+  })
+})

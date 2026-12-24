@@ -174,6 +174,17 @@ async function trackRun(run: string, action: string, req: Request, handler: Hand
   }
 }
 
+/** After a clean with leftovers the app offers a report by itself, and with sharing off it sends none. */
+async function nothingSent(response: Response): Promise<boolean> {
+  const result = await response.clone().json().catch(() => null) as { skipped?: unknown } | null
+  return result?.skipped === true
+}
+
+function forgetActivity(id: number): void {
+  try { sqlite().query('DELETE FROM activity_events WHERE id = ?').run(id) }
+  catch { /* History must never block the action. */ }
+}
+
 export function trackActivity(action: string, handler: Handler): Handler {
   const details = activityActions[action]
   if (!details) return handler
@@ -200,7 +211,8 @@ export function trackActivity(action: string, handler: Handler): Handler {
           .then(async status => finishActivity(id, status ?? await outcome(response, action)))
         return response
       }
-      if (id) await finishActivity(id, await outcome(response, action))
+      if (id && action === 'bughq-report' && await nothingSent(response)) forgetActivity(id)
+      else if (id) await finishActivity(id, await outcome(response, action))
       return response
     }
     catch (error) {
