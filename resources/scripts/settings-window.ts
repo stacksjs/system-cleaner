@@ -799,7 +799,7 @@ function loadPane(id: string): void {
 function handleAction(action: string): void {
   if (action === 'addProtectedPath') {
     if (typeof window.nativeChooseFolder !== 'function') return
-    void window.nativeChooseFolder('Choose a folder to protect from cleaning').then((picked) => {
+    void window.nativeChooseFolder('Choose a folder to protect from cleaning', 'Protect').then((picked) => {
       if (!picked) return
       setValue('protectedError', '')
       void post<{ success?: boolean, error?: string }>('/protect-path', { path: picked, reason: 'Protected in Settings' })

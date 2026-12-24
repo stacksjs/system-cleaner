@@ -217,12 +217,12 @@ async function nativeCopy(text: string): Promise<boolean> {
 /**
  * Ask for a folder with the system's own open panel.
  */
-async function nativeChooseFolder(title?: string): Promise<string | null> {
+async function nativeChooseFolder(title?: string, buttonLabel = 'Scan'): Promise<string | null> {
   try {
     const result = await whileUserDecides(() => showOpenDialog({
       title: title || 'Choose a folder to scan',
       canChooseDirectories: true,
-      buttonLabel: 'Scan',
+      buttonLabel,
     }))
     return result.canceled ? null : (result.filePaths?.[0] ?? null)
   }
