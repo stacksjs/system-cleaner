@@ -1,6 +1,6 @@
 import type { Run } from '../src/commands/check'
 import { describe, expect, it } from 'bun:test'
-import { checkFileVault, checkFirewall, checkGatekeeper, checkHomebrewUpdates, checkSip } from '../src/commands/check'
+import { checkFileVault, checkFirewall, checkGatekeeper, checkHomebrewUpdates, checkSip, checkSystemUpdates } from '../src/commands/check'
 
 /** Answers commands containing a key, and fails the rest. */
 function shell(answers: Record<string, string>): Run {
@@ -11,6 +11,14 @@ function shell(answers: Record<string, string>): Run {
       : { stdout: '', stderr: 'not found', exitCode: 1, ok: false, timedOut: false }
   }
 }
+
+describe('check: macOS updates', () => {
+  it('does not call a failed check up to date', async () => {
+    const failed = { checked: false, updates: [], clToolsInfo: { version: '' } }
+    const results = await checkSystemUpdates((async () => failed) as never)
+    expect(results.map(result => result.status)).toEqual(['info', 'info'])
+  })
+})
 
 describe('check: firewall', () => {
   it('asks the firewall itself, which macOS 15 stopped mirroring to a file', async () => {

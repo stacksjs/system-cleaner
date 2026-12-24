@@ -219,8 +219,12 @@ export async function checkHomebrewUpdates(run: Run = exec, locations: string[] 
   return { name: 'Homebrew Updates', status: 'pass', message: 'All packages up to date' }
 }
 
-async function checkSystemUpdates(): Promise<CheckResult[]> {
-  const result = await checkSoftwareUpdates({ fullScan: false })
+export async function checkSystemUpdates(look: typeof checkSoftwareUpdates = checkSoftwareUpdates): Promise<CheckResult[]> {
+  const result = await look({ fullScan: false })
+  if (!result.checked) {
+    const message = 'Unknown: macOS did not answer the update check'
+    return [{ name: 'macOS Updates', status: 'info', message }, { name: 'Xcode CLT', status: 'info', message }]
+  }
   const macosUpdates = result.updates.filter(u => u.kind === 'macos')
   const cltUpdates = result.updates.filter(u => u.kind === 'cltools')
   const otherSystem = result.updates.filter(u => u.kind !== 'macos' && u.kind !== 'cltools')
