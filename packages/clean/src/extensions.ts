@@ -148,7 +148,7 @@ export interface ExtensionRemovalOutcome {
  * the endpoint cannot be turned into "delete any path you name" — the same rule
  * the uninstaller and the orphan sweep use.
  */
-export async function removeExtensions(ids: string[]): Promise<ExtensionRemovalOutcome> {
+export async function removeExtensions(ids: string[], isProtected?: (target: string) => boolean): Promise<ExtensionRemovalOutcome> {
   const outcome: ExtensionRemovalOutcome = {
     removed: [],
     skipped: [],
@@ -171,6 +171,11 @@ export async function removeExtensions(ids: string[]): Promise<ExtensionRemovalO
   for (const extension of installed) {
     if (!isExtensionPath(extension.browser, extension.path)) {
       outcome.skipped.push({ id: extension.id, reason: 'Not inside a known browser extension folder' })
+      continue
+    }
+
+    if (isProtected?.(extension.path)) {
+      outcome.skipped.push({ id: extension.id, reason: 'Protected in SystemCleaner' })
       continue
     }
 

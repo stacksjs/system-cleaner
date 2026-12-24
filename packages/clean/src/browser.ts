@@ -174,6 +174,36 @@ export function geckoLocalStoragePaths(profilePath: string): string[] {
     .filter(candidate => pathExists(candidate))
 }
 
+/** The version folder a browser is running: `1.10` is newer than `1.9`. */
+export function newestVersion(versions: string[]): string | undefined {
+  return versions.toSorted((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)
+}
+
+/** Replace `__MSG_key__`, in the language the extension says is its default. */
+export function resolveExtensionText(text: string, versionDir: string, defaultLocale: unknown): string {
+  if (!text.includes('__MSG_'))
+    return text
+  const locales = [typeof defaultLocale === 'string' ? path.basename(defaultLocale) : '', 'en', 'en_US'].filter(Boolean)
+  for (const locale of locales) {
+    let messages: Map<string, string>
+    try {
+      const raw = safeReadFile(path.join(versionDir, '_locales', locale, 'messages.json'))
+      if (!raw)
+        continue
+      // Chromium matches message names without regard to case.
+      messages = new Map(Object.entries(JSON.parse(raw) as Record<string, { message?: string }>)
+        .map(([key, value]) => [key.toLowerCase(), value?.message ?? '']))
+    }
+    catch {
+      continue
+    }
+    const resolved = text.replace(/__MSG_(\w+)__/g, (whole, key: string) => messages.get(key.toLowerCase()) || whole)
+    if (!resolved.includes('__MSG_'))
+      return resolved
+  }
+  return text
+}
+
 export function detectBrowserProfiles(): BrowserProfile[] {
   const profiles: BrowserProfile[] = []
 
@@ -259,30 +289,18 @@ export function scanChromeExtensions(): ExtensionInfo[] {
           const versions = safeReadDir(extPath).filter(v => !v.startsWith('.'))
           if (versions.length === 0)
             continue
-          const latestVer = versions.sort().pop()!
+          const latestVer = newestVersion(versions)!
           const manifestRaw = safeReadFile(path.join(extPath, latestVer, 'manifest.json'))
           if (!manifestRaw)
             continue
           const manifest = JSON.parse(manifestRaw)
           // Resolve __MSG_*__ i18n placeholders from _locales
-          let name = manifest.name || extId
-          let description = (manifest.description || '').slice(0, 120)
-          if (name.startsWith('__MSG_') || description.startsWith('__MSG_')) {
-            const localesPath = path.join(extPath, latestVer, '_locales', 'en', 'messages.json')
-            const localesRaw = safeReadFile(localesPath)
-            if (localesRaw) {
-              try {
-                const messages = JSON.parse(localesRaw)
-                const resolve = (s: string) => s.replace(/__MSG_(\w+)__/g, (_, key) => messages[key]?.message || messages[key.toLowerCase()]?.message || s)
-                name = resolve(name)
-                description = resolve(description)
-              }
-              catch { /* skip broken locales */ }
-            }
-            // Still unresolved? Use extension ID as name
-            if (name.startsWith('__MSG_')) name = extId
-            if (description.startsWith('__MSG_')) description = ''
-          }
+          const versionDir = path.join(extPath, latestVer)
+          let name = resolveExtensionText(manifest.name || extId, versionDir, manifest.default_locale)
+          let description = resolveExtensionText(manifest.description || '', versionDir, manifest.default_locale)
+          // Still unresolved? Use extension ID as name
+          if (name.includes('__MSG_')) name = extId
+          if (description.includes('__MSG_')) description = ''
           extensions.push({
             // The profile is part of the id: the same extension in two profiles
             // is two installs, and removing one must not take the other.
@@ -329,6 +347,10 @@ export function scanFirefoxExtensions(): ExtensionInfo[] {
         const data = JSON.parse(raw)
         for (const addon of (data.addons || [])) {
           if (addon.type !== 'extension')
+            continue
+          // Firefox lists the add-ons it ships with beside the ones a person
+          // installed. Those have no file in the profile, so nothing to remove.
+          if (addon.location && addon.location !== 'app-profile')
             continue
           extensions.push({
             id: `${browser.toLowerCase()}-${profile}-${addon.id}`,

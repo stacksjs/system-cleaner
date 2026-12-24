@@ -1586,7 +1586,7 @@ export default async function (router: Router) {
     const ids = sanitizeStringArray(body.ids, 200);
     if (ids === null) return badRequest('ids must be a non-empty string array');
 
-    const outcome = await removeExtensions(ids);
+    const outcome = await removeExtensions(ids, await protectionCheck());
 
     // Before the history write, not after. The extensions are already gone by
     // here, and a rejected insert - locked database, unapplied migration, full
