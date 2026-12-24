@@ -125,6 +125,7 @@ import {
   listProtectedPaths,
   protectPath,
   protectedPathSet,
+  protectionCheck,
   unprotectPath,
   MAX_BULK_PATHS,
 } from '../app/Support/Cleanup/bulk-delete';
@@ -2509,7 +2510,7 @@ export default async function (router: Router) {
     if (ids === null) return badRequest('ids must be a non-empty string array');
 
     const kept = listKeptCookieRows();
-    const outcome = await cleanPrivacyItems(ids, { keepDomains: kept.map(row => row.domain) });
+    const outcome = await cleanPrivacyItems(ids, { keepDomains: kept.map(row => row.domain), isProtected: await protectionCheck() });
 
     // The browser cache and service-worker directories this removes are the
     // same paths as the chrome-cache, chrome-sw and safari-cache targets, so
@@ -2728,7 +2729,7 @@ export default async function (router: Router) {
 
     const generation = sizeCacheGeneration;
     const payload = await coalesce(`junk-scan:${generation}`, async () => {
-      const [dsStore, incomplete] = await Promise.all([findDsStoreFiles(), findIncompleteDownloads()]);
+      const [dsStore, incomplete] = await Promise.all([findDsStoreFiles(), findIncompleteDownloads(await protectionCheck())]);
       return {
         success: true,
         dsStoreCount: dsStore.count,
@@ -2746,13 +2747,13 @@ export default async function (router: Router) {
   });
 
   await router.post('/clean-ds-store', async () => {
-    const result = await cleanDsStoreFiles();
+    const result = await cleanDsStoreFiles(await protectionCheck());
     invalidateSizeCaches();
     return Response.json({ success: result.errors === 0, ...result });
   });
 
   await router.post('/clean-incomplete-downloads', async () => {
-    const result = await cleanIncompleteDownloads();
+    const result = await cleanIncompleteDownloads(await protectionCheck());
 
     invalidateSizeCaches();
     privacyScanCache.clear();

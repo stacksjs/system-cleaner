@@ -2,6 +2,11 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { HOME, exec, shellEscape } from '@system-cleaner/core'
 
+/** Whether the person marked a path as one to leave alone. */
+export type LeaveAlone = (target: string) => boolean
+
+const nothingProtected: LeaveAlone = () => false
+
 /**
  * Find and count .DS_Store files in the home directory (up to 5 levels deep).
  * Matches Mole's clean_ds_store_tree with the same exclusion patterns.
@@ -37,8 +42,8 @@ export async function findDsStoreFiles(): Promise<{ paths: string[], count: numb
 /**
  * Remove all .DS_Store files found in the home directory.
  */
-export async function cleanDsStoreFiles(): Promise<{ removed: number, errors: number }> {
-  const { paths } = await findDsStoreFiles()
+export async function cleanDsStoreFiles(isProtected: LeaveAlone = nothingProtected): Promise<{ removed: number, errors: number }> {
+  const paths = (await findDsStoreFiles()).paths.filter(p => !isProtected(p))
   let removed = 0
   let errors = 0
 
@@ -67,9 +72,12 @@ export async function cleanDsStoreFiles(): Promise<{ removed: number, errors: nu
  * Checks lsof in a single batched invocation to skip actively downloading
  * files without spawning one subprocess per file.
  */
-export async function findIncompleteDownloads(): Promise<{ path: string, name: string, sizeBytes: number }[]> {
-  const downloadsDir = path.join(HOME, 'Downloads')
-  const result = await exec(
+export async function findIncompleteDownloads(
+  isProtected: LeaveAlone = nothingProtected,
+  downloadsDir = path.join(HOME, 'Downloads'),
+  run: typeof exec = exec,
+): Promise<{ path: string, name: string, sizeBytes: number }[]> {
+  const result = await run(
     `find ${shellEscape(downloadsDir)} -maxdepth 1 -type f \\( -name "*.download" -o -name "*.crdownload" -o -name "*.part" \\) 2>/dev/null; true`,
     { timeout: 5000 },
   )
@@ -77,15 +85,22 @@ export async function findIncompleteDownloads(): Promise<{ path: string, name: s
   if (!result.ok || !result.stdout)
     return []
 
-  const candidates = result.stdout.split('\n').filter(Boolean)
+  const candidates = result.stdout.split('\n').filter(p => p && !isProtected(p))
   if (candidates.length === 0)
     return []
 
   const openPaths = new Set<string>()
   const LSOF_BATCH = 50
   for (let i = 0; i < candidates.length; i += LSOF_BATCH) {
-    const escaped = candidates.slice(i, i + LSOF_BATCH).map(p => shellEscape(p)).join(' ')
-    const lsofResult = await exec(`lsof -F n -- ${escaped} 2>/dev/null`, { timeout: 5000 })
+    const batch = candidates.slice(i, i + LSOF_BATCH)
+    const escaped = batch.map(p => shellEscape(p)).join(' ')
+    const lsofResult = await run(`lsof -F n -- ${escaped} 2>/dev/null`, { timeout: 5000 })
+    // lsof exits 1 for a file nobody has open, which is the answer hoped for.
+    // Out of time or not installed is no answer, and a download may be running.
+    if (!lsofResult.ok && lsofResult.exitCode !== 1) {
+      for (const p of batch) openPaths.add(p)
+      continue
+    }
     if (lsofResult.stdout) {
       for (const line of lsofResult.stdout.split('\n')) {
         if (line.startsWith('n') && line.length > 1)
@@ -115,8 +130,8 @@ export async function findIncompleteDownloads(): Promise<{ path: string, name: s
 /**
  * Remove incomplete downloads.
  */
-export async function cleanIncompleteDownloads(): Promise<{ removed: number, freedBytes: number }> {
-  const files = await findIncompleteDownloads()
+export async function cleanIncompleteDownloads(isProtected: LeaveAlone = nothingProtected): Promise<{ removed: number, freedBytes: number }> {
+  const files = await findIncompleteDownloads(isProtected)
   let removed = 0
   let freedBytes = 0
 

@@ -35,6 +35,12 @@ export async function protectedPathSet(): Promise<Set<string>> {
   return new Set(rows.map(row => path.resolve(row.path)))
 }
 
+/** Whether a path is, holds or sits inside something marked as never-delete. */
+export async function protectionCheck(): Promise<(target: string) => boolean> {
+  const protectedPaths = await protectedPathSet()
+  return target => overlapsProtectedPath(path.resolve(target), protectedPaths)
+}
+
 export async function listProtectedPaths(): Promise<Array<{ id: number, path: string, reason: string | null }>> {
   const rows = listProtectedPathRows()
   return rows.map(row => ({ id: row.id, path: row.path, reason: row.reason ?? null }))

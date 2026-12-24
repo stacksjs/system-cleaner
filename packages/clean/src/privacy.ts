@@ -501,6 +501,8 @@ export async function scanPrivacyItemsAsync(): Promise<PrivacyItem[]> {
 export interface PrivacyCleanOptions {
   /** Cookie domains to keep. `github.com` also keeps `www.github.com`. */
   keepDomains?: string[]
+  /** Paths the person marked as never-delete. An item touching one is skipped. */
+  isProtected?: (target: string) => boolean
 }
 
 export interface PrivacyCleanOutcome {
@@ -540,6 +542,11 @@ export async function cleanPrivacyItems(
     const blocked = item.kind === 'system' ? null : blockedByRunningBrowser(item.browser, busy, 'clear')
     if (blocked) {
       outcome.skipped.push({ id: item.id, reason: blocked })
+      continue
+    }
+
+    if (options.isProtected && item.paths.some(options.isProtected)) {
+      outcome.skipped.push({ id: item.id, reason: 'Protected in SystemCleaner' })
       continue
     }
 

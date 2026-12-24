@@ -21,8 +21,7 @@ import {
 import { getCleanScheduleRow, listKeptCookieRows, saveCleanScheduleRow, updateCleanScheduleRun } from '../Database/store'
 import type { CleanScheduleRow as ScheduleRow } from '../Database/store'
 import { readRecoveryNotice } from '../Database/recovery'
-import { protectedPathSet } from './bulk-delete'
-import { overlapsProtectedPath } from './disk-worktrees'
+import { protectionCheck } from './bulk-delete'
 import { recordRemoval } from './history'
 
 /**
@@ -206,6 +205,17 @@ export interface ScheduledRunOutcome {
 }
 
 /**
+ * The folders to clean, each once.
+ *
+ * Refusals come before nesting. One protected folder inside `~/Library/Caches`
+ * rules that target out, and the caches listed beneath it still have to be
+ * cleaned in their own right.
+ */
+export function cleanableRoots<T extends { path: string }>(targets: T[], refused: (target: string) => boolean): T[] {
+  return dedupeNestedPaths(targets.filter(target => !refused(path.resolve(target.path))), target => target.path).roots
+}
+
+/**
  * Do the work the schedule asks for.
  *
  * Called two ways: by launchd through `--run-schedule`, and by the Run now
@@ -218,7 +228,7 @@ export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
     throw new Error(`Paused: ${recovery.lostLabels.join(', ')} could not be recovered from a damaged database. Open SystemCleaner to review them.`)
 
   const config = await readSchedule()
-  const protectedPaths = await protectedPathSet()
+  const isProtected = await protectionCheck()
   const errors: string[] = []
   let freedBytes = 0
   let cleaned = 0
@@ -226,18 +236,15 @@ export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
   const rawSelectedTargets = config.targetIds
     .map(id => CLEAN_TARGETS.find(entry => entry.id === id))
     .filter((target): target is NonNullable<typeof target> => Boolean(target && !target.requiresSudo && !isPermissionGated(target.path)))
-  const { roots: selectedTargets } = dedupeNestedPaths(rawSelectedTargets, target => target.path)
-  const gitVerdicts = selectedTargets.length > 0
-    ? await classifyByGit(selectedTargets.map(target => path.resolve(target.path)))
+  const gitVerdicts = rawSelectedTargets.length > 0
+    ? await classifyByGit(rawSelectedTargets.map(target => path.resolve(target.path)))
     : new Map<string, string>()
+  const selectedTargets = cleanableRoots(rawSelectedTargets, target =>
+    isProtected(target) || refusesDeletion((gitVerdicts.get(target) ?? 'unknown') as Parameters<typeof refusesDeletion>[0]))
 
   for (const target of selectedTargets) {
     const resolved = path.resolve(target.path)
     if (!fs.existsSync(resolved))
-      continue
-    if (overlapsProtectedPath(resolved, protectedPaths))
-      continue
-    if (refusesDeletion((gitVerdicts.get(resolved) ?? 'unknown') as Parameters<typeof refusesDeletion>[0]))
       continue
 
     try {
@@ -262,7 +269,7 @@ export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
         .filter(item => item.kind === 'cache' || item.kind === 'history' || item.kind === 'downloads' || item.kind === 'service-workers')
         .map(item => item.id)
 
-      const outcome = await cleanPrivacyItems(ids, { keepDomains: keep })
+      const outcome = await cleanPrivacyItems(ids, { keepDomains: keep, isProtected })
       freedBytes += outcome.freedBytes
       cleaned += outcome.cleaned.length
       for (const failure of outcome.errors.slice(0, 3))
@@ -273,7 +280,7 @@ export async function runScheduledClean(): Promise<ScheduledRunOutcome> {
     }
 
     try {
-      await cleanDsStoreFiles()
+      await cleanDsStoreFiles(isProtected)
     }
     catch {
       // Cosmetic. A failed .DS_Store sweep must not fail the whole run.
