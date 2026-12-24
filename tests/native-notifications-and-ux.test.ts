@@ -278,6 +278,8 @@ describe('native macOS notifications across the app', () => {
     expect(SHORTCUT_GROUPS.length).toBeGreaterThanOrEqual(4)
 
     expect(filterPaletteItems('quick clean')[0]?.href).toBe('/app/cleanup')
+    expect(filterPaletteItems('claude')[0]?.href).toBe('/app/ai-sessions')
+    expect(filterPaletteItems('cursor')[0]?.href).toBe('/app/ai-sessions')
     expect(filterPaletteItems('pdf')[0]?.action).toBe('export-pdf')
     expect(filterPaletteItems('clipboard')[0]?.action).toBe('clear-clipboard')
     expect(filterPaletteItems('relaunch')[0]?.action).toBe('relaunch')

@@ -213,7 +213,7 @@
       <span class='tbl-live-dot' aria-hidden='true'></span>
       <span>Measuring sessions and work folders…</span>
     </div>
-    <table style='table-layout: fixed;' x-show='items.length > 0' x-cloak>
+    <table style='table-layout: fixed;' x-show='items.length > 0 || (loading && !loaded)' x-cloak>
       <thead>
         <tr>
           <th>Data</th>
@@ -223,8 +223,32 @@
         </tr>
       </thead>
       <tbody>
+        <template x-if='loading && !loaded'>
+          <tr aria-hidden='true'>
+            <td><span class='tbl-skel-bar' style='width: 38%;'></span><span class='tbl-skel-sub' style='width: 52%;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 66px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 56px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 110px;'></span></td>
+          </tr>
+        </template>
+        <template x-if='loading && !loaded'>
+          <tr aria-hidden='true'>
+            <td><span class='tbl-skel-bar' style='width: 48%;'></span><span class='tbl-skel-sub' style='width: 60%;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 66px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 56px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 110px;'></span></td>
+          </tr>
+        </template>
+        <template x-if='loading && !loaded'>
+          <tr aria-hidden='true'>
+            <td><span class='tbl-skel-bar' style='width: 34%;'></span><span class='tbl-skel-sub' style='width: 46%;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 66px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 56px;'></span></td>
+            <td><span class='tbl-skel-bar' style='width: 110px;'></span></td>
+          </tr>
+        </template>
         <template x-for='row in rows()' :key='row.key'>
-          <tr :data-kind='row.kind'>
+          <tr :data-kind='row.kind' :data-native-path="row.kind === 'item' ? row.scope : null">
             <td :style="row.kind === 'tool' ? '' : row.kind === 'group' ? 'padding-left: 28px;' : 'padding-left: 48px;'">
               <div class='item-row'><span class='item-name' :style="row.kind === 'tool' ? 'font-weight: 600;' : ''" x-text='row.name' :title='row.name'></span></div>
               <div style='color: var(--secondary); font-size: 11px;' x-show='row.detail' x-text='row.detail'></div>

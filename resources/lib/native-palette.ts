@@ -46,6 +46,10 @@ export interface ShortcutGroup {
 
 const shortcutByHref = new Map(SIDEBAR_SHORTCUTS.map(entry => [entry.href, `⌘${entry.key}`]))
 
+const toolExtraKeywords: Record<string, string[]> = {
+  'ai-sessions': ['codex', 'claude', 'cursor', 'gemini', 'copilot', 'transcripts', 'chats', 'llm'],
+}
+
 const screenItems: PaletteItem[] = [
   ...SECTIONS.map(section => ({
     id: `section:${section.id}`,
@@ -65,7 +69,7 @@ const screenItems: PaletteItem[] = [
     icon: tool.icon,
     shortcut: shortcutByHref.get(tool.href),
     href: tool.href,
-    keywords: [tool.id, tool.label, section.label, tool.description],
+    keywords: [tool.id, tool.label, section.label, tool.description, ...(toolExtraKeywords[tool.id] ?? [])],
   }))),
   {
     id: 'settings',

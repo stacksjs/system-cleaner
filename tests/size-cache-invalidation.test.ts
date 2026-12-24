@@ -180,7 +180,7 @@ describe('size cache invalidation', () => {
    */
   it('the overview notices every route that deletes', async () => {
     const script = await Bun.file('resources/scripts/hub-metrics.ts').text()
-    const pattern = new RegExp(/const CHANGES_DISK = \/(.*)\/\n/.exec(script)![1])
+    const pattern = new RegExp(/const CHANGES_DISK = \/(.*)\/\r?\n/.exec(script)![1])
     const missed = routeBlocks(await Bun.file(API).text())
       .filter(route => !(route.path in TEMP_ONLY))
       .filter(route => route.body.includes('invalidateSizeCaches()') && !pattern.test(`/api${route.path}`))
@@ -191,7 +191,7 @@ describe('size cache invalidation', () => {
   it('a scan that a delete overtook is not cached', async () => {
     const source = await Bun.file(API).text()
     for (const cache of ['projectArtifactsCache', 'orphanCache', 'privacyScanCache', 'aiSessionsCache', 'junkScanCache']) {
-      const stores = source.split('\n').map((line, i, lines) => ({ line, before: lines[i - 1] ?? '' })).filter(({ line }) => line.includes(`${cache}.set(`))
+      const stores = source.split(/\r?\n/).map((line, i, lines) => ({ line, before: lines[i - 1] ?? '' })).filter(({ line }) => line.includes(`${cache}.set(`))
       expect(stores.length, cache).toBeGreaterThan(0)
       for (const { line, before } of stores)
         expect(`${before}${line}`, cache).toContain('sizeCacheGeneration')

@@ -405,11 +405,11 @@ const localAgent = isLocalAgent()
        stays transparent so the material shows through; toned, it is the
        section's colour edge to edge. */
     .app-body {
-      --side-ink: var(--ink); --side-dim: var(--tertiary); --side-line: var(--line);
+      --side-ink: var(--ink); --side-dim: var(--secondary); --side-line: var(--line);
       --side-hover: var(--hover); --side-active: color-mix(in srgb, var(--accent) 14%, transparent);
     }
     .app-body:has(.topnav[data-tone]:not([data-tone=''])) {
-      --side-ink: #fff; --side-dim: rgb(255 255 255 / .80); --side-line: rgb(255 255 255 / .12);
+      --side-ink: #fff; --side-dim: rgb(255 255 255 / .88); --side-line: rgb(255 255 255 / .12);
       --side-hover: rgb(255 255 255 / .1); --side-active: rgb(255 255 255 / .2);
       background-color: var(--tone-bg2);
       background-image:

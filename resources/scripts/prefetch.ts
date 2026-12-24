@@ -88,7 +88,7 @@ const SCREENS: Record<string, Array<Warm | (() => Promise<void>)>> = {
  * run first; Developer Junk's longer project walk goes last.
  */
 const IDLE_LANES: string[][] = [
-  ['/app/clean', '/app/updates', '/app/cleanup', '/app/orphans', '/app/extensions', '/app/applications', '/app/maintenance', '/app/developer'],
+  ['/app/clean', '/app/updates', '/app/cleanup', '/app/orphans', '/app/extensions', '/app/applications', '/app/maintenance', '/app/ai-sessions', '/app/developer'],
 ]
 
 /** A screen warmed recently is not warmed again; the agent's caches last minutes. */

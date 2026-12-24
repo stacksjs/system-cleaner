@@ -16,6 +16,7 @@ let root: string
 let home: string
 let ai: typeof import('../app/Support/Cleanup/ai-sessions')
 let bulk: typeof import('../app/Support/Cleanup/bulk-delete')
+let closeSqlite: (() => void) | undefined
 
 function write(relative: string, ageDays = 5): string {
   const full = path.join(home, relative)
@@ -28,7 +29,7 @@ function write(relative: string, ageDays = 5): string {
 
 const idle = { isOpen: async () => new Set<string>() }
 const exists = (relative: string) => fs.existsSync(path.join(home, relative))
-const scan = async () => new Map((await ai.listAISessions({ home, ...idle })).map(item => [path.relative(home, item.id), item]))
+const scan = async () => new Map((await ai.listAISessions({ home, ...idle })).map(item => [path.relative(home, item.id).replaceAll('\\', '/'), item]))
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.homedir(), '.system-cleaner-ai-test-'))
@@ -38,12 +39,24 @@ beforeAll(async () => {
   db.close()
   process.env.DB_CONNECTION = 'sqlite'
   process.env.DB_DATABASE_PATH = dbPath
+  ;({ closeSqlite } = await import('../app/Support/Database/store'))
   ai = await import('../app/Support/Cleanup/ai-sessions')
   bulk = await import('../app/Support/Cleanup/bulk-delete')
 })
 
 beforeEach(() => { home = fs.mkdtempSync(path.join(root, 'home-')) })
-afterAll(() => { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) })
+afterAll(() => {
+  closeSqlite?.()
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      fs.rmSync(root, { recursive: true, force: true })
+      return
+    }
+    catch {
+      Bun.sleepSync(100)
+    }
+  }
+})
 
 describe('AI session data', () => {
   it('lists sessions and work folders, and nothing else in the tool folders', async () => {

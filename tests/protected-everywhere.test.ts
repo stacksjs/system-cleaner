@@ -43,15 +43,19 @@ describe('unfinished downloads', () => {
 })
 
 describe('a scheduled clean', () => {
-  const targets = ['/h/Caches', '/h/Caches/one', '/h/Caches/two', '/h/Logs'].map(p => ({ path: p }))
+  const caches = path.resolve('/h/Caches')
+  const one = path.join(caches, 'one')
+  const two = path.join(caches, 'two')
+  const logs = path.resolve('/h/Logs')
+  const targets = [caches, one, two, logs].map(p => ({ path: p }))
 
   it('cleans each folder once', () => {
-    expect(cleanableRoots(targets, () => false).map(t => t.path)).toEqual(['/h/Caches', '/h/Logs'])
+    expect(cleanableRoots(targets, () => false).map(t => t.path)).toEqual([caches, logs])
   })
 
   it('still cleans the folders beside a protected one', () => {
-    const refused = (p: string) => p === '/h/Caches' || p === '/h/Caches/one'
-    expect(cleanableRoots(targets, refused).map(t => t.path)).toEqual(['/h/Caches/two', '/h/Logs'])
+    const refused = (p: string) => p === caches || p === one
+    expect(cleanableRoots(targets, refused).map(t => t.path)).toEqual([two, logs])
   })
 })
 
