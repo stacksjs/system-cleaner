@@ -1,3 +1,9 @@
+<script server>
+import { marketingBootScript } from '~/app/Support/Marketing/theme'
+
+export const bootScript = marketingBootScript
+</script>
+
 <!DOCTYPE html>
 <html lang="en">
   <head>
@@ -23,6 +29,9 @@
       appearance: { key: 'sidebarStyle', attribute: 'appearance', allowed: ['macos'], default: 'macos' },
       colorMode: { key: 'colorMode', attribute: 'color-mode', default: 'system' },
     })
+    {!! bootScript !!}
+    <link rel="stylesheet" href="/assets/styles/home.css">
+    @yield('head')
     <style>
       @font-face {
         font-family: 'Geist';
@@ -660,12 +669,14 @@
       @yield('styles')
     </style>
   </head>
-  <body>
+  <body data-home-bento="@yield('home-bento', 'false')">
     <MarketingNav />
     <main data-stx-content>
       @yield('content')
     </main>
-    <MarketingSubscribe />
+    <div class="site-subscribe-wrap">
+      <MarketingSubscribe />
+    </div>
     <MarketingFooter />
   </body>
 </html>

@@ -49,6 +49,18 @@ export const year = new Date().getFullYear()
 
   <div class="footer-base site-container">
     <span>&copy; {{ year }} SystemCleaner</span>
-    <span>Made for macOS</span>
+    <div class="footer-base-right">
+      <span>Made for macOS</span>
+      <div class="theme-toggle" role="group" aria-label="Color theme">
+        <button type="button" data-t="light" aria-pressed="false">
+          <span class="h-3.5 w-3.5 i-f7-sun-max-fill" aria-hidden="true"></span>
+          <span>Light</span>
+        </button>
+        <button type="button" data-t="dark" aria-pressed="false">
+          <span class="h-3.5 w-3.5 i-f7-moon-fill" aria-hidden="true"></span>
+          <span>Dark</span>
+        </button>
+      </div>
+    </div>
   </div>
 </footer>

@@ -1,28 +1,942 @@
+<script server>
+import { FEATURES } from '~/app/Support/Marketing/catalog'
+import { DOWNLOAD_URL, MAC_APP_STORE_URL, SOURCE_URL, SYSTEM_REQUIREMENT } from '~/app/Support/Marketing/distribution'
+import { highlight, highlightCli, highlightDiff } from '~/app/Support/Marketing/highlight'
+import {
+  cliPrimitives,
+  corePillars,
+  heroScene,
+  homeCodeTabs,
+  homeFaqs,
+  homeJsonLdTag,
+  homeStats,
+  longTailTargets,
+  safetyProofs,
+  sectionTargets,
+  workflowHighlights,
+} from '~/app/Support/Marketing/home'
+import { USE_CASES } from '~/app/Support/Marketing/use-cases'
+
+export const downloadUrl = DOWNLOAD_URL
+export const macAppStoreUrl = MAC_APP_STORE_URL
+export const sourceUrl = SOURCE_URL
+export const requirement = SYSTEM_REQUIREMENT
+export const heroWorkspace = heroScene.workspace
+export const heroMeta = heroScene.meta
+export const heroTabs = heroScene.tabs
+export const jsonLdTag = homeJsonLdTag
+
+export const heroScanEvents = heroScene.scanEvents.map((event) => {
+  const promptText = event.text ?? ''
+  const chars = Math.max(promptText.length, 1)
+  const durMs = Math.min(900, Math.max(320, chars * 16))
+  return {
+    kind: event.kind,
+    label: event.label ?? '',
+    detail: event.detail ?? '',
+    promptHtml: event.kind === 'prompt' ? highlightCli(promptText) : '',
+    diffHtml: event.kind === 'diff' && event.diff ? highlightDiff(event.diff) : '',
+    lineStyle: `--delay:${event.delayMs}ms`,
+    typeStyle: `--delay:${event.delayMs}ms;--chars:${chars};--dur:${durMs}ms`,
+  }
+})
+
+export const heroDiskLines = heroScene.diskPane.map(line => ({
+  kind: line.kind,
+  prefix: line.prefix ?? '',
+  text: line.text,
+  html: line.kind === 'cmd' ? highlightCli(line.text) : '',
+  style: `--delay:${line.delayMs}ms`,
+}))
+
+export const heroGuardLines = heroScene.guardPane.map(line => ({
+  kind: line.kind,
+  prefix: line.prefix ?? '',
+  text: line.text,
+  html: line.kind === 'cmd' ? highlightCli(line.text) : '',
+  style: `--delay:${line.delayMs}ms`,
+}))
+
+export const heroMenuBarEvents = heroScene.menubarEvents.map(event => ({
+  kind: event.kind,
+  label: event.label,
+  detail: event.detail,
+  style: `--delay:${event.delayMs}ms`,
+}))
+
+export const heroPlatforms = [
+  { icon: 'i-f7-logo-apple', label: 'macOS 15 Sequoia+' },
+  { icon: 'i-f7-desktopcomputer', label: 'Apple silicon native' },
+  { icon: 'i-f7-chevron-left-slash-chevron-right', label: '16-command CLI' },
+  { icon: 'i-f7-lock-shield-fill', label: 'Local-only privacy' },
+  { icon: 'i-f7-logo-github', label: 'Open source on GitHub' },
+]
+
+export const codeTabs = homeCodeTabs.map((tab, i) => ({
+  id: `code-tab-${i}`,
+  label: tab.label,
+  file: tab.file,
+  checked: i === 0 ? 'checked' : '',
+  html: highlight(tab.code),
+}))
+
+export const stats = homeStats
+export const proofs = safetyProofs
+
+export const targetPanels = sectionTargets.map((target, i) => ({
+  id: target.id,
+  icon: target.icon,
+  name: target.name,
+  surfaceTitle: target.surfaceTitle,
+  surfaceBadge: target.surfaceBadge,
+  note: target.note,
+  surfaceOutput: target.surfaceOutput,
+  image: target.image,
+  command: target.command,
+  commandHtml: highlightCli(target.command),
+  secondCommand: target.secondCommand,
+  secondCommandHtml: highlightCli(target.secondCommand),
+  href: target.href,
+  checked: i === 0 ? 'checked' : '',
+}))
+
+export const workflowCards = workflowHighlights.map(card => ({
+  id: card.id,
+  title: card.title,
+  body: card.body,
+  command: card.command,
+  commandHtml: highlightCli(card.command),
+  visual: card.visual,
+}))
+
+export const dxItems = cliPrimitives.map((item, i) => ({
+  id: item.id,
+  index: i + 1,
+  title: item.title,
+  command: item.command,
+  commandHtml: highlightCli(item.command),
+  paneTitle: item.paneTitle,
+  checked: i === 0 ? 'checked' : '',
+  lines: item.lines.map((line, lineIdx) => ({
+    kind: line.kind,
+    text: line.text,
+    html: line.kind === 'cmd' ? highlightCli(line.text) : '',
+    meta: line.meta ?? '',
+    style: `--delay:${lineIdx * 90}ms`,
+  })),
+}))
+
+const FEATURE_LAYOUT: Record<string, { cols: number, tone?: 'tint' | 'gradient' }> = {
+  'quick-clean': { cols: 5, tone: 'tint' },
+  'disk-analyzer': { cols: 4 },
+  'app-uninstaller': { cols: 3 },
+  'privacy-cleanup': { cols: 4 },
+  'duplicate-finder': { cols: 4 },
+  'scheduled-cleaning': { cols: 4, tone: 'gradient' },
+  'mac-maintenance': { cols: 4 },
+  'startup-items': { cols: 4 },
+  'process-monitor': { cols: 4 },
+  'extension-audit': { cols: 4 },
+  'software-updates': { cols: 4 },
+  'system-health': { cols: 4 },
+}
+
+export const bentoCells = FEATURES.map((feature) => {
+  const layout = FEATURE_LAYOUT[feature.slug] || { cols: 4 }
+  const toneClass = layout.tone ? ` bento-cell--${layout.tone}` : ''
+  return {
+    name: feature.name,
+    summary: feature.summary,
+    metric: feature.metric,
+    detail: feature.detail,
+    iconClass: `i-f7-${feature.icon}`,
+    href: `/features/${feature.slug}`,
+    className: `bento-cell${toneClass}`,
+    style: `--cols: ${layout.cols}`,
+  }
+})
+
+export const privacyHighlights = [
+  { icon: 'i-f7-desktopcomputer', label: '127.0.0.1 loopback agent' },
+  { icon: 'i-f7-lock-shield-fill', label: 'Local SQLite history' },
+  { icon: 'i-f7-eye-slash-fill', label: 'Zero tracking pixels' },
+  { icon: 'i-f7-logo-github', label: 'Inspectable source' },
+]
+
+export const privacySurfaces = [
+  { name: 'Scans & health', detail: '100% local on your Mac' },
+  { name: 'Protected paths', detail: '~/Library/Application Support/' },
+  { name: 'Cookie keep-list', detail: 'Stays signed in where chosen' },
+  { name: 'Update check', detail: 'Daily GitHub check, toggleable' },
+  { name: 'Bug reports', detail: 'Off by default, opt-in only' },
+  { name: 'Account & plan', detail: 'None required, ever' },
+]
+
+export const longTail = longTailTargets
+export const pillars = corePillars
+
+export const homeUseCases = USE_CASES.map(useCase => ({
+  name: useCase.name,
+  iconClass: `i-f7-${useCase.icon}`,
+  href: `/use-cases/${useCase.slug}`,
+}))
+
+export const faqs = homeFaqs.map((faq, i) => ({
+  question: faq.question,
+  answer: faq.answer,
+  open: i === 0 ? 'open' : '',
+  linkLabel: faq.link ? faq.link.label : '',
+  linkUrl: faq.link ? faq.link.url : '',
+  isExternal: faq.link ? faq.link.url.startsWith('http') : false,
+}))
+</script>
+
 @extends('layouts/marketing')
 
 @section('title', 'SystemCleaner - See what is filling your Mac')
-@section('description', 'A free, open-source Mac cleaner that shows every file before it goes. Clear safe junk, find large files and duplicates, trim startup items and uninstall apps completely. Every scan runs on your Mac.')
+@section('description', 'A free, open-source Mac cleaner that shows every file before it goes. Clear safe junk, find large files and duplicates, trim startup items, and uninstall apps completely. Every scan runs on your Mac.')
 @section('canonical', 'https://systemcleaner.app/')
+@section('home-bento', 'true')
+@section('head')
+  {!! jsonLdTag !!}
+@endsection
 
 @section('content')
-  <MarketingHero />
-  <SectionTour />
-  <UseCaseStrip />
+  <div class="home-bento" id="main-content">
+    {{-- Band 1: 3-column full-viewport Rex cinema bento masthead --}}
+    <section class="home-hero" aria-labelledby="hero-heading">
+      <input type="checkbox" id="hero-pause" class="hero-pause-input" aria-label="Pause or resume hero animation">
 
-  <section class="site-container" aria-labelledby="privacy-teaser-title">
-    <div class="band tone-panel" data-tone="protection">
-      <div class="orb" aria-hidden="true"><span class="orb-body"><span class="i-f7-lock-shield-fill orb-icon"></span></span></div>
-      <h2 id="privacy-teaser-title" class="band-title">Nothing leaves your Mac.</h2>
-      <div>
-        <p>Every scan, health reading and process list stays on the machine, and the app needs no account. The one thing it does online on its own is a daily check for a new version of SystemCleaner, which you can turn off.</p>
-        <a class="band-link" href="/privacy" data-stx-link>Read the privacy page <span class="i-f7-arrow-right" aria-hidden="true"></span></a>
+      <div class="bento-pane hero-pitch">
+        <div class="hero-pitch-top">
+          <a class="hero-announcement" href="/blog/introducing-system-cleaner">
+            <span class="hero-announcement-dot" aria-hidden="true"></span>
+            <span>Open source</span>
+            <span class="hero-announcement-sep" aria-hidden="true">/</span>
+            <span>Launch post</span>
+            <span class="h-3.5 w-3.5 i-f7-arrow-right" aria-hidden="true"></span>
+          </a>
+        </div>
+
+        <div class="hero-pitch-main">
+          <img class="hero-mark" src="/images/app-icon.png" alt="SystemCleaner app icon" width="64" height="64" decoding="async">
+          <h1 id="hero-heading" class="hero-title">
+            Meet SystemCleaner.
+            <span>See what is filling your Mac.</span>
+          </h1>
+
+          <div class="hero-ctas">
+            <a class="rex-pill rex-pill--primary" href="#download">
+              <span class="rex-pill-disc" aria-hidden="true"><span class="h-4 w-4 i-f7-arrow-down"></span></span>
+              <span>Download for Mac</span>
+            </a>
+            <a class="rex-pill rex-pill--secondary" href="/features" data-stx-link>Features</a>
+          </div>
+
+          <button type="button" class="copy-trigger hero-install" data-copy="system-cleaner clean --dry-run" aria-label="Copy CLI command: system-cleaner clean --dry-run">
+            <span class="home-prompt" aria-hidden="true">$</span>
+            <code>system-cleaner clean --dry-run</code>
+            <span class="copy-state" aria-hidden="true">
+              <span class="h-3.5 w-3.5 copy-icon i-f7-doc-on-doc"></span>
+              <span class="h-3.5 w-3.5 copied-icon i-f7-checkmark-circle-fill"></span>
+            </span>
+          </button>
+
+          <p class="hero-req">{{ requirement }}</p>
+
+          <ul class="hero-platforms" aria-label="Platform capabilities">
+            @foreach (heroPlatforms as platform)
+              <li title="{{ platform.label }}">
+                <span class="h-4.5 w-4.5 {{ platform.icon }}" aria-hidden="true"></span>
+                <span class="sr-only">{{ platform.label }}</span>
+              </li>
+            @endforeach
+          </ul>
+        </div>
       </div>
+
+      <div class="bento-pane hero-backdrop hero-desktop-card" aria-label="Live SystemCleaner workspace showing scan safety gate, disk analyzer, and developer purge output">
+        <div class="hero-window">
+          <div class="hero-window-bar">
+            <span class="hero-window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="hero-window-project">
+              <span class="h-3.5 w-3.5 i-f7-desktopcomputer" aria-hidden="true"></span>
+              <strong>{{ heroWorkspace }}</strong>
+              <span>{{ heroMeta }}</span>
+            </span>
+            <div class="hero-window-tabs" aria-hidden="true">
+              @foreach (heroTabs as tab)
+                <span class="hero-window-tab {{ tab.active ? 'hero-window-tab--active' : '' }}">
+                  <span class="h-3 w-3 {{ tab.icon }}"></span>
+                  {{ tab.label }}
+                </span>
+              @endforeach
+            </div>
+          </div>
+
+          <div class="hero-window-grid">
+            <div class="hero-pane hero-pane--scan">
+              <div class="hero-pane-head">
+                <span><span class="h-3.5 w-3.5 i-f7-sparkles" aria-hidden="true"></span>Quick Clean ~</span>
+                <span class="hero-pane-meta">260+ targets</span>
+              </div>
+
+              <div class="hero-pane-body">
+                @foreach (heroScanEvents as event)
+                  @if (event.kind === 'prompt')
+                    <div class="term-anim term-line term-row term-row--prompt" style="{{ event.lineStyle }}">
+                      <span class="term-caret-prefix" aria-hidden="true">&gt;</span>
+                      <span class="term-anim term-type" style="{{ event.typeStyle }}">{!! event.promptHtml !!}</span>
+                    </div>
+                  @endif
+                  @if (event.kind === 'tool')
+                    <div class="term-anim term-line term-row term-row--tool" style="{{ event.lineStyle }}">
+                      <span class="term-bullet" aria-hidden="true"></span>
+                      <span class="term-call"><strong>{{ event.label }}</strong><span class="term-dim">(</span><span class="term-path">{{ event.detail }}</span><span class="term-dim">)</span></span>
+                    </div>
+                  @endif
+                  @if (event.kind === 'result')
+                    <div class="term-anim term-line term-row term-row--sub" style="{{ event.lineStyle }}">
+                      <span class="term-tree" aria-hidden="true">└</span>
+                      <span>{{ event.detail }}</span>
+                    </div>
+                  @endif
+                  @if (event.kind === 'diff')
+                    <div class="term-anim term-diff term-line" style="{{ event.lineStyle }}">{!! event.diffHtml !!}</div>
+                  @endif
+                  @if (event.kind === 'pass')
+                    <div class="term-anim term-line term-row term-row--pass" style="{{ event.lineStyle }}">
+                      <span class="term-tree" aria-hidden="true">└</span>
+                      <span class="h-3.5 w-3.5 i-f7-checkmark-circle-fill" aria-hidden="true"></span>
+                      <span>{{ event.detail }}</span>
+                    </div>
+                  @endif
+                  @if (event.kind === 'note')
+                    <div class="term-anim term-line term-row term-row--note" style="{{ event.lineStyle }}">
+                      <span class="term-bullet term-bullet--soft" aria-hidden="true"></span>
+                      <span>{{ event.detail }}</span>
+                    </div>
+                  @endif
+                @endforeach
+              </div>
+
+              <div class="hero-pane-input" aria-hidden="true">
+                <span class="term-status">
+                  <span class="term-anim term-pulse"></span>
+                  <span>Local scan ready for review</span>
+                </span>
+                <div class="hero-input-box">
+                  <span>&gt;</span>
+                  <span class="term-anim term-caret"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="hero-pane-stack">
+              <div class="hero-pane hero-pane--disk">
+                <div class="hero-pane-head">
+                  <span><span class="h-3.5 w-3.5 i-f7-chart-pie-fill" aria-hidden="true"></span>Disk Analyzer</span>
+                  <span class="hero-pane-meta">APFS</span>
+                </div>
+                <div class="hero-pane-body">
+                  @foreach (heroDiskLines as line)
+                    <div class="term-row term-row--{{ line.kind }} term-anim term-line" style="{{ line.style }}">
+                      @if (line.prefix)
+                        <span class="term-prefix">{{ line.prefix }}</span>
+                      @endif
+                      @if (line.kind === 'cmd')
+                        <span>{!! line.html !!}</span>
+                      @else
+                        <span>{{ line.text }}</span>
+                      @endif
+                    </div>
+                  @endforeach
+                </div>
+              </div>
+
+              <div class="hero-pane hero-pane--guard">
+                <div class="hero-pane-head">
+                  <span><span class="h-3.5 w-3.5 i-f7-lock-shield-fill" aria-hidden="true"></span>Developer Purge</span>
+                  <span class="hero-pane-meta">dry-run</span>
+                </div>
+                <div class="hero-pane-body">
+                  @foreach (heroGuardLines as line)
+                    <div class="term-row term-row--{{ line.kind }} term-anim term-line" style="{{ line.style }}">
+                      @if (line.prefix)
+                        <span class="term-prefix">{{ line.prefix }}</span>
+                      @endif
+                      @if (line.kind === 'ok')
+                        <span class="h-3.5 w-3.5 i-f7-checkmark-alt" aria-hidden="true"></span>
+                      @endif
+                      @if (line.kind === 'cmd')
+                        <span>{!! line.html !!}</span>
+                      @else
+                        <span>{{ line.text }}</span>
+                      @endif
+                    </div>
+                  @endforeach
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-dock" aria-hidden="true">
+          <span class="hero-dock-item"><span class="h-4.5 w-4.5 i-f7-folder-fill"></span></span>
+          <span class="hero-dock-item"><span class="h-4.5 w-4.5 i-f7-chart-pie-fill"></span></span>
+          <span class="hero-dock-item hero-dock-item--active">
+            <img src="/images/app-icon.png" alt="" width="36" height="36">
+          </span>
+          <span class="hero-dock-item"><span class="h-4.5 w-4.5 i-f7-chevron-left-slash-chevron-right"></span></span>
+          <span class="hero-dock-item"><span class="h-4.5 w-4.5 i-f7-gear-alt-fill"></span></span>
+        </div>
+
+        <label for="hero-pause" class="hero-pause-btn" title="Pause or resume hero animation" aria-label="Pause or resume hero animation">
+          <span class="h-4 w-4 hero-pause-icon i-f7-pause-fill" aria-hidden="true"></span>
+          <span class="h-4 w-4 hero-play-icon i-f7-play-fill" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="bento-pane hero-backdrop hero-companion-card" aria-label="Synchronized macOS Menu Bar Popover preview">
+        <div class="hero-menubar-wrap">
+          <div class="hero-menubar-strip" aria-hidden="true">
+            <span class="h-3.5 w-3.5 i-f7-logo-apple"></span>
+            <span class="hero-menubar-right">
+              <span class="hero-menubar-chip"><span class="h-3 w-3 i-f7-sparkles"></span>42.6 GB</span>
+              <span class="h-3.5 w-3.5 i-f7-wifi"></span>
+              <span class="h-3.5 w-3.5 i-f7-battery-100"></span>
+              <span>9:41</span>
+            </span>
+          </div>
+
+          <div class="hero-popover">
+            <div class="hero-popover-header">
+              <img src="/images/app-icon.png" alt="" width="28" height="28">
+              <div>
+                <strong>Menu Bar Monitor</strong>
+                <span>{{ heroWorkspace }} · Local Agent</span>
+              </div>
+            </div>
+
+            <div class="hero-popover-meter" aria-hidden="true">
+              <div class="hero-popover-meter-row">
+                <span>Macintosh HD</span>
+                <strong>517.6 GB free</strong>
+              </div>
+              <span class="hero-meter-track"><span class="hero-meter-fill"></span></span>
+            </div>
+
+            <div class="hero-popover-stream">
+              @foreach (heroMenuBarEvents as event)
+                <div class="popover-event popover-event--{{ event.kind }} term-anim term-line" style="{{ event.style }}">
+                  <strong>{{ event.label }}</strong>
+                  <span>{{ event.detail }}</span>
+                </div>
+              @endforeach
+            </div>
+
+            <div class="hero-popover-bar" aria-hidden="true">
+              <span>127.0.0.1 · Local only</span>
+              <span class="term-anim term-caret"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {{-- Band 2: Full-bleed Product Intro + 5-Tab Real Code Explorer --}}
+    <section class="bento-pane intro-card" aria-labelledby="intro-heading">
+      <div class="intro-copy">
+        <div class="inline-lead-group">
+          <h2 id="intro-heading" class="inline-lead">SystemCleaner is a native Mac cleaner built to show every path before it goes.</h2>
+          <p class="inline-lead-muted">Inspect 260+ explicit cache and toolchain targets, map your disk in the background, clear old AI coding transcripts without touching active sessions, and drive the same engine from the terminal.</p>
+        </div>
+        <p class="intro-coda">Every scan stays on your Mac. Zero accounts, zero telemetry.</p>
+      </div>
+
+      <div class="intro-code-stage">
+        <div class="home-code" role="group" aria-label="Real SystemCleaner source modules">
+          @foreach (codeTabs as tab)
+            <input class="home-tab-input" type="radio" name="code-tab" id="{{ tab.id }}" {{ tab.checked }}>
+          @endforeach
+
+          <div class="home-code-bar">
+            <span class="home-code-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <div class="home-tabs">
+              @foreach (codeTabs as tab)
+                <label class="home-tab" for="{{ tab.id }}">{{ tab.label }}</label>
+              @endforeach
+            </div>
+          </div>
+
+          <div class="home-code-panes">
+            @foreach (codeTabs as tab)
+              <div class="home-code-pane">
+                <span class="home-code-file"><span class="h-3.5 w-3.5 i-f7-doc-plaintext" aria-hidden="true"></span>{{ tab.file }}</span>
+                <pre><code>{!! tab.html !!}</code></pre>
+              </div>
+            @endforeach
+          </div>
+
+          <div class="home-code-foot">
+            <span class="home-prompt">$</span>&#32;system-cleaner scan&#32;<span class="home-ok">local</span>&#32;<span class="home-dim">every target path and safety check is readable in the repository</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="intro-stats" aria-label="SystemCleaner by the numbers">
+        @foreach (stats as stat)
+          <div class="intro-stat">
+            <strong>{{ stat.value }}</strong>
+            <span>{{ stat.label }}</span>
+          </div>
+        @endforeach
+      </div>
+    </section>
+
+    {{-- Band 3: 2-Column Split Row: Safety Proof + 5-Section Interactive Switcher --}}
+    <div class="bento-pair">
+      <section id="safety" class="bento-pane story-card" aria-labelledby="safety-heading">
+        <div class="story-copy">
+          <h2 id="safety-heading" class="inline-lead">
+            Every delete passes one safety gate.
+            <span class="inline-lead-muted">
+              Whether triggered from Quick Clean, AI Sessions, App Uninstaller, or the CLI, the same guard refuses system roots, credentials, symlinks, and protected folders.
+            </span>
+          </h2>
+        </div>
+
+        <ul class="proof-list">
+          @foreach (proofs as proof)
+            <li>
+              <a class="proof-row" href="{{ proof.href }}" data-stx-link>
+                <span class="proof-icon" aria-hidden="true"><span class="h-4.5 w-4.5 {{ proof.icon }}"></span></span>
+                <span class="proof-body">
+                  <strong>{{ proof.title }}</strong>
+                  <span>{{ proof.body }}</span>
+                </span>
+                <span class="proof-host">{{ proof.tag }}<span class="h-3.5 w-3.5 i-f7-arrow-up-right" aria-hidden="true"></span></span>
+              </a>
+            </li>
+          @endforeach
+        </ul>
+      </section>
+
+      <section id="sections" class="bento-pane builds-card" aria-labelledby="sections-heading">
+        @foreach (targetPanels as target)
+          <input type="radio" name="target-tab" id="{{ target.id }}" class="target-radio" {{ target.checked }}>
+        @endforeach
+
+        <div class="builds-copy">
+          <h2 id="sections-heading" class="inline-lead">
+            Five sections. One native window.
+            <span class="inline-lead-muted">
+              Switch between Cleanup, Storage, Performance, Applications, and Protection with the same sidebar order inside the desktop app.
+            </span>
+          </h2>
+        </div>
+
+        <div class="target-pills" role="tablist" aria-label="App sections">
+          @foreach (targetPanels as target)
+            <label class="target-pill" for="{{ target.id }}">
+              <span class="h-3.5 w-3.5 {{ target.icon }}" aria-hidden="true"></span>
+              <span>{{ target.name }}</span>
+            </label>
+          @endforeach
+        </div>
+
+        <div class="target-panels">
+          @foreach (targetPanels as target)
+            <div class="target-panel">
+              <div class="target-stage">
+                <div class="target-stage-head">
+                  <span class="target-stage-title"><span class="h-4 w-4 {{ target.icon }}" aria-hidden="true"></span>{{ target.surfaceTitle }}</span>
+                  <span class="target-stage-badge">{{ target.surfaceBadge }}</span>
+                </div>
+                <div class="target-stage-shot">
+                  <img src="{{ target.image }}" alt="{{ target.name }} screen in SystemCleaner" width="1280" height="720" loading="lazy" decoding="async">
+                </div>
+                <p class="target-stage-note">{{ target.note }}</p>
+                <div class="target-stage-foot">
+                  <span class="h-3.5 w-3.5 i-f7-checkmark-circle-fill" aria-hidden="true"></span>
+                  <span>{{ target.surfaceOutput }}</span>
+                </div>
+              </div>
+
+              <div class="target-commands">
+                <button type="button" class="copy-trigger target-cmd" data-copy="{{ target.command }}" aria-label="Copy command: {{ target.command }}">
+                  <span class="home-prompt" aria-hidden="true">$</span>
+                  <code>{!! target.commandHtml !!}</code>
+                  <span class="copy-state" aria-hidden="true">
+                    <span class="h-3.5 w-3.5 copy-icon i-f7-doc-on-doc"></span>
+                    <span class="h-3.5 w-3.5 copied-icon i-f7-checkmark-circle-fill"></span>
+                  </span>
+                </button>
+                <button type="button" class="copy-trigger target-cmd" data-copy="{{ target.secondCommand }}" aria-label="Copy command: {{ target.secondCommand }}">
+                  <span class="home-prompt" aria-hidden="true">$</span>
+                  <code>{!! target.secondCommandHtml !!}</code>
+                  <span class="copy-state" aria-hidden="true">
+                    <span class="h-3.5 w-3.5 copy-icon i-f7-doc-on-doc"></span>
+                    <span class="h-3.5 w-3.5 copied-icon i-f7-checkmark-circle-fill"></span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          @endforeach
+        </div>
+
+        <div class="builds-foot">
+          <div class="builds-files" aria-hidden="true">
+            <span><span class="h-3.5 w-3.5 i-f7-desktopcomputer"></span>Craft Native App</span>
+            <span><span class="h-3.5 w-3.5 i-f7-sparkles"></span>Menu Bar</span>
+            <span><span class="h-3.5 w-3.5 i-f7-chevron-left-slash-chevron-right"></span>CLI</span>
+          </div>
+          <a class="rex-link" href="/features" data-stx-link>Explore all 12 tools<span class="h-3.5 w-3.5 i-f7-arrow-right" aria-hidden="true"></span></a>
+        </div>
+      </section>
     </div>
-  </section>
 
-  <LatestPost />
+    {{-- Band 4: 3-Up Workflow Highlights Row --}}
+    <section id="workflows" class="bento-triple" aria-label="Core Mac cleanup workflows">
+      @foreach (workflowCards as card)
+        <article class="bento-pane transfer-card">
+          <div class="transfer-scene" aria-hidden="true">
+            @if (card.visual === 'clean')
+              <div class="mini-term">
+                <div class="mini-term-row"><span class="home-prompt">$</span> system-cleaner clean --dry-run</div>
+                <div class="mini-term-ok mini-term-row"><span class="h-3.5 w-3.5 i-f7-checkmark-alt"></span>260+ explicit targets measured</div>
+                <div class="mini-term-dim mini-term-row">Backups &amp; Docker left unchecked</div>
+              </div>
+            @endif
+            @if (card.visual === 'developer')
+              <div class="mini-term">
+                <div class="mini-term-add mini-term-row">+ DerivedData, target/, node_modules</div>
+                <div class="mini-term-ok mini-term-row"><span class="h-3.5 w-3.5 i-f7-checkmark-alt"></span>Open Codex &amp; Claude sessions kept</div>
+                <div class="mini-term-dim mini-term-row">Git checkouts verified safe</div>
+              </div>
+            @endif
+            @if (card.visual === 'disk')
+              <div class="mini-term">
+                <div class="mini-term-ok mini-term-row"><span class="h-3.5 w-3.5 i-f7-checkmark-alt"></span>Background folder totals streaming</div>
+                <div class="mini-term-ok mini-term-row"><span class="h-3.5 w-3.5 i-f7-checkmark-alt"></span>3-pass content hash duplicates</div>
+                <div class="mini-term-dim mini-term-row">Trash by default for your files</div>
+              </div>
+            @endif
+          </div>
 
-  <MarketingFaq />
+          <div class="transfer-copy">
+            <h2 class="inline-lead inline-lead--sm">
+              {{ card.title }}
+              <span class="inline-lead-muted">{{ card.body }}</span>
+            </h2>
+          </div>
 
-  <MarketingDownload />
+          <button type="button" class="copy-trigger transfer-cmd" data-copy="{{ card.command }}" aria-label="Copy command: {{ card.command }}">
+            <span class="home-prompt" aria-hidden="true">$</span>
+            <code>{!! card.commandHtml !!}</code>
+            <span class="copy-state" aria-hidden="true">
+              <span class="h-3.5 w-3.5 copy-icon i-f7-doc-on-doc"></span>
+              <span class="h-3.5 w-3.5 copied-icon i-f7-checkmark-circle-fill"></span>
+            </span>
+          </button>
+        </article>
+      @endforeach
+    </section>
+
+    {{-- Band 5: Interactive 6-Step CLI Accordion (#cli) --}}
+    <section id="cli" class="bento-pane dx-card" aria-labelledby="cli-heading">
+      @foreach (dxItems as item)
+        <input type="radio" name="dx-step" id="{{ item.id }}" class="dx-radio" {{ item.checked }}>
+      @endforeach
+
+      <div class="dx-layout">
+        <div class="dx-left">
+          <h2 id="cli-heading" class="dx-title">The same local engine, scriptable from your terminal.</h2>
+
+          <div class="dx-accordion" role="tablist" aria-label="SystemCleaner CLI workflow steps">
+            @foreach (dxItems as item)
+              <div class="dx-step">
+                <label class="dx-step-trigger" for="{{ item.id }}">
+                  <span class="dx-step-num">{{ item.index }}</span>
+                  <span class="dx-step-label">{{ item.title }}</span>
+                </label>
+                <div class="dx-step-code">
+                  <button type="button" class="copy-trigger dx-code-btn" data-copy="{{ item.command }}" aria-label="Copy command: {{ item.command }}">
+                    <span class="home-prompt" aria-hidden="true">$</span>
+                    <code>{!! item.commandHtml !!}</code>
+                    <span class="copy-state" aria-hidden="true">
+                      <span class="h-3.5 w-3.5 copy-icon i-f7-doc-on-doc"></span>
+                      <span class="h-3.5 w-3.5 copied-icon i-f7-checkmark-circle-fill"></span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+            @endforeach
+          </div>
+
+          <div class="dx-footer">
+            <p>Every command supports --dry-run and --json so you can audit machines safely or wire maintenance into your own scripts.</p>
+            <div class="dx-links">
+              <a class="rex-pill rex-pill--subtle" href="{{ sourceUrl }}" rel="noreferrer">Browse CLI source<span class="h-3.5 w-3.5 i-f7-arrow-up-right" aria-hidden="true"></span></a>
+              <a class="rex-pill rex-pill--subtle" href="/use-cases/developers" data-stx-link>Developer workflow<span class="h-3.5 w-3.5 i-f7-arrow-right" aria-hidden="true"></span></a>
+            </div>
+          </div>
+        </div>
+
+        <div class="dx-right">
+          <div class="dx-stage-grid">
+            @foreach (dxItems as item)
+              <div class="dx-pane">
+                <div class="dx-pane-bar">
+                  <span class="hero-window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="dx-pane-title">{{ item.paneTitle }}</span>
+                  <span class="dx-pane-badge">step {{ item.index }} / 6</span>
+                </div>
+                <div class="dx-pane-body">
+                  @foreach (item.lines as line)
+                    <div class="dx-line dx-line--{{ line.kind }}" style="{{ line.style }}">
+                      @if (line.kind === 'cmd')
+                        <span class="home-prompt" aria-hidden="true">$</span>
+                        <span>{!! line.html !!}</span>
+                      @endif
+                      @if (line.kind === 'ok')
+                        <span class="h-3.5 w-3.5 i-f7-checkmark-circle-fill" aria-hidden="true"></span>
+                        <span>{{ line.text }}</span>
+                      @endif
+                      @if (line.kind === 'tree')
+                        <span class="h-3.5 w-3.5 i-f7-folder-fill" aria-hidden="true"></span>
+                        <span class="dx-tree-name">{{ line.text }}</span>
+                        @if (line.meta)
+                          <em class="dx-tree-meta">{{ line.meta }}</em>
+                        @endif
+                      @endif
+                      @if (line.kind === 'diff-add')
+                        <span>{{ line.text }}</span>
+                      @endif
+                      @if (line.kind === 'info' || line.kind === 'dim')
+                        <span>{{ line.text }}</span>
+                      @endif
+                    </div>
+                  @endforeach
+                </div>
+              </div>
+            @endforeach
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {{-- Band 6: 12-Column Feature Bento (#features) --}}
+    <section id="features" class="bento-pane platform-card" aria-labelledby="platform-heading">
+      <div class="platform-head">
+        <h2 id="platform-heading" class="inline-lead">
+          Twelve focused tools in one Mac app.
+          <span class="inline-lead-muted">
+            Each tool targets one real maintenance job, shows its math plainly, and shares the same safety gate and local SQLite history.
+          </span>
+        </h2>
+      </div>
+
+      <div class="bento">
+        @foreach (bentoCells as cell)
+          <a class="{{ cell.className }}" style="{{ cell.style }}" href="{{ cell.href }}" data-stx-link>
+            <span class="bento-cell-top">
+              <span class="bento-icon" aria-hidden="true"><span class="h-4.5 w-4.5 {{ cell.iconClass }}"></span></span>
+              <span class="bento-metric">{{ cell.metric }}</span>
+            </span>
+            <h3>{{ cell.name }}</h3>
+            <p>{{ cell.summary }}</p>
+            <span class="bento-foot">
+              <span>{{ cell.detail }}</span>
+              <span class="h-3.5 w-3.5 i-f7-arrow-up-right" aria-hidden="true"></span>
+            </span>
+          </a>
+        @endforeach
+      </div>
+    </section>
+
+    {{-- Band 7: Local-First Privacy Architecture + Real Cleanup Targets Split Row --}}
+    <div class="bento-pair">
+      <section id="privacy" class="bento-pane ship-card" aria-labelledby="privacy-heading">
+        <div class="ship-copy">
+          <h2 id="privacy-heading" class="inline-lead inline-lead--invert">
+            Nothing leaves your Mac.
+            <span class="inline-lead-muted">
+              The desktop window talks to a local agent bound to 127.0.0.1, started with the app and stopped with it. Scan lists, process tables, and disk trees never leave your machine.
+            </span>
+          </h2>
+
+          <a class="rex-pill rex-pill--subtle" href="/privacy" data-stx-link>
+            <span>Read the privacy page</span>
+            <span class="h-3.5 w-3.5 i-f7-arrow-right" aria-hidden="true"></span>
+          </a>
+
+          <ul class="ship-targets" aria-label="Privacy architecture">
+            @foreach (privacyHighlights as item)
+              <li><span class="h-3.5 w-3.5 {{ item.icon }}" aria-hidden="true"></span>{{ item.label }}</li>
+            @endforeach
+          </ul>
+        </div>
+
+        <ol class="ship-steps">
+          @foreach (privacySurfaces as surface)
+            <li>
+              <span class="h-4 w-4 i-f7-checkmark-circle-fill" aria-hidden="true"></span>
+              <strong>{{ surface.name }}</strong>
+              <span>{{ surface.detail }}</span>
+            </li>
+          @endforeach
+        </ol>
+      </section>
+
+      <section class="bento-pane tail-card" aria-labelledby="targets-heading">
+        <div class="tail-copy">
+          <h2 id="targets-heading" class="inline-lead">
+            Built from real developer and creative Macs.
+            <span class="inline-lead-muted">
+              Every target earns its place by actually growing on a real machine. No mystery "System Junk" bucket hiding what gets deleted.
+            </span>
+          </h2>
+
+          <button type="button" class="copy-trigger tail-command" data-copy="system-cleaner clean --developer --dry-run" aria-label="Copy command: system-cleaner clean --developer --dry-run">
+            <span class="home-prompt" aria-hidden="true">$</span>
+            <span>system-cleaner clean --developer --dry-run</span>
+            <span class="copy-state" aria-hidden="true">
+              <span class="h-3.5 w-3.5 copy-icon i-f7-doc-on-doc"></span>
+              <span class="h-3.5 w-3.5 copied-icon i-f7-checkmark-circle-fill"></span>
+            </span>
+          </button>
+        </div>
+
+        <ul class="tail-list">
+          @foreach (longTail as item)
+            <li><span class="h-3.5 w-3.5 {{ item.icon }}" aria-hidden="true"></span>{{ item.label }}</li>
+          @endforeach
+        </ul>
+      </section>
+    </div>
+
+    {{-- Band 8: 4x2 Core Engineering Principles Grid --}}
+    <section class="bento-pane pillars-card" aria-label="Core engineering principles">
+      <div class="pillars-grid">
+        @foreach (pillars as pillar)
+          <div class="pillar-item">
+            <span class="pillar-icon" aria-hidden="true"><span class="h-6 w-6 {{ pillar.icon }}"></span></span>
+            <h3>{{ pillar.title }}</h3>
+            <p>{{ pillar.text }}</p>
+          </div>
+        @endforeach
+      </div>
+    </section>
+
+    {{-- Band 9: Use Cases & Latest Blog Hub --}}
+    <section id="use-cases" class="paths-band" aria-labelledby="paths-heading">
+      <h2 id="paths-heading" class="sr-only">Use cases and latest writing</h2>
+      <div class="bento-pair">
+        <article class="bento-pane path-card">
+          <div class="path-copy">
+            <h3 class="inline-lead">
+              Built for five kinds of Mac users.
+              <span class="inline-lead-muted">
+                Whether your disk is full of Cargo targets, Final Cut render files, Steam shaders, or unexplained Other storage, see exactly what SystemCleaner reclaims.
+              </span>
+            </h3>
+          </div>
+          <div class="path-chips">
+            @foreach (homeUseCases as useCase)
+              <a class="path-chip" href="{{ useCase.href }}" data-stx-link><span class="h-3.5 w-3.5 {{ useCase.iconClass }}" aria-hidden="true"></span>{{ useCase.name }}</a>
+            @endforeach
+          </div>
+          <a class="rex-link" href="/use-cases" data-stx-link>Compare all use cases<span class="h-3.5 w-3.5 i-f7-arrow-right" aria-hidden="true"></span></a>
+        </article>
+
+        <div class="bento-pane latest-pane path-card">
+          <LatestPost />
+        </div>
+      </div>
+
+      <a class="bento-pane spotlight-card" href="{{ sourceUrl }}" rel="noreferrer">
+        <span class="spotlight-text">
+          <strong>Verify every target and network call yourself.</strong>
+          <span>Every directory SystemCleaner scans, every hardcoded off-limits folder, and every build script lives in the public GitHub repository.</span>
+        </span>
+        <span class="spotlight-cta">View source on GitHub<span class="h-3.5 w-3.5 i-f7-arrow-up-right" aria-hidden="true"></span></span>
+      </a>
+    </section>
+
+    {{-- Band 10: Questions Before You Install (#faq) --}}
+    <section id="faq" class="bento-pane faq-card" aria-labelledby="faq-heading">
+      <div class="faq-head">
+        <h2 id="faq-heading" class="inline-lead">
+          Questions before you install.
+          <span class="inline-lead-muted">Plain answers verified directly against the code, paired with where to read more.</span>
+        </h2>
+      </div>
+
+      <div class="home-faq">
+        @foreach (faqs as faq)
+          <details class="home-faq-item" name="home-faq" {{ faq.open }}>
+            <summary>
+              <h3>{{ faq.question }}</h3>
+              <span class="h-4 w-4 i-f7-plus" aria-hidden="true"></span>
+            </summary>
+            <div class="home-faq-answer">
+              <p>{{ faq.answer }}</p>
+              @if (faq.linkUrl)
+                @if (faq.isExternal)
+                  <a class="rex-link" href="{{ faq.linkUrl }}" rel="noreferrer">{{ faq.linkLabel }}<span class="h-3.5 w-3.5 i-f7-arrow-up-right" aria-hidden="true"></span></a>
+                @else
+                  <a class="rex-link" href="{{ faq.linkUrl }}" data-stx-link>{{ faq.linkLabel }}<span class="h-3.5 w-3.5 i-f7-arrow-right" aria-hidden="true"></span></a>
+                @endif
+              @endif
+            </div>
+          </details>
+        @endforeach
+      </div>
+    </section>
+
+    {{-- Band 11: Final Download CTA Card (#download) --}}
+    <section id="download" class="bento-pane cta-card" aria-labelledby="download-title">
+      <div class="cta-main">
+        <img class="cta-mark" src="/images/app-icon.png" alt="" width="64" height="64" loading="lazy" decoding="async">
+        <div class="cta-text">
+          <h2 id="download-title" class="cta-title">Run one scan and see what it finds.</h2>
+          <p class="cta-sub">Free and open source. {{ requirement }}</p>
+        </div>
+        <div class="cta-actions">
+          <a class="rex-pill rex-pill--primary" href="{{ downloadUrl }}" rel="noreferrer" aria-label="Download SystemCleaner for Mac">
+            <span class="rex-pill-disc" aria-hidden="true"><span class="h-4 w-4 i-f7-cloud-download-fill"></span></span>
+            <span>Download for Mac</span>
+          </a>
+          @if (macAppStoreUrl)
+            <a class="rex-pill rex-pill--secondary" href="{{ macAppStoreUrl }}" rel="noreferrer">
+              <span class="h-4 w-4 i-f7-logo-apple" aria-hidden="true"></span>
+              <span>Mac App Store</span>
+            </a>
+          @endif
+          <a class="rex-pill rex-pill--secondary" href="{{ sourceUrl }}" rel="noreferrer">
+            <span class="h-4 w-4 i-f7-logo-github" aria-hidden="true"></span>
+            <span>View source</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="cta-lower">
+        <button type="button" class="copy-trigger cta-command" data-copy="system-cleaner scan" aria-label="Copy command: system-cleaner scan">
+          <span class="home-prompt" aria-hidden="true">$</span>
+          <span>system-cleaner scan</span>
+          <span class="copy-state" aria-hidden="true">
+            <span class="h-3.5 w-3.5 copy-icon i-f7-doc-on-doc"></span>
+            <span class="h-3.5 w-3.5 copied-icon i-f7-checkmark-circle-fill"></span>
+          </span>
+        </button>
+
+        <div class="cta-meta">
+          <span>Notarized macOS DMG &amp; CLI</span>
+          <span aria-hidden="true">&middot;</span>
+          <a class="rex-link" href="/privacy" data-stx-link>Privacy commitments<span class="h-3.5 w-3.5 i-f7-arrow-right" aria-hidden="true"></span></a>
+        </div>
+      </div>
+    </section>
+  </div>
 @endsection
