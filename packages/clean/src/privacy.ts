@@ -295,6 +295,11 @@ export function systemPrivacyDefinitions(): SystemPrivacyDefinition[] {
             paths: [
               path.join(HOME, '.zsh_history'),
               path.join(HOME, '.bash_history'),
+              // Terminal saves each window's commands here as well, so clearing
+              // the two files above alone left a second copy of everything.
+              path.join(HOME, '.zsh_sessions'),
+              path.join(HOME, '.bash_sessions'),
+              path.join(HOME, '.local/share/fish/fish_history'),
             ],
             sensitive: true,
           },
