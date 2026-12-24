@@ -184,6 +184,13 @@ describe('native macOS notifications across the app', () => {
     expect(describeDropTarget('/app').title).toContain('Drop a folder or app')
   })
 
+  it('asks for the password when Touch ID is out of reach, rather than skipping the check', async () => {
+    const source = await Bun.file('resources/scripts/native-dialog.ts').text()
+    const gate = source.slice(source.indexOf('async function verifyBiometricIfRequired'), source.indexOf('async function nativeConfirm'))
+    expect(gate).toContain('allowPasscodeFallback: true')
+    expect(gate).not.toContain('isAvailable')
+  })
+
   it('gates irreversible nativeConfirm with Touch ID when enabled in preferences', async () => {
     const prompts: string[] = []
     let biometricApproved = false

@@ -83,8 +83,9 @@ async function verifyBiometricIfRequired(options: ConfirmOptions): Promise<boole
   if (!options.destructive || options.recoverable === true || !readPref('requireTouchId'))
     return true
   try {
-    if (!(await biometric.isAvailable()))
-      return true
+    // Asked even with no Touch ID to hand, as when the lid is closed: macOS
+    // takes the login password instead. Skipping it would switch off a
+    // protection the person turned on, without a word.
     const result = await whileUserDecides(() => biometric.evaluate(options.title, { allowPasscodeFallback: true }))
     if (!result?.success) {
       hapticNotification('error')

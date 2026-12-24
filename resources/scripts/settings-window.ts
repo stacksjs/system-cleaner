@@ -746,7 +746,8 @@ async function syncBiometricRow(): Promise<void> {
   if (!row) return
   try {
     const available = await biometric.isAvailable()
-    row.hidden = !available
+    // Kept in view while it is on, or there would be no way to turn it off.
+    row.hidden = !available && !readPref('requireTouchId')
     if (!available) return
     const kind = await biometric.getBiometryType()
     const name = kind === 'faceID' ? 'Face ID' : kind === 'opticID' ? 'Optic ID' : 'Touch ID'
@@ -754,7 +755,7 @@ async function syncBiometricRow(): Promise<void> {
     if (label) label.textContent = `Require ${name} for permanent deletes`
   }
   catch {
-    row.hidden = true
+    row.hidden = !readPref('requireTouchId')
   }
 }
 
