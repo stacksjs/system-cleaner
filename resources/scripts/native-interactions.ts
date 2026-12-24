@@ -299,6 +299,25 @@ async function openDomainContextMenu(el: HTMLElement, x: number, y: number): Pro
   return true
 }
 
+/** Run `use` once the screen just navigated to has drawn, or give up quietly. */
+function whenOnScreen<T>(find: () => T | null, use: (found: T) => void, triesLeft = 40): void {
+  const found = find()
+  if (found) use(found)
+  else if (triesLeft > 0) setTimeout(() => whenOnScreen(find, use, triesLeft - 1), 100)
+}
+
+type PageScope = HTMLElement & { __stx_execute: (statement: string) => void }
+
+function applicationsPage(): PageScope | null {
+  const page = document.querySelector<HTMLElement>('[data-applications-page]') as PageScope | null
+  return typeof page?.__stx_execute === 'function' ? page : null
+}
+
+function reviewDroppedApp(page: PageScope, appPath: string): void {
+  (window as unknown as { __droppedAppPath?: string }).__droppedAppPath = appPath
+  page.__stx_execute('reviewPath(window.__droppedAppPath)')
+}
+
 function handleDroppedPaths(paths: string[]): void {
   if (!paths.length) return
   const first = paths[0]
@@ -340,21 +359,17 @@ function handleDroppedPaths(paths: string[]): void {
     }
   }
   if (route === '/app/applications' && first.endsWith('.app')) {
-    const scope = document.querySelector<HTMLElement>('[data-applications-page]')
-    const host = window as unknown as { __droppedAppPath?: string }
-    const exec = (scope as unknown as { __stx_execute?: (stmt: string) => void } | null)?.__stx_execute
-    if (typeof exec === 'function') {
-      host.__droppedAppPath = first
-      exec.call(scope, 'reviewPath(window.__droppedAppPath)')
+    const page = applicationsPage()
+    if (page) {
+      reviewDroppedApp(page, first)
       hapticSelection()
       return
     }
   }
 
-  // Dropped onto Overview or another screen: route folders to Disk Usage so
-  // dropping any folder on the window immediately maps its size.
   if (first.endsWith('.app')) {
     navigateTo('/app/applications')
+    whenOnScreen(applicationsPage, page => reviewDroppedApp(page, first))
   }
   else {
     navigateTo('/app/disk')
@@ -581,7 +596,7 @@ function wire(): void {
       }
       else {
         navigateTo('/app/cleanup')
-        setTimeout(() => document.querySelector<HTMLButtonElement>('[data-native-empty-trash]')?.click(), 220)
+        whenOnScreen(() => document.querySelector<HTMLButtonElement>('[data-native-empty-trash]'), button => button.click())
       }
       return
     }
