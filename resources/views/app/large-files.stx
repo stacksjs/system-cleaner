@@ -165,7 +165,7 @@
     var shown = this.visible().length;
     var suffix = this.scanTime ? ' · ' + this.scanTime : '';
     if (shown !== this.files.length) return shown + ' of ' + this.files.length + ' shown' + suffix;
-    return this.files.length + ' items' + suffix;
+    return this.files.length + (this.files.length === 1 ? ' item' : ' items') + suffix;
   },
 
   async remove(mode) {

@@ -33,7 +33,7 @@
   <div class='tbl-bar'>
     <div>
       <span class='tbl-title'>What <span x-text="scan ? scan.app.name : 'this app'"></span> left behind</span>
-      <span class='tbl-count' x-text="scan ? (scan.remnants.length + ' items · ' + scan.totalRemnantFormatted) : ''"></span>
+      <span class='tbl-count' x-text="scan ? (scan.remnants.length + (scan.remnants.length === 1 ? ' item · ' : ' items · ') + scan.totalRemnantFormatted) : ''"></span>
     </div>
     <div style='display: flex; gap: var(--space-tight);'>
       <button class='btn btn-sm' data-native-select-all @click='toggleAllRemnants()'
@@ -252,7 +252,7 @@
     <div>
       <span class='tbl-title'>Left behind by apps you have already removed</span>
       <span class='tbl-count'
-        x-text="orphansScanned ? (orphans.length + ' items · ' + fmtBytes(orphanBytes)) : ''">scanning…</span>
+        x-text="orphansScanned ? (orphans.length + (orphans.length === 1 ? ' item · ' : ' items · ') + fmtBytes(orphanBytes)) : ''">scanning…</span>
     </div>
     <div style='display: flex; gap: var(--space-tight);'>
       <button class='btn btn-sm' data-native-select-all @click='toggleAllOrphans()' x-show='orphans.length > 0'
@@ -293,7 +293,7 @@
           </td>
           <td class='dim' x-text='orphanTypeLabel(row.type)'></td>
           <td style='font-variant-numeric: tabular-nums;' x-text='fmtBytes(row.sizeBytes)'></td>
-          <td class='dim' x-text="row.daysSinceModified + ' days ago'"></td>
+          <td class='dim' x-text="row.daysSinceModified < 1 ? 'Today' : row.daysSinceModified === 1 ? 'Yesterday' : row.daysSinceModified + ' days ago'"></td>
           <td class='action-cell'>
             <button class='btn btn-sm' @click='reveal(row.path)'>Reveal</button>
           </td>
