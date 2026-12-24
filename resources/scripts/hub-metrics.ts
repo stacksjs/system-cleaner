@@ -86,7 +86,7 @@ function api(path: string, priority = false): Promise<Json | null> {
  * catches all of them, including tools added later, without each page having
  * to announce what it did.
  */
-const CHANGES_DISK = /^\/api\/(?:clean(?!up-(?:targets|history))[\w-]*|empty-trash|bulk-delete|delete-[\w-]+|remove-[\w-]+|disk-remove-worktrees|shred-paths|privacy-clean|app-uninstall|toggle-startup|brew-update[\w-]*|app-update|pantry-update|schedule-save|reset-permission|protect-path|unprotect-path)(?:\?|$)/
+const CHANGES_DISK = /^\/api\/(?:clean(?!up-(?:targets|history))[\w-]*|empty-trash|bulk-delete|delete-[\w-]+|remove-[\w-]+|disk-remove-worktrees|shred-paths|privacy-clean|app-uninstall|toggle-startup|brew-update[\w-]*|app-update|pantry-update|schedule-save|schedule-run|run-maintenance|ai-sessions-delete|reset-permission|protect-path|unprotect-path)(?:\?|$)/
 
 function forgetAfterChanges(): void {
   const original = window.fetch.bind(window)
@@ -99,6 +99,9 @@ function forgetAfterChanges(): void {
       void result.then((response) => {
         if (!response.ok) return
         cache.clear()
+        // Quick Clean keeps its own copy, and would show folders already emptied.
+        try { localStorage.removeItem('systemcleaner:dir-sizes') }
+        catch { /* Storage can be off; the copy expires by itself. */ }
         // The sidebar's disk meter is on screen now; the rest refresh as
         // their pages open.
         fillMetrics()

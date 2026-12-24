@@ -172,4 +172,29 @@ describe('size cache invalidation', () => {
 
     expect(source).toContain('sizeCacheGeneration++')
   })
+
+  /**
+   * The overview keeps its own copy of every figure for a minute and drops it
+   * when a request that deletes goes by. A route missing from that pattern
+   * leaves the old totals on screen after the clean.
+   */
+  it('the overview notices every route that deletes', async () => {
+    const script = await Bun.file('resources/scripts/hub-metrics.ts').text()
+    const pattern = new RegExp(/const CHANGES_DISK = \/(.*)\/\n/.exec(script)![1])
+    const missed = routeBlocks(await Bun.file(API).text())
+      .filter(route => !(route.path in TEMP_ONLY))
+      .filter(route => route.body.includes('invalidateSizeCaches()') && !pattern.test(`/api${route.path}`))
+      .map(route => route.path)
+    expect(missed).toEqual([])
+  })
+
+  it('a scan that a delete overtook is not cached', async () => {
+    const source = await Bun.file(API).text()
+    for (const cache of ['projectArtifactsCache', 'orphanCache', 'privacyScanCache', 'aiSessionsCache', 'junkScanCache']) {
+      const stores = source.split('\n').map((line, i, lines) => ({ line, before: lines[i - 1] ?? '' })).filter(({ line }) => line.includes(`${cache}.set(`))
+      expect(stores.length, cache).toBeGreaterThan(0)
+      for (const { line, before } of stores)
+        expect(`${before}${line}`, cache).toContain('sizeCacheGeneration')
+    }
+  })
 })

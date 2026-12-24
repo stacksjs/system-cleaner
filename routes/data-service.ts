@@ -128,8 +128,8 @@ export async function getSystemDiskInfoCached() {
         ])
         const parts = dfOut.split('\n')[1]?.split(/\s+/)
         if (parts) {
-          diskTotal = Number.parseInt(parts[1], 10) * 1024
-          diskFree = Number.parseInt(parts[3], 10) * 1024
+          diskTotal = (Number.parseInt(parts[1], 10) || 0) * 1024
+          diskFree = (Number.parseInt(parts[3], 10) || 0) * 1024
         }
         const purgeMatch = diskInfo.match(/Purgeable.*?(\d[\d.]*)\s*(GB|MB|TB)/i)
         if (purgeMatch) {
@@ -169,7 +169,8 @@ export async function getSystemDiskInfoCached() {
         fDiskBarStyle: `width: ${diskPct}%;${diskPct > 90 ? ' background: linear-gradient(90deg, #ff453a, #ff453a);' : diskPct > 75 ? ' background: linear-gradient(90deg, #ff9f0a, #ff9f0a);' : ''}`,
         cached: false,
       }
-      diskInfoCache.set('disk', payload)
+      // No total means the disk did not answer, which is worth asking again.
+      if (diskTotal > 0) diskInfoCache.set('disk', payload)
       return payload
     })().finally(() => {
       diskInfoInFlight = null

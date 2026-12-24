@@ -1138,7 +1138,9 @@ export default async function (router: Router) {
     if (!path.isAbsolute(body.path)) return badRequest('Path must be absolute');
 
     const reason = typeof body.reason === 'string' ? body.reason.slice(0, 255) : undefined;
-    return Response.json({ success: true, ...await protectPath(body.path, reason) });
+    const saved = await protectPath(body.path, reason);
+    forgetProtectedRows();
+    return Response.json({ success: true, ...saved });
   });
 
   await router.post('/unprotect-path', async (req: Request) => {
@@ -1146,7 +1148,9 @@ export default async function (router: Router) {
     if (body === null) return badJson();
     if (typeof body.path !== 'string' || !body.path) return badRequest('No path provided');
 
-    return Response.json({ success: true, ...await unprotectPath(body.path) });
+    const saved = await unprotectPath(body.path);
+    forgetProtectedRows();
+    return Response.json({ success: true, ...saved });
   });
 
   await router.post('/activity-history', async (req: Request) => {
@@ -1864,6 +1868,7 @@ export default async function (router: Router) {
               abortController.abort();
             }
           };
+          const generation = sizeCacheGeneration;
           try {
             let totalBytes = 0;
             let safeBytes = 0;
@@ -1891,7 +1896,7 @@ export default async function (router: Router) {
               totalBytes: found.reduce((n, a) => n + a.sizeBytes, 0),
               safeBytes: found.filter(a => a.risk === 'safe').reduce((n, a) => n + a.sizeBytes, 0),
             };
-            if (!abortController.signal.aborted)
+            if (!abortController.signal.aborted && generation === sizeCacheGeneration)
               projectArtifactsCache.set('artifacts', payload);
             send({ success: true, ...payload, cached: false, complete: true });
           }
@@ -1915,13 +1920,14 @@ export default async function (router: Router) {
       }), { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'private, no-store' } });
     }
 
-    const found = await coalesce('project-artifacts', () => findProjectArtifacts());
+    const generation = sizeCacheGeneration;
+    const found = await coalesce(`project-artifacts-${generation}`, () => findProjectArtifacts());
     const artifacts = found.map(formatArtifact);
     const totalBytes = found.reduce((n, a) => n + a.sizeBytes, 0);
     const safeBytes = found.filter(a => a.risk === 'safe').reduce((n, a) => n + a.sizeBytes, 0);
 
     const payload = { artifacts, totalBytes, safeBytes };
-    projectArtifactsCache.set('artifacts', payload);
+    if (generation === sizeCacheGeneration) projectArtifactsCache.set('artifacts', payload);
     return Response.json({ success: true, ...payload, cached: false });
   });
 
@@ -2517,7 +2523,8 @@ export default async function (router: Router) {
       const hit = privacyScanCache.get('privacy');
       if (hit) return Response.json({ ...hit, cached: true });
     }
-    const payload = await coalesce('privacy-scan', async () => {
+    const generation = sizeCacheGeneration;
+    const payload = await coalesce(`privacy-scan-${generation}`, async () => {
       const [items, running] = await Promise.all([
         scanPrivacyItemsAsync(),
         runningBrowsers(),
@@ -2537,7 +2544,7 @@ export default async function (router: Router) {
         keptCookieCount: previewKeptCookies(keepDomains),
         totalBytes: items.reduce((sum, item) => sum + item.sizeBytes, 0),
       };
-      privacyScanCache.set('privacy', result);
+      if (generation === sizeCacheGeneration) privacyScanCache.set('privacy', result);
       return result;
     });
     return Response.json(payload);
@@ -2673,6 +2680,7 @@ export default async function (router: Router) {
               abortController.abort();
             }
           };
+          const generation = sizeCacheGeneration;
           try {
             const protectedPaths = await protectedPathSet();
             let totalBytes = 0;
@@ -2687,7 +2695,7 @@ export default async function (router: Router) {
             });
             const rows = items.map(item => formatOrphan(item, protectedPaths));
             const payload = { items: rows, totalBytes: rows.reduce((sum, row) => sum + row.sizeBytes, 0) };
-            if (!abortController.signal.aborted)
+            if (!abortController.signal.aborted && generation === sizeCacheGeneration)
               orphanCache.set('orphans', payload);
             send({ success: true, ...payload, cached: false, complete: true });
           }
@@ -2711,14 +2719,15 @@ export default async function (router: Router) {
       }), { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'private, no-store' } });
     }
 
-    const [items, protectedPaths] = await coalesce('orphaned-data', () => Promise.all([findOrphanedAppData(), protectedPathSet()]));
+    const generation = sizeCacheGeneration;
+    const [items, protectedPaths] = await coalesce(`orphaned-data-${generation}`, () => Promise.all([findOrphanedAppData(), protectedPathSet()]));
     const rows = items.map(item => formatOrphan(item, protectedPaths));
     const payload = {
       items: rows,
       totalBytes: rows.reduce((sum, row) => sum + row.sizeBytes, 0),
     };
 
-    orphanCache.set('orphans', payload);
+    if (generation === sizeCacheGeneration) orphanCache.set('orphans', payload);
     return Response.json({ success: true, ...payload, cached: false });
   });
 
