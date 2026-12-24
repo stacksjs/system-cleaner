@@ -2099,7 +2099,7 @@ export default async function (router: Router) {
       ? requested as typeof THUMBNAIL_SIZES[number]
       : 160;
 
-    const jpeg = renderImageThumbnail(target, size);
+    const jpeg = await renderImageThumbnail(target, size);
     if (!jpeg) return new Response('Could not render', { status: 404 });
 
     return new Response(Bun.file(jpeg), {

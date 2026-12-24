@@ -3,7 +3,7 @@ import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { formatBytes, HOME, isMacOS } from '@system-cleaner/core'
+import { formatBytes, HOME, isMacOS, withSipsSlot } from '@system-cleaner/core'
 import { datalessFiles, occupiesNothing } from './allocated'
 import { BUNDLE_SUFFIXES, DEPENDENCY_DIRS, SKIP_DIRS } from './large-files'
 
@@ -363,6 +363,32 @@ export class BkTree {
     }
     return found
   }
+}
+
+/**
+ * Split images linked by a chain of matches into groups around a keeper.
+ *
+ * A can match B, and B match C, while A and C are different pictures. Offering
+ * C as a copy of A would then delete the only one of it, so every image in a
+ * group has to match the one being kept. What does not match starts again with
+ * a keeper of its own.
+ */
+export function groupAroundKeepers(
+  members: number[],
+  pickKeeper: (among: number[]) => number,
+  alike: (a: number, b: number) => boolean,
+): number[][] {
+  const groups: number[][] = []
+  let rest = members
+  while (rest.length > 1) {
+    const keeper = pickKeeper(rest)
+    const group = [keeper, ...rest.filter(i => i !== keeper && alike(keeper, i))]
+    if (group.length > 1)
+      groups.push(group)
+    const taken = new Set(group)
+    rest = rest.filter(i => !taken.has(i))
+  }
+  return groups
 }
 
 /** Union-find, to merge overlapping neighbourhoods into one group each. */
@@ -818,13 +844,9 @@ export async function findSimilarImages(
   let grouped = 0
   let totalWastedBytes = 0
 
-  for (const members of byRoot.values()) {
-    if (members.length < 2)
-      continue
-
-    // Highest resolution, then lossless, then file size, then age, then
-    // path depth. See the note on `keeperPath`.
-    const keeperIndex = members.reduce((best, i) => {
+  // Highest resolution, then lossless, then file size, then age, then
+  // path depth. See the note on `keeperPath`.
+  const pickKeeper = (among: number[]): number => among.reduce((best, i) => {
       const a = candidates[i]
       const b = candidates[best]
       const pa = a.width * a.height
@@ -837,8 +859,13 @@ export async function findSimilarImages(
       if (a.modifiedAt.getTime() !== b.modifiedAt.getTime())
         return a.modifiedAt < b.modifiedAt ? i : best
       return a.path.split(path.sep).length < b.path.split(path.sep).length ? i : best
-    }, members[0])
+    }, among[0])
 
+  const matched = [...byRoot.values()].flatMap(linked =>
+    groupAroundKeepers(linked, pickKeeper, (a, b) => looksAlike(prints[a]!, prints[b]!, threshold)))
+
+  for (const members of matched) {
+    const keeperIndex = members[0]
     const keeperHash = prints[keeperIndex]!.hash
     let spread = 0
     const files: SimilarImage[] = members.map((i) => {
@@ -1051,6 +1078,8 @@ export function sweepStagingDirs(
 export const THUMBNAIL_SIZES = [160, 320] as const
 export type ThumbnailSize = typeof THUMBNAIL_SIZES[number]
 
+const pendingThumbnails = new Map<string, Promise<string | null>>()
+
 /**
  * A cached JPEG thumbnail of an image, for the review screen.
  *
@@ -1064,7 +1093,7 @@ export type ThumbnailSize = typeof THUMBNAIL_SIZES[number]
  * having established that this is a file the user asked about: nothing here
  * checks, because this module has no idea what the request was.
  */
-export function renderImageThumbnail(imagePath: string, size: ThumbnailSize = 160): string | null {
+export async function renderImageThumbnail(imagePath: string, size: ThumbnailSize = 160): Promise<string | null> {
   if (!isMacOS)
     return null
   if (!(THUMBNAIL_SIZES as readonly number[]).includes(size))
@@ -1101,10 +1130,29 @@ export function renderImageThumbnail(imagePath: string, size: ThumbnailSize = 16
 
   // `-Z` preserves aspect ratio here, unlike the hashing path: this is for a
   // person to look at, not for a hash to compare.
-  const result = Bun.spawnSync(
-    ['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '70', '-Z', String(size), imagePath, '--out', out],
-    { env: { ...process.env }, stdout: 'ignore', stderr: 'ignore', stdin: 'ignore' },
-  )
+  // A screen of pictures asks for all of them at once, often twice each.
+  const pending = pendingThumbnails.get(out)
+  if (pending)
+    return pending
+  const render = withSipsSlot(() => writeThumbnail(imagePath, size, out)).finally(() => pendingThumbnails.delete(out))
+  pendingThumbnails.set(out, render)
+  return render
+}
 
-  return result.exitCode === 0 && fs.existsSync(out) ? out : null
+/** Rendered beside its final name, so a half-written picture is never served. */
+async function writeThumbnail(imagePath: string, size: ThumbnailSize, out: string): Promise<string | null> {
+  const staging = `${out}.${crypto.randomUUID()}.tmp`
+  const ok = await runSips(
+    ['-s', 'format', 'jpeg', '-s', 'formatOptions', '70', '-Z', String(size), imagePath, '--out', staging],
+    15_000,
+  )
+  try {
+    if (ok) {
+      await fs.promises.rename(staging, out)
+      return out
+    }
+  }
+  catch { /* nothing was produced, or the cache is not writable */ }
+  await fs.promises.rm(staging, { force: true }).catch(() => {})
+  return null
 }

@@ -23,7 +23,8 @@ const MAX_CONCURRENT_SIPS = 4
 let activeSips = 0
 const sipsQueue: Array<() => void> = []
 
-function withSipsSlot<T>(task: () => Promise<T>): Promise<T> {
+/** Run image work, at most four at a time across icons and thumbnails. */
+export function withSipsSlot<T>(task: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const start = () => {
       activeSips++
