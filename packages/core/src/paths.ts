@@ -266,7 +266,13 @@ const SENSITIVE_SEGMENTS = new Set([
 const SENSITIVE_FILES = new Set([
   '.env',
   'id_rsa',
+  'id_dsa',
+  'id_ecdsa',
+  'id_ecdsa_sk',
   'id_ed25519',
+  'id_ed25519_sk',
+  '.netrc',
+  '.pgpass',
   'known_hosts',
   'authorized_keys',
 ])

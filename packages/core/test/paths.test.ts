@@ -101,6 +101,7 @@ describe('isPathSafe', () => {
     expect(isPathSafe('/Volumes/ExternalDrive/.Spotlight-V100/store').safe).toBe(false)
     expect(isPathSafe('/Volumes/ExternalDrive/.Trashes/501').safe).toBe(false)
     expect(isPathSafe('/Volumes/ExternalDrive/.ssh/id_rsa').safe).toBe(false)
+    expect(isPathSafe('/Volumes/ExternalDrive/backup/id_ecdsa').reason).toContain('sensitive file')
 
     // A regular item strictly inside an external volume passes the scope gate
     // (failing only on lstat because the synthetic drive is not mounted).
