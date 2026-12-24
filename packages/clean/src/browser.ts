@@ -35,7 +35,9 @@ function chromiumProfile(
       path.join(profile, 'GPUCache'),
       path.join(profile, 'ShaderCache'),
     ],
-    cookiePaths: [path.join(profile, 'Cookies'), path.join(profile, 'Cookies-journal')],
+    // Newer Chromium moved the jar into `Network`, on Windows first. A profile
+    // that has been upgraded can still hold the old, unused one.
+    cookiePaths: [path.join(profile, 'Network/Cookies'), path.join(profile, 'Cookies')],
     historyPaths: [path.join(profile, 'History'), path.join(profile, 'History-journal')],
     serviceWorkerPaths: [path.join(profile, 'Service Worker/CacheStorage'), path.join(profile, 'Service Worker/ScriptCache')],
     localStoragePaths: [path.join(profile, 'Local Storage')],
@@ -158,6 +160,20 @@ export function geckoServiceWorkerPaths(profilePath: string): string[] {
     .filter(candidate => pathExists(candidate))
 }
 
+/**
+ * What each site has kept in local storage, in a Firefox profile.
+ *
+ * Extensions keep their own settings in the same folder under a
+ * `moz-extension+++` name. Those are not browsing data and are left alone.
+ */
+export function geckoLocalStoragePaths(profilePath: string): string[] {
+  const root = path.join(profilePath, 'storage/default')
+  return safeReadDir(root)
+    .filter(site => /^https?\+\+\+/.test(site))
+    .map(site => path.join(root, site, 'ls'))
+    .filter(candidate => pathExists(candidate))
+}
+
 export function detectBrowserProfiles(): BrowserProfile[] {
   const profiles: BrowserProfile[] = []
 
@@ -189,7 +205,7 @@ export function detectBrowserProfiles(): BrowserProfile[] {
         cookiePaths: [path.join(profilePath, 'cookies.sqlite')],
         historyPaths: [path.join(profilePath, 'places.sqlite')],
         serviceWorkerPaths: geckoServiceWorkerPaths(profilePath),
-        localStoragePaths: [path.join(profilePath, 'webappsstore.sqlite')],
+        localStoragePaths: [path.join(profilePath, 'webappsstore.sqlite'), ...geckoLocalStoragePaths(profilePath)],
       })
     }
   }
@@ -197,6 +213,8 @@ export function detectBrowserProfiles(): BrowserProfile[] {
   // Safari (macOS only)
   if (IS_MACOS) {
     const safariPath = path.join(HOME, 'Library/Safari')
+    // Safari is sandboxed on current macOS, so its cookies and cache are here.
+    const safariData = path.join(HOME, 'Library/Containers/com.apple.Safari/Data/Library')
     if (pathExists(safariPath)) {
       profiles.push({
         browser: 'Safari',
@@ -204,12 +222,13 @@ export function detectBrowserProfiles(): BrowserProfile[] {
         profilePath: safariPath,
         sharedCachePaths: [],
         cachePaths: [
+          path.join(safariData, 'Caches/com.apple.Safari'),
           path.join(HOME, 'Library/Caches/com.apple.Safari'),
           path.join(HOME, 'Library/Caches/com.apple.Safari.SafeBrowsing'),
           path.join(HOME, 'Library/Caches/com.apple.WebKit.WebContent'),
           path.join(HOME, 'Library/Caches/com.apple.WebKit.Networking'),
         ],
-        cookiePaths: [path.join(HOME, 'Library/Cookies/com.apple.Safari.cookies')],
+        cookiePaths: [path.join(safariData, 'Cookies/Cookies.binarycookies'), path.join(HOME, 'Library/Cookies/com.apple.Safari.cookies')],
         historyPaths: [path.join(safariPath, 'History.db')],
         // Not `WebsiteData` itself: LocalStorage and IndexedDB sit beside these.
         serviceWorkerPaths: ['ServiceWorkers', 'CacheStorage'].map(name => path.join(HOME, 'Library/WebKit/com.apple.Safari/WebsiteData', name)),

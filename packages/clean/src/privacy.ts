@@ -132,6 +132,23 @@ async function sizeOfPathsAsync(paths: string[]): Promise<number> {
 
 /** Chromium keeps history, downloads and search terms in one `History` db. */
 const CHROMIUM_HISTORY_TABLES = ['urls', 'visits', 'visit_source', 'keyword_search_terms', 'segments', 'segment_usage']
+/** Deleted with the history. The browser starts each one again when it next opens. */
+const CHROMIUM_HISTORY_FILES = ['Shortcuts', 'Shortcuts-journal', 'Top Sites', 'Top Sites-journal', 'Visited Links', 'Network Action Predictor', 'Network Action Predictor-journal']
+/** Addresses moved from the `autofill_profile` tables to `local_addresses`, and then to `addresses`. */
+const CHROMIUM_AUTOFILL_TABLES = [
+  'autofill',
+  'autofill_profiles',
+  'autofill_profile_emails',
+  'autofill_profile_phones',
+  'autofill_profile_names',
+  'autofill_profile_addresses',
+  'local_addresses',
+  'local_addresses_type_tokens',
+  'contact_info',
+  'contact_info_type_tokens',
+  'addresses',
+  'address_type_tokens',
+]
 const CHROMIUM_DOWNLOAD_TABLES = ['downloads', 'downloads_url_chains', 'downloads_slices']
 const FIREFOX_HISTORY_TABLES = ['moz_historyvisits', 'moz_inputhistory']
 
@@ -337,13 +354,19 @@ function collectPrivacyCandidates(): Array<Omit<PrivacyItem, 'sizeBytes' | 'size
     const firefox = isGeckoBrowser(profile.browser)
 
     const historyDb = profile.historyPaths[0]
-    const cookieDb = profile.cookiePaths[0]
+    const cookieDb = profile.cookiePaths.find(p => pathExists(p))
+    // Typed addresses and most-visited sites live in files beside `History`.
+    const historyFiles = historyDb && pathExists(historyDb)
+      ? [historyDb, ...(firefox || isSafari(profile.browser) ? [] : CHROMIUM_HISTORY_FILES.map(name => path.join(profile.profilePath, name)))]
+      : []
     const autofillDb = firefox
       ? path.join(profile.profilePath, 'formhistory.sqlite')
       : path.join(profile.profilePath, 'Web Data')
     const sessionPaths = firefox
-      ? [path.join(profile.profilePath, 'sessionstore-backups')]
-      : [path.join(profile.profilePath, 'Sessions')]
+      // The backups are for a crash. A Firefox that was quit restores from the
+      // `.jsonlz4` beside them, and this only runs while it is closed.
+      ? ['sessionstore.jsonlz4', 'sessionstore-backups'].map(name => path.join(profile.profilePath, name))
+      : ['Sessions', 'Sessions_Encrypted'].map(name => path.join(profile.profilePath, name))
 
     const candidates: Array<Omit<PrivacyItem, 'id' | 'browser' | 'browserIcon' | 'profile' | 'profilePath' | 'sizeBytes' | 'sizeFormatted'>> = [
       {
@@ -360,7 +383,7 @@ function collectPrivacyCandidates(): Array<Omit<PrivacyItem, 'sizeBytes' | 'size
         label: 'Browsing history',
         description: 'Every page visited, and what was typed into the address bar',
         strategy: 'sqlite-rows',
-        paths: historyDb ? [historyDb] : [],
+        paths: historyFiles,
         sensitive: false,
         keepable: false,
       },
@@ -538,6 +561,12 @@ export async function cleanPrivacyItems(
     keptCookies: 0,
   }
 
+  const found = new Set(items.map(item => item.id))
+  for (const id of wanted) {
+    if (!found.has(id))
+      outcome.skipped.push({ id, reason: 'Already gone. The list is out of date.' })
+  }
+
   for (const item of items) {
     const blocked = item.kind === 'system' ? null : blockedByRunningBrowser(item.browser, busy, 'clear')
     if (blocked) {
@@ -556,6 +585,8 @@ export async function cleanPrivacyItems(
       if (item.strategy === 'sqlite-rows') {
         const kept = clearSqliteRows(item, keepDomains)
         outcome.keptCookies += kept
+        // The first path is the database. Anything after it goes with its rows.
+        await Promise.all(item.paths.slice(1).map(target => fs.promises.rm(target, { force: true })))
       }
       else {
         await Promise.all(item.paths.map(target => fs.promises.rm(target, { recursive: true, force: true })))
@@ -645,7 +676,7 @@ export function clearDatabaseRows(db: Database, kind: PrivacyKind, browser: stri
       ? (safari ? SAFARI_HISTORY_TABLES : firefox ? FIREFOX_HISTORY_TABLES : CHROMIUM_HISTORY_TABLES)
       : kind === 'downloads'
         ? (safari ? [] : CHROMIUM_DOWNLOAD_TABLES)
-        : (firefox ? ['moz_formhistory'] : safari ? [] : ['autofill', 'autofill_profiles', 'autofill_profile_emails', 'autofill_profile_phones', 'autofill_profile_names'])
+        : (firefox ? ['moz_formhistory'] : safari ? [] : CHROMIUM_AUTOFILL_TABLES)
 
     let cleared = 0
     for (const table of tables) {
@@ -687,7 +718,7 @@ export function previewKeptCookies(keepDomains: string[]): number {
     if (isSafari(profile.browser))
       continue
 
-    const file = profile.cookiePaths[0]
+    const file = profile.cookiePaths.find(p => pathExists(p))
     if (!file || !pathExists(file))
       continue
 
