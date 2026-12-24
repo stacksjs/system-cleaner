@@ -164,6 +164,12 @@
   </div>
 </div>
 
+<div class='sc-err' role='alert' x-show='tasksError' x-cloak>
+  <span class='i-f7-exclamationmark-circle' aria-hidden='true'></span>
+  <span x-text='tasksError'></span>
+  <button type='button' class='btn btn-sm' style='margin-left: auto;' @click='loadTasks()'>Try Again</button>
+</div>
+
 <div class='tbl-wrap' x-show='loading && categories().length === 0' aria-hidden='true'>
   <div class='tbl-bar'><span class='tbl-title'>Maintenance Tasks</span></div>
   <table>

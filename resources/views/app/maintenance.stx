@@ -29,6 +29,7 @@
 -->
 <div data-maintenance-page x-data="{
   tasks: [],
+  tasksError: '',
   loading: true,
   running: {},
   results: {},
@@ -48,13 +49,23 @@
   shredding: false,
 
   init() {
-    var self = this;
-    this.post('/api/maintenance-tasks').then(function(r) {
-      if (r.success) self.tasks = r.tasks || [];
-      self.loading = false;
-    }).catch(function() { self.loading = false; });
+    this.loadTasks();
     this.refreshJunk();
     this.refreshSnapshots();
+  },
+
+  loadTasks() {
+    var self = this;
+    this.loading = true;
+    this.tasksError = '';
+    this.post('/api/maintenance-tasks').then(function(r) {
+      if (!r.success) throw new Error(r.error);
+      self.tasks = r.tasks || [];
+      self.loading = false;
+    }).catch(function(err) {
+      self.loading = false;
+      self.tasksError = 'Could not load the maintenance routines. ' + errorText(err);
+    });
   },
 
   post(endpoint, data) {
