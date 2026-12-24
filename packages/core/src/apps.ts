@@ -9,31 +9,52 @@ export interface AppEntry {
   appPath: string
 }
 
-/** List .app bundles under /Applications and ~/Applications (deduped by name). */
-export function listApplicationEntries(): AppEntry[] {
-  const dirs = ['/Applications', path.join(HOME, 'Applications')]
-  const seen = new Set<string>()
-  const results: AppEntry[] = []
-
-  for (const dir of dirs) {
+/**
+ * Every app bundle in these folders, and in the folders directly inside them.
+ *
+ * Suites install into a folder of their own: `/Applications/Adobe …/`,
+ * `/Applications/Setapp/`. The `.localized` folders are left out: browsers put
+ * the web apps they generate there, and those are removed from the browser.
+ */
+export function applicationBundles(dirs: string[]): string[] {
+  const found = new Set<string>()
+  const read = (dir: string): fs.Dirent[] => {
     try {
-      for (const app of fs.readdirSync(dir)) {
-        if (!app.endsWith('.app')) continue
-        const name = app.replace(/\.app$/, '')
-        if (seen.has(name)) continue
-        seen.add(name)
-        const appPath = path.join(dir, app)
-        results.push({
-          name,
-          appPath,
-          plistPath: path.join(appPath, 'Contents', 'Info.plist'),
-        })
-      }
+      return fs.readdirSync(dir, { withFileTypes: true })
     }
-    catch {}
+    catch {
+      return []
+    }
   }
 
-  return results
+  for (const dir of dirs) {
+    for (const entry of read(dir)) {
+      const full = path.join(dir, entry.name)
+      if (entry.name.endsWith('.app')) {
+        found.add(full)
+        continue
+      }
+      if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name.endsWith('.localized'))
+        continue
+      for (const nested of read(full)) {
+        if (nested.name.endsWith('.app'))
+          found.add(path.join(full, nested.name))
+      }
+    }
+  }
+
+  return [...found]
+}
+
+/** List .app bundles under /Applications and ~/Applications (deduped by name). */
+export function listApplicationEntries(dirs: string[] = ['/Applications', path.join(HOME, 'Applications')]): AppEntry[] {
+  const byName = new Map<string, AppEntry>()
+  for (const appPath of applicationBundles(dirs)) {
+    const name = path.basename(appPath, '.app')
+    if (!byName.has(name))
+      byName.set(name, { name, appPath, plistPath: path.join(appPath, 'Contents', 'Info.plist') })
+  }
+  return [...byName.values()]
 }
 
 /** Read CFBundleShortVersionString from an Info.plist without spawning a shell. */

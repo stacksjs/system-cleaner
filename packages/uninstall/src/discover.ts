@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { HOME, appleScriptEscape, pathExists, safeReadDir, parsePlist, execFile, isMacOS, isWindows, shellEscape } from '@system-cleaner/core'
+import { applicationBundles, HOME, appleScriptEscape, pathExists, safeReadDir, parsePlist, execFile, isMacOS, isWindows, shellEscape } from '@system-cleaner/core'
 import { readBundleInfoAsync } from './bundle'
 import { discoverWindowsPrograms, toAppInfo } from './apps-windows'
 import { discoverWindowsStartup, toggleWindowsStartupItem } from './startup-windows'
@@ -31,24 +31,7 @@ export async function discoverApps(includeSystemApps = false): Promise<AppInfo[]
     return programs.map(toAppInfo)
   }
 
-  const candidatePaths: string[] = []
-  const seen = new Set<string>()
-
-  for (const searchDir of APP_SEARCH_DIRS) {
-    if (!pathExists(searchDir))
-      continue
-
-    for (const entry of safeReadDir(searchDir)) {
-      if (!entry.endsWith('.app'))
-        continue
-
-      const appPath = path.join(searchDir, entry)
-      if (seen.has(appPath))
-        continue
-      seen.add(appPath)
-      candidatePaths.push(appPath)
-    }
-  }
+  const candidatePaths = applicationBundles(APP_SEARCH_DIRS)
 
   const apps: AppInfo[] = []
   const BATCH = 16
