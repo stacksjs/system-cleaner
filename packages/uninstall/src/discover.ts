@@ -4,7 +4,7 @@ import * as path from 'node:path'
 import { applicationBundles, HOME, appleScriptEscape, pathExists, safeReadDir, parsePlist, execFile, isMacOS, isWindows, shellEscape } from '@system-cleaner/core'
 import { readBundleInfoAsync } from './bundle'
 import { discoverWindowsPrograms, toAppInfo } from './apps-windows'
-import { discoverWindowsStartup, toggleWindowsStartupItem } from './startup-windows'
+import { discoverWindowsStartup, removeWindowsStartupItem, removeWindowsStartupItems, toggleWindowsStartupItem } from './startup-windows'
 import type { AppInfo, StartupItem } from './types'
 
 const APP_SEARCH_DIRS = [
@@ -337,6 +337,9 @@ export async function toggleStartupItem(filepath: string, action: 'enable' | 'di
  * Same direct `execFile` + dual-escaping defense as `toggleStartupItem`.
  */
 export async function removeStartupItem(filepath: string): Promise<{ success: boolean, error?: string }> {
+  if (isWindows)
+    return removeWindowsStartupItem(filepath)
+
   const resolved = validateLaunchAgentPath(filepath)
   if (resolved === null) return { success: false, error: 'Invalid launch agent path' }
   const isUserAgent = resolved.startsWith(`${path.join(HOME, 'Library/LaunchAgents')}/`)
@@ -377,6 +380,9 @@ export async function removeStartupItem(filepath: string): Promise<{ success: bo
 export async function removeStartupItems(
   filepaths: string[],
 ): Promise<{ succeeded: string[], failed: { filepath: string, error: string }[] }> {
+  if (isWindows)
+    return removeWindowsStartupItems(filepaths)
+
   const succeeded: string[] = []
   const failed: { filepath: string, error: string }[] = []
 

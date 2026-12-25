@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'bun:test'
-import { isWindowsTargetMissing, parseRegQuery, parseStartupApproved, programFromCommand, WINDOWS_RUN_KEYS } from '../packages/uninstall/src/startup-windows'
+import {
+  isWindowsStartupTarget,
+  isWindowsTargetMissing,
+  normalizeWindowsStartupTarget,
+  parseRegQuery,
+  parseStartupApproved,
+  parseWindowsStartupTarget,
+  programFromCommand,
+  removeWindowsStartupItem,
+  removeWindowsStartupItems,
+  WINDOWS_RUN_KEYS,
+} from '../packages/uninstall/src/startup-windows'
 
 /**
  * Reading what Windows starts at logon.
@@ -155,5 +166,84 @@ describe('the registry locations', () => {
   it('marks machine-wide keys as system scope', () => {
     for (const run of WINDOWS_RUN_KEYS)
       expect(run.scope).toBe(run.key.startsWith('HKLM') ? 'system' : 'user')
+  })
+})
+
+describe('validating and removing Windows startup items', () => {
+  const winEnv = {
+    APPDATA: String.raw`C:\Users\chris\AppData\Roaming`,
+    USERPROFILE: String.raw`C:\Users\chris`,
+    PROGRAMDATA: String.raw`C:\ProgramData`,
+  }
+
+  it('accepts Run registry entries with short or full hive names and rejects nested keys', () => {
+    const shortHkcu = String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\OneDrive`
+    const longHklm = String.raw`HKEY_LOCAL_MACHINE\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run\Adobe Updater`
+    expect(parseWindowsStartupTarget(shortHkcu, winEnv)).toMatchObject({ kind: 'registry', name: 'OneDrive' })
+    expect(parseWindowsStartupTarget(longHklm, winEnv)).toMatchObject({ kind: 'registry', name: 'Adobe Updater' })
+    expect(normalizeWindowsStartupTarget(longHklm)).toBe(String.raw`HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run\Adobe Updater`)
+
+    // Arbitrary registry paths or subkey traversal must be rejected.
+    expect(isWindowsStartupTarget(String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Sub\Evil`, winEnv)).toBe(false)
+    expect(isWindowsStartupTarget(String.raw`HKLM\Software\Microsoft\Windows\CurrentVersion\RunOnce\Foo`, winEnv)).toBe(false)
+  })
+
+  it('accepts Startup folder shortcuts and rejects desktop.ini and path traversal', () => {
+    const userShortcut = String.raw`C:\Users\chris\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Discord.lnk`
+    const allUsersShortcut = String.raw`C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\Tool.lnk.disabled-by-system-cleaner`
+    const desktopIni = String.raw`C:\Users\chris\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\desktop.ini`
+    const traversal = String.raw`C:\Users\chris\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\..\..\secret.txt`
+
+    expect(parseWindowsStartupTarget(userShortcut, winEnv)).toMatchObject({ kind: 'shortcut', scope: 'user' })
+    expect(parseWindowsStartupTarget(allUsersShortcut, winEnv)).toMatchObject({ kind: 'shortcut', scope: 'system' })
+    expect(isWindowsStartupTarget(desktopIni, winEnv)).toBe(false)
+    expect(isWindowsStartupTarget(traversal, winEnv)).toBe(false)
+    expect(isWindowsStartupTarget(String.raw`C:\Windows\System32\cmd.exe`, winEnv)).toBe(false)
+  })
+
+  it('deletes a Run registry value and cleans up its paired StartupApproved entry', async () => {
+    const calls: string[][] = []
+    const res = await removeWindowsStartupItem(
+      String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\OneDrive`,
+      {
+        env: winEnv,
+        runReg: async (args) => {
+          calls.push(args)
+          return { ok: true, code: 0, stderr: '' }
+        },
+      },
+    )
+    expect(res).toEqual({ success: true })
+    expect(calls).toEqual([
+      ['delete', String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, '/v', 'OneDrive', '/f'],
+      ['delete', String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`, '/v', 'OneDrive', '/f'],
+    ])
+  })
+
+  it('reports administrator rights when removing a machine-wide Run entry fails', async () => {
+    const res = await removeWindowsStartupItem(
+      String.raw`HKLM\Software\Microsoft\Windows\CurrentVersion\Run\Updater`,
+      {
+        env: winEnv,
+        runReg: async () => ({ ok: false, code: 1, stderr: 'ERROR: Access is denied.' }),
+      },
+    )
+    expect(res.success).toBe(false)
+    expect(res.error).toContain('administrator rights')
+  })
+
+  it('removes a Startup folder shortcut and reports batch outcomes cleanly', async () => {
+    const removed: string[] = []
+    const validShortcut = String.raw`C:\Users\chris\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\OldApp.lnk`
+    const outside = String.raw`C:\Temp\not-startup.lnk`
+
+    const outcome = await removeWindowsStartupItems([validShortcut, outside], {
+      env: winEnv,
+      removeFile: target => removed.push(target),
+    })
+
+    expect(removed).toEqual([validShortcut])
+    expect(outcome.succeeded).toEqual([validShortcut])
+    expect(outcome.failed).toEqual([{ filepath: outside, error: 'Invalid startup item path' }])
   })
 })

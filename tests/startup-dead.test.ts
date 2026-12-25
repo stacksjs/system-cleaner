@@ -110,7 +110,7 @@ describe('removing dead entries in bulk', () => {
 
     expect(result.succeeded).toEqual([])
     expect(result.failed).toHaveLength(1)
-    expect(result.failed[0].error).toBe('Invalid launch agent path')
+    expect(result.failed[0].error).toBe(POSIX ? 'Invalid launch agent path' : 'Invalid startup item path')
     // The point of the guard: it did not touch the file on the way to saying no.
     expect(fs.existsSync(outside)).toBe(true)
   })
@@ -134,7 +134,7 @@ describe('removing dead entries in bulk', () => {
     const result = await removeStartupItems([traversal])
 
     expect(result.succeeded).toEqual([])
-    expect(result.failed[0].error).toBe('Invalid launch agent path')
+    expect(result.failed[0].error).toBe(POSIX ? 'Invalid launch agent path' : 'Invalid startup item path')
     expect(fs.existsSync(sentinel)).toBe(true)
   })
 

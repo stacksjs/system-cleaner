@@ -189,15 +189,97 @@ export const WINDOWS_RUN_KEYS: RunKey[] = [
 ]
 
 /** The two folders a shortcut can be dropped into to run at logon. */
-export function startupFolders(): { dir: string, scope: StartupItem['scope'], label: string }[] {
-  const roaming = process.env.APPDATA || path.win32.join(process.env.USERPROFILE || '', 'AppData', 'Roaming')
-  const programData = process.env.PROGRAMDATA || 'C:\\ProgramData'
+export function startupFolders(env: Record<string, string | undefined> = process.env): { dir: string, scope: StartupItem['scope'], label: string }[] {
+  const roaming = env.APPDATA || (env.USERPROFILE ? path.win32.join(env.USERPROFILE, 'AppData', 'Roaming') : '')
+  const programData = env.PROGRAMDATA || 'C:\\ProgramData'
   const tail = path.win32.join('Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup')
 
-  return [
-    { dir: path.win32.join(roaming, tail), scope: 'user', label: 'Startup folder (you)' },
-    { dir: path.win32.join(programData, tail), scope: 'system', label: 'Startup folder (all users)' },
-  ]
+  const folders: { dir: string, scope: StartupItem['scope'], label: string }[] = []
+  if (roaming)
+    folders.push({ dir: path.win32.join(roaming, tail), scope: 'user', label: 'Startup folder (you)' })
+  folders.push({ dir: path.win32.join(programData, tail), scope: 'system', label: 'Startup folder (all users)' })
+  return folders
+}
+
+export type WindowsStartupTarget =
+  | { kind: 'registry', run: RunKey, name: string }
+  | { kind: 'shortcut', resolved: string, scope: StartupItem['scope'] }
+
+const REGISTRY_HIVE_ALIASES: ReadonlyArray<readonly [string, string]> = [
+  ['HKEY_CURRENT_USER\\', 'HKCU\\'],
+  ['HKEY_LOCAL_MACHINE\\', 'HKLM\\'],
+]
+
+function canonicalizeRegistryPath(raw: string): string {
+  const upper = raw.toUpperCase()
+  for (const [longPrefix, shortPrefix] of REGISTRY_HIVE_ALIASES) {
+    if (upper.startsWith(longPrefix))
+      return `${shortPrefix}${raw.slice(longPrefix.length)}`
+  }
+  return raw
+}
+
+/**
+ * Validate and classify a Windows startup item identifier.
+ *
+ * Accepts either a direct value inside one of `WINDOWS_RUN_KEYS` (short or
+ * long hive prefix) or a file sitting directly inside the per-user or
+ * all-users Startup folder. Rejects traversal segments, `desktop.ini`, and
+ * control characters.
+ */
+export function parseWindowsStartupTarget(
+  filepath: string,
+  env: Record<string, string | undefined> = process.env,
+): WindowsStartupTarget | null {
+  if (!filepath || /[\0\r\n]/.test(filepath))
+    return null
+
+  const trimmed = filepath.trim()
+  const canonical = canonicalizeRegistryPath(trimmed)
+  const lowerCanonical = canonical.toLowerCase()
+  for (const run of WINDOWS_RUN_KEYS) {
+    const prefix = `${run.key.toLowerCase()}\\`
+    if (lowerCanonical.startsWith(prefix)) {
+      const name = canonical.slice(prefix.length)
+      if (!name || name.includes('\\') || name.includes('/'))
+        return null
+      return { kind: 'registry', run, name }
+    }
+  }
+
+  if (!path.win32.isAbsolute(trimmed))
+    return null
+
+  const resolved = path.win32.resolve(trimmed)
+  const base = path.win32.basename(resolved)
+  if (!base || base.toLowerCase() === 'desktop.ini')
+    return null
+
+  const parent = path.win32.dirname(resolved).toLowerCase()
+  const folder = startupFolders(env).find(f => parent === path.win32.resolve(f.dir).toLowerCase())
+  if (!folder || resolved.toLowerCase() === parent)
+    return null
+
+  return { kind: 'shortcut', resolved, scope: folder.scope }
+}
+
+export function isWindowsStartupTarget(
+  filepath: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return parseWindowsStartupTarget(filepath, env) !== null
+}
+
+/**
+ * Normalize a Windows startup identifier without letting `path.resolve` turn a
+ * registry key (`HKCU\\...`) into a relative filesystem path under cwd.
+ */
+export function normalizeWindowsStartupTarget(filepath: string): string {
+  const trimmed = filepath.trim()
+  const canonical = canonicalizeRegistryPath(trimmed)
+  if (/^HK(?:CU|LM)\\/i.test(canonical))
+    return canonical
+  return path.win32.resolve(trimmed)
 }
 
 /**
@@ -366,11 +448,91 @@ export async function toggleWindowsStartupItem(
   filepath: string,
   action: 'enable' | 'disable',
 ): Promise<{ success: boolean, error?: string }> {
-  const run = WINDOWS_RUN_KEYS.find(k => filepath.startsWith(`${k.key}\\`))
-  if (run)
-    return toggleRunEntry(run, filepath.slice(run.key.length + 1), action)
+  const target = parseWindowsStartupTarget(filepath)
+  if (!target)
+    return { success: false, error: 'Invalid startup item path' }
+  if (target.kind === 'registry')
+    return toggleRunEntry(target.run, target.name, action)
 
-  return toggleShortcut(filepath, action)
+  return toggleShortcut(target.resolved, action)
+}
+
+export interface WindowsStartupRemoveOptions {
+  env?: Record<string, string | undefined>
+  runReg?: (args: string[]) => Promise<{ ok: boolean, code: number, stderr: string }>
+  removeFile?: (target: string) => void
+}
+
+async function execReg(args: string[]): Promise<{ ok: boolean, code: number, stderr: string }> {
+  try {
+    const proc = Bun.spawn(['reg.exe', ...args], { env: { ...process.env }, stdout: 'ignore', stderr: 'pipe' })
+    const timer = setTimeout(() => proc.kill(), 5000)
+    const stderr = await new Response(proc.stderr).text()
+    const code = await proc.exited
+    clearTimeout(timer)
+    return { ok: code === 0, code, stderr }
+  }
+  catch {
+    return { ok: false, code: -1, stderr: 'Could not run reg.exe' }
+  }
+}
+
+/**
+ * Permanently remove a Windows startup item (Run value or Startup shortcut).
+ *
+ * Registry Run removals also clear any matching `StartupApproved` byte so a
+ * later reinstall starts clean instead of inheriting a stale disabled record.
+ */
+export async function removeWindowsStartupItem(
+  filepath: string,
+  options: WindowsStartupRemoveOptions = {},
+): Promise<{ success: boolean, error?: string }> {
+  const target = parseWindowsStartupTarget(filepath, options.env)
+  if (!target)
+    return { success: false, error: 'Invalid startup item path' }
+
+  if (target.kind === 'registry') {
+    const runReg = options.runReg ?? execReg
+    const del = await runReg(['delete', target.run.key, '/v', target.name, '/f'])
+    if (!del.ok) {
+      return {
+        success: false,
+        error: target.run.scope === 'system'
+          ? 'Removing a machine-wide startup entry needs administrator rights'
+          : del.stderr.trim() || `reg.exe exited ${del.code}`,
+      }
+    }
+    // Best-effort cleanup of the paired StartupApproved value; missing entry is normal.
+    await runReg(['delete', target.run.approvalKey, '/v', target.name, '/f']).catch(() => {})
+    return { success: true }
+  }
+
+  try {
+    const removeFile = options.removeFile ?? ((p: string) => fs.unlinkSync(p))
+    removeFile(target.resolved)
+    return { success: true }
+  }
+  catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+export async function removeWindowsStartupItems(
+  filepaths: string[],
+  options: WindowsStartupRemoveOptions = {},
+): Promise<{ succeeded: string[], failed: { filepath: string, error: string }[] }> {
+  const succeeded: string[] = []
+  const failed: { filepath: string, error: string }[] = []
+
+  for (const filepath of filepaths) {
+    const result = await removeWindowsStartupItem(filepath, options)
+    if (result.success)
+      succeeded.push(filepath)
+    else
+      failed.push({ filepath, error: result.error || 'Operation failed' })
+  }
+
+  return { succeeded, failed }
 }
 
 /** Flip the approval byte, creating the record if there is not one yet. */
