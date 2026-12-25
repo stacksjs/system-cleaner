@@ -1,5 +1,17 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.5.0...v1.5.1)
+
+## ✨ Features
+
+- **marketing**: surface Windows and Linux releases in download and FAQ copy ([e388f98](https://github.com/stacksjs/system-cleaner/commit/e388f98)) _(by glennmichael123)_
+- **windows**: support Ctrl shortcuts and Windows copy in desktop UI ([c880ad5](https://github.com/stacksjs/system-cleaner/commit/c880ad5)) _(by glennmichael123)_
+- **windows**: add cross-platform UI vocabulary and shortcut adapter ([29e65fb](https://github.com/stacksjs/system-cleaner/commit/29e65fb)) _(by glennmichael123)_
+
+## Contributors
+
+- _glennmichael123_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.4.4...v1.5.0)
 
 ## ✨ Features
