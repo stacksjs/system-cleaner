@@ -45,14 +45,20 @@ export function isWithinDirFor(
   return lhs.startsWith(prefix)
 }
 
+function isDriveQualifiedWindowsPath(target: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(target)
+}
+
 /**
  * Secondary Windows volumes (`D:\` through `Z:\`), matching macOS `/Volumes/`.
  *
  * `C:\` is excluded because system folders (`C:\Windows`, `C:\Program Files`)
  * live there; paths on `C:\` must stay under the user's home directory.
+ * Drive-relative paths like `/etc/hosts` or `\foo` are rejected so a process
+ * whose working directory is on `D:\` never promotes them onto `D:\`.
  */
 export function isWindowsSecondaryDrive(target: string): boolean {
-  if (!target || target.includes('\0') || !path.win32.isAbsolute(target))
+  if (!target || target.includes('\0') || !isDriveQualifiedWindowsPath(target))
     return false
   const resolved = path.win32.resolve(target)
   return /^[D-Z]:\\/i.test(resolved)
@@ -72,7 +78,7 @@ export function isAllowedScanRootFor(target: string, options: ScanRootOptions = 
     return false
 
   const p = pathModuleFor(platform)
-  if (!p.isAbsolute(target))
+  if (platform === 'win32' ? !isDriveQualifiedWindowsPath(target) : !p.isAbsolute(target))
     return false
 
   const resolved = p.resolve(target)
@@ -80,7 +86,7 @@ export function isAllowedScanRootFor(target: string, options: ScanRootOptions = 
     return true
 
   if (platform === 'win32')
-    return isWindowsSecondaryDrive(resolved)
+    return isWindowsSecondaryDrive(target)
 
   if (platform === 'darwin' && resolved.startsWith('/Volumes/'))
     return true
@@ -104,7 +110,7 @@ export function isAllowedRevealTargetFor(
     return false
 
   const p = pathModuleFor(platform)
-  if (!p.isAbsolute(target))
+  if (platform === 'win32' ? !isDriveQualifiedWindowsPath(target) : !p.isAbsolute(target))
     return false
 
   if (roots.some(root => isWithinDirFor(target, root, platform)))

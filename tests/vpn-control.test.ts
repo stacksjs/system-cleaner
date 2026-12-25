@@ -6,7 +6,7 @@ import {
   formatOsaError,
   validateConnectRequest,
 } from '../app/Support/Vpn/control'
-import { isOlderVersion, VPN_CORE_RELEASE } from '../app/Support/Vpn/install'
+import { isOlderVersion, VPN_CORE_RELEASE, vpnReleaseAsset } from '../app/Support/Vpn/install'
 
 /**
  * Bringing the VPN up runs a command as root through macOS's authorization
@@ -17,6 +17,7 @@ import { isOlderVersion, VPN_CORE_RELEASE } from '../app/Support/Vpn/install'
 
 const ARCHIVE = '/Users/me/Library/Application Support/release.zip'
 const OK = 'ws://coordinator.example:51821'
+const DARWIN_ASSET = { asset: vpnReleaseAsset('arm64', 'darwin')! }
 
 describe('vpn/control', () => {
   describe('validateConnectRequest', () => {
@@ -118,7 +119,7 @@ describe('vpn/control', () => {
 
   describe('VPN commands', () => {
     it('quotes the archive path, detaches the tunnel, and waits for the interface', () => {
-      const command = buildConnectCommand(ARCHIVE, { coordinatorUrl: OK })
+      const command = buildConnectCommand(ARCHIVE, { coordinatorUrl: OK }, DARWIN_ASSET)
       expect(command).toContain(`/bin/cat '${ARCHIVE}'`)
       expect(command).toContain(`"$core/localtunnels" 'vpn:up' '--coordinator' '${OK}'`)
       expect(command).toContain("(trap '' HUP; exec /usr/bin/env -i")
@@ -130,7 +131,7 @@ describe('vpn/control', () => {
     })
 
     it('waits for traffic routing when an exit node is requested', () => {
-      const command = buildConnectCommand(ARCHIVE, { coordinatorUrl: OK, useExit: 'auto' })
+      const command = buildConnectCommand(ARCHIVE, { coordinatorUrl: OK, useExit: 'auto' }, DARWIN_ASSET)
       expect(command).toContain("'--use-exit' 'auto' '--full-tunnel'")
       expect(command).toContain('full tunnel: default route and DNS via ')
     })
@@ -142,7 +143,7 @@ describe('vpn/control', () => {
         dns: 'quad9',
         killSwitch: true,
         allowLan: true,
-      })
+      }, DARWIN_ASSET)
       expect(command).toContain("'--dns' '9.9.9.9,149.112.112.112'")
       expect(command).toContain("'--kill-switch'")
       expect(command).toContain("'--allow-lan'")
@@ -158,7 +159,7 @@ describe('vpn/control', () => {
     })
 
     it('round-trips the shell command through an AppleScript string', () => {
-      const command = buildConnectCommand("/Users/Alice's Mac/release.zip", { coordinatorUrl: OK })
+      const command = buildConnectCommand("/Users/Alice's Mac/release.zip", { coordinatorUrl: OK }, DARWIN_ASSET)
       const script = buildAuthorizationScript(command)
       const literal = script.slice('do shell script '.length, -' with administrator privileges'.length)
       expect(JSON.parse(literal)).toBe(command)
@@ -167,7 +168,7 @@ describe('vpn/control', () => {
     })
 
     it('signals the requested process only after rechecking the root-owned session', () => {
-      const command = buildDisconnectCommand(4321, ARCHIVE)
+      const command = buildDisconnectCommand(4321, ARCHIVE, DARWIN_ASSET)
       expect(command).toContain('/bin/mkdir -p -m 755 "$state"')
       expect(command).toContain('-mmin +5')
       expect(command).toContain('expected=4321')
