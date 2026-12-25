@@ -23,6 +23,7 @@ import type { ColorMode } from '../lib/appearance'
 import { SETTINGS_CHANNEL } from '../lib/app-windows'
 import { sendNativeNotice } from '../lib/cleanup-notifications'
 import { formatNotificationPermissionStatus, getNotificationPermissionStatus, hapticSelection, syncDockBadge } from '../lib/native-bridge'
+import { applyPlatformCopy, hasPrimaryModifier, isMacClient } from '../lib/platform-ui'
 import { PREF_DEFAULTS, PREFS_KEY, readMenuBarStat, readPref } from '../lib/preferences'
 
 /** Which pane was open when Settings was last closed. */
@@ -691,8 +692,14 @@ async function toggleOpenAtLogin(): Promise<void> {
   catch {}
 
   await syncOpenAtLogin()
-  if ((control?.hasAttribute('data-on') ?? false) !== wanted)
-    setValue('loginError', `Open at login could not be turned ${wanted ? 'on' : 'off'}. Change it in System Settings › General › Login Items.`)
+  if ((control?.hasAttribute('data-on') ?? false) !== wanted) {
+    setValue(
+      'loginError',
+      isMacClient()
+        ? `Open at login could not be turned ${wanted ? 'on' : 'off'}. Change it in System Settings › General › Login Items.`
+        : `Open at login could not be turned ${wanted ? 'on' : 'off'}. Change it in Windows Settings > Apps > Startup.`,
+    )
+  }
 }
 
 /** Take the app out of the login items. Resolves to the reason it failed, or null. */
@@ -709,7 +716,9 @@ async function resetOpenAtLogin(): Promise<string | null> {
   finally {
     await syncOpenAtLogin()
   }
-  return 'Open at login could not be turned off. Remove SystemCleaner in System Settings › General › Login Items.'
+  return isMacClient()
+    ? 'Open at login could not be turned off. Remove SystemCleaner in System Settings › General › Login Items.'
+    : 'Open at login could not be turned off. Remove SystemCleaner in Windows Settings > Apps > Startup.'
 }
 
 async function resetAppPreferences(): Promise<string | null> {
@@ -850,7 +859,10 @@ function handleAction(action: string): void {
   }
   if (action === 'openNotificationSettings') {
     hapticSelection()
-    void shell.openExternal('x-apple.systempreferences:com.apple.Notifications-Settings.extension').catch(() => {})
+    const target = isMacClient()
+      ? 'x-apple.systempreferences:com.apple.Notifications-Settings.extension'
+      : 'ms-settings:notifications'
+    void shell.openExternal(target).catch(() => {})
     return
   }
   if (action === 'test-notification') {
@@ -859,12 +871,15 @@ function handleAction(action: string): void {
     if (button?.disabled) return
     if (button) button.disabled = true
     if (hint) hint.textContent = 'Sending test notification…'
-    void sendNativeNotice('SystemCleaner', 'Native macOS notifications are working.', 'Test Notification')
+    const mac = isMacClient()
+    void sendNativeNotice('SystemCleaner', mac ? 'Native macOS notifications are working.' : 'Native notifications are working.', 'Test Notification')
       .then((delivered) => {
         if (hint) {
           hint.textContent = delivered
             ? 'Notification sent. Check Notification Center if banners are silenced.'
-            : 'macOS did not deliver the banner. Check System Settings › Notifications.'
+            : mac
+              ? 'macOS did not deliver the banner. Check System Settings › Notifications.'
+              : 'Windows did not deliver the banner. Check Windows Settings > System > Notifications.'
         }
         void syncNotificationPermission()
       })
@@ -1052,13 +1067,13 @@ function wire(): void {
       return
     }
 
-    if ((event.key === 'w' || event.key === 'W') && event.metaKey) {
+    if ((event.key === 'w' || event.key === 'W') && hasPrimaryModifier(event)) {
       event.preventDefault()
       void nativeWindow.close()
       return
     }
 
-    if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey) {
+    if (hasPrimaryModifier(event) && !event.shiftKey && !event.altKey) {
       if (event.key === '[') {
         event.preventDefault()
         step(-1)
@@ -1112,6 +1127,9 @@ function wire(): void {
       }
     }
   })
+
+  if (!isMacClient())
+    applyPlatformCopy(document, false)
 
   settingIndex = buildSettingIndex()
   watchAppearance(mode => syncSegmented('colorMode', mode))

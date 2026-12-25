@@ -19,7 +19,8 @@ import { openSettings } from '../lib/app-windows'
 import { setColorMode } from '../lib/appearance'
 import { resolveNotificationRoute } from '../lib/cleanup-notifications'
 import { closeQuickLook, createSwipeNavigator, describeDropTarget, hapticSelection, isQuickLookAvailable, onFileDrop, onNotificationClick, onTrackpadSwipe, previewWithQuickLook } from '../lib/native-bridge'
-import { filterPaletteItems, SHORTCUT_GROUPS } from '../lib/native-palette'
+import { filterPaletteItems, paletteItemsFor, shortcutGroupsFor } from '../lib/native-palette'
+import { hasPrimaryModifier, isMacClient, platformTerms } from '../lib/platform-ui'
 import type { PaletteItem } from '../lib/native-palette'
 import { SETTINGS_PATH } from '../lib/sections'
 import { installShiftClickSelection } from '../lib/table-selection'
@@ -156,7 +157,7 @@ async function openPathContextMenu(el: HTMLElement, x: number, y: number): Promi
   const items: ContextMenuItem[] = []
   if (allowQuickLook)
     items.push({ id: 'ql', title: 'Quick Look', icon: 'eye' })
-  items.push({ id: 'reveal', title: 'Reveal in Finder', icon: 'folder' })
+  items.push({ id: 'reveal', title: platformTerms().revealLabel, icon: 'folder' })
   if (allowOpen)
     items.push({ id: 'open', title: targetPath.endsWith('.app') ? 'Open Application' : 'Open', icon: 'arrow.up.forward.app' })
   items.push({ separator: true })
@@ -536,7 +537,7 @@ function wire(): void {
     closePalette()
     if (!shortcutsBackdrop || !shortcutsGrid) return
     if (!shortcutsGrid.childElementCount) {
-      for (const group of SHORTCUT_GROUPS) {
+      for (const group of shortcutGroupsFor()) {
         const section = document.createElement('section')
         section.className = 'native-shortcuts-group'
         const heading = document.createElement('h3')
@@ -641,7 +642,8 @@ function wire(): void {
       return
     }
     if (item.action === 'system-settings') {
-      window.openMacSystemSettings()
+      if (isMacClient()) window.openMacSystemSettings()
+      else void shell.openExternal('ms-settings:').catch(() => {})
       return
     }
     if (item.action === 'privacy-settings') {
@@ -649,17 +651,19 @@ function wire(): void {
       return
     }
     if (item.action === 'network-settings') {
-      window.openMacNetworkSettings()
+      if (isMacClient()) window.openMacNetworkSettings()
+      else void shell.openExternal('ms-settings:network').catch(() => {})
       return
     }
     if (item.action === 'copy-specs') {
       void fetch('/api/dashboard-stats', { method: 'POST', cache: 'no-store' })
         .then(r => r.json())
         .then(async (d: { hostname?: string, macosVersion?: string, cpuLabel?: string, cpuCores?: number, totalMemGB?: string, diskUsed?: string, diskTotal?: string, diskAvail?: string }) => {
+          const mac = isMacClient()
           const lines = [
             `Computer: ${d.hostname || 'Unknown'}`,
-            `macOS: ${d.macosVersion || 'Unknown'}`,
-            `Chip: ${d.cpuLabel || 'Unknown'}${d.cpuCores ? ` (${d.cpuCores} cores)` : ''}`,
+            `${mac ? 'macOS' : 'OS'}: ${d.macosVersion || 'Unknown'}`,
+            `${mac ? 'Chip' : 'CPU'}: ${d.cpuLabel || 'Unknown'}${d.cpuCores ? ` (${d.cpuCores} cores)` : ''}`,
             `Memory: ${d.totalMemGB ? `${d.totalMemGB} GB` : 'Unknown'}`,
             `Storage: ${d.diskUsed && d.diskTotal ? `${d.diskUsed} / ${d.diskTotal} (${d.diskAvail || '?'} free)` : 'Unknown'}`,
           ].join('\n')
@@ -754,7 +758,7 @@ function wire(): void {
     closeShortcuts()
     if (!paletteBackdrop || !paletteInput) return
     paletteInput.value = ''
-    paletteMatches = filterPaletteItems('')
+    paletteMatches = filterPaletteItems('', paletteItemsFor())
     paletteIndex = 0
     renderPaletteList()
     showSheet(paletteBackdrop, paletteInput)
@@ -762,7 +766,7 @@ function wire(): void {
   }
 
   paletteInput?.addEventListener('input', () => {
-    paletteMatches = filterPaletteItems(paletteInput.value)
+    paletteMatches = filterPaletteItems(paletteInput.value, paletteItemsFor())
     paletteIndex = 0
     renderPaletteList()
   })
@@ -792,7 +796,7 @@ function wire(): void {
     event.stopImmediatePropagation()
     if (event.isComposing) return
 
-    const commandOnly = event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey
+    const commandOnly = hasPrimaryModifier(event) && !event.altKey && !event.shiftKey
     if (event.key === 'Escape') {
       event.preventDefault()
       if (openSheet === paletteBackdrop) closePalette()
@@ -837,7 +841,7 @@ function wire(): void {
   document.addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.isComposing) return
 
-    if (event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey) {
+    if (hasPrimaryModifier(event) && !event.altKey && !event.shiftKey) {
       if (event.key === 'k' || event.key === 'K') {
         event.preventDefault()
         openPalette()
@@ -900,8 +904,8 @@ function wire(): void {
       }
     }
 
-    // Finder's ⌘⌥C (Copy Pathname) on the focused or hovered file/app row.
-    if (event.metaKey && event.altKey && !event.ctrlKey && !event.shiftKey && (event.key === 'c' || event.key === 'C') && !isEditable(event.target)) {
+    // Finder's ⌘⌥C / Windows Ctrl+Alt+C (Copy Pathname) on the focused or hovered file/app row.
+    if (hasPrimaryModifier(event) && event.altKey && !event.shiftKey && (event.key === 'c' || event.key === 'C') && !isEditable(event.target)) {
       const target = activePathTarget()
       const filePath = target?.getAttribute('data-native-path')
       if (filePath) {
@@ -913,8 +917,8 @@ function wire(): void {
       }
     }
 
-    // Finder's ⌘⇧R (Reveal in Finder) on the focused or hovered file/app row.
-    if (event.metaKey && event.shiftKey && !event.altKey && !event.ctrlKey && (event.key === 'r' || event.key === 'R') && !isEditable(event.target)) {
+    // Finder's ⌘⇧R / Windows Ctrl+Shift+R (Reveal in file manager) on the focused or hovered file/app row.
+    if (hasPrimaryModifier(event) && event.shiftKey && !event.altKey && (event.key === 'r' || event.key === 'R') && !isEditable(event.target)) {
       const target = activePathTarget()
       const filePath = target?.getAttribute('data-native-path')
       if (filePath) {
@@ -962,9 +966,9 @@ function wire(): void {
       }
     }
 
-    // Finder's standard ⌘⇧⌫ shortcut triggers Empty Trash on Quick Clean
+    // Finder's standard ⌘⇧⌫ / Windows Ctrl+Shift+Backspace shortcut triggers Empty Trash/Recycle Bin on Quick Clean
     // (still gated by the native confirmation dialog and optional Touch ID).
-    if (event.metaKey && event.shiftKey && !event.altKey && !event.ctrlKey && event.key === 'Backspace' && !isEditable(event.target)) {
+    if (hasPrimaryModifier(event) && event.shiftKey && !event.altKey && event.key === 'Backspace' && !isEditable(event.target)) {
       const emptyTrash = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-native-empty-trash]'))
         .find(btn => !btn.disabled && btn.offsetParent !== null)
       if (emptyTrash) {

@@ -109,4 +109,79 @@ describe('platform-ui: DOM localization and palette adaptation', () => {
     expect(allLabels).toContain('Show Item in Explorer')
     expect(allLabels).toContain('Empty Recycle Bin')
   })
+
+  it('handles Ctrl+K, Ctrl+/, and Ctrl+Backspace in the built native-interactions bundle on Windows', async () => {
+    const layout = await Bun.file('resources/layouts/app.stx').text()
+    const sheets = layout.slice(
+      layout.indexOf(`<div class='native-sheet-backdrop' data-native-palette-backdrop`),
+      layout.indexOf('@else', layout.indexOf('data-native-shortcuts-grid></div>')),
+    )
+
+    const win = new Window({ url: 'http://localhost/app/large-files' }) as any
+    const doc = win.document
+    doc.body.innerHTML = `<div class="app-body"><div class="app-column" id="behind"><main><button id="delete" data-native-delete-action>Delete</button></main></div>${sheets}</div>`
+    win.craft = { window: {} }
+
+    const isElement = { [Symbol.hasInstance]: (value: any) => value?.nodeType === 1 }
+    const proto = Object.getPrototypeOf(doc.getElementById('delete'))
+    if (typeof proto.scrollIntoView !== 'function') proto.scrollIntoView = () => {}
+    proto.closest = function (selector: string) {
+      const parts = selector.split(',').map((part: string) => part.trim())
+      for (let el = this; el?.nodeType === 1; el = el.parentNode) {
+        if (parts.some((part: string) => el.matches(part))) return el
+      }
+      return null
+    }
+
+    const source = await Bun.file('public/native-interactions.js').text()
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', 'navigator', 'location', 'history', 'localStorage', 'Element', 'HTMLElement', 'HTMLInputElement', 'CustomEvent', 'Event', 'fetch', 'BroadcastChannel', source)(
+      win,
+      doc,
+      { platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+      win.location,
+      { back() {}, forward() {} },
+      { getItem: () => null, setItem() {} },
+      isElement,
+      isElement,
+      { [Symbol.hasInstance]: (value: any) => value?.tagName === 'INPUT' },
+      win.CustomEvent,
+      win.Event,
+      async () => Response.json({}),
+      class {
+        postMessage() {}
+        close() {}
+        addEventListener() {}
+      },
+    )
+
+    const deleted: string[] = []
+    doc.getElementById('delete').addEventListener('click', () => deleted.push('delete'))
+    const press = (key: string, init: Record<string, unknown> = {}) =>
+      (doc.activeElement ?? doc.body).dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }))
+
+    // Ctrl+Backspace triggers delete on Windows; Meta+Backspace does not.
+    press('Backspace', { metaKey: true })
+    expect(deleted).toEqual([])
+    press('Backspace', { ctrlKey: true })
+    expect(deleted).toEqual(['delete'])
+
+    // Ctrl+K opens Command Palette with Windows shortcuts and labels.
+    const palette = doc.querySelector('[data-native-palette-backdrop]')
+    const list = doc.querySelector('[data-native-palette-list]')
+    press('k', { ctrlKey: true })
+    expect(palette.hidden).toBe(false)
+    expect(list.textContent).toContain('Empty Recycle Bin')
+    expect(list.textContent).not.toContain('⌘')
+
+    // Ctrl+/ switches to Shortcuts overlay using Ctrl+... badges.
+    const shortcuts = doc.querySelector('[data-native-shortcuts-backdrop]')
+    const grid = doc.querySelector('[data-native-shortcuts-grid]')
+    press('/', { ctrlKey: true })
+    expect(palette.hidden).toBe(true)
+    expect(shortcuts.hidden).toBe(false)
+    expect(grid.textContent).toContain('Ctrl+K')
+    expect(grid.textContent).toContain('Show Item in Explorer')
+    expect(grid.textContent).not.toContain('⌘')
+  })
 })

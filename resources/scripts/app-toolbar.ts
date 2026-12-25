@@ -1,5 +1,6 @@
 import { nativeWindow } from '@stacksjs/desktop/browser'
 import { syncDockBadge, syncNativeSidebarCollapsed } from '../lib/native-bridge'
+import { formatShortcut } from '../lib/platform-ui'
 import { PREFS_KEY } from '../lib/preferences'
 import { sectionForPath } from '../lib/sections'
 
@@ -272,7 +273,7 @@ function syncSidebar(): void {
   if (!toggle) return
   toggle.setAttribute('aria-expanded', String(!collapsed))
   toggle.setAttribute('aria-label', collapsed ? 'Show Sidebar' : 'Hide Sidebar')
-  toggle.title = `${collapsed ? 'Show' : 'Hide'} Sidebar (⌥⌘S)`
+  toggle.title = `${collapsed ? 'Show' : 'Hide'} Sidebar (${formatShortcut('⌥⌘S')})`
 }
 
 // Each entry owns its position. Keep the forward boundary per tab so a reload

@@ -18,6 +18,7 @@
 import { menu, nativeWindow, printing, spotlight, standardMenus, touchbar, windowEvents } from '@stacksjs/desktop/browser'
 import { openDashboard, openSettings } from '../lib/app-windows'
 import { centerWindow, hapticSelection, relaunchApp, setWindowAlwaysOnTop, syncNativeSidebarCollapsed } from '../lib/native-bridge'
+import { hasPrimaryModifier, primaryModifierKey } from '../lib/platform-ui'
 import { SECTIONS, SETTINGS_PATH, SIDEBAR_SHORTCUTS } from '../lib/sections'
 
 type DashboardCommand = { action: 'navigate', href: string } | { action: 'rescan' | 'sidebar' | 'back' | 'forward' | 'print' | 'export-pdf' | 'float' | 'center' | 'palette' | 'shortcuts' }
@@ -77,7 +78,7 @@ if (!isTray) {
   const rail = document.querySelector('#app-sidebar')
   const hint = (visible: boolean) => rail?.toggleAttribute('data-shortcuts-visible', visible)
   const reset = () => { hint(false) }
-  const commandOnly = (event: KeyboardEvent) => event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey
+  const commandOnly = (event: KeyboardEvent) => hasPrimaryModifier(event) && !event.altKey && !event.shiftKey
   document.addEventListener('keydown', (event) => {
     const command = commandOnly(event)
     hint(command)
@@ -87,7 +88,7 @@ if (!isTray) {
     event.preventDefault()
     if (!event.repeat) openScreen(screen.href)
   }, true)
-  document.addEventListener('keyup', (event) => { hint(event.key !== 'Meta' && commandOnly(event)) }, true)
+  document.addEventListener('keyup', (event) => { hint(event.key !== primaryModifierKey() && commandOnly(event)) }, true)
   window.addEventListener('blur', reset)
   windowEvents.onBlur(reset)
   document.addEventListener('visibilitychange', () => { if (document.hidden) reset() })
