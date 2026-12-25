@@ -213,6 +213,23 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install Dependencies
+        run: bun install
+
+      - name: Assemble multi-platform update manifest
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          bun scripts/generate-update-manifest.ts \
+            --dir release-assets \
+            --tag "${RELEASE_TAG}" \
+            --out release-assets/update.json
+
       - name: Require the complete release
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -226,6 +243,16 @@ jobs:
           test -s release-assets/system-cleaner-windows-x64.zip
           test -s "release-assets/SystemCleaner-${version}-linux-x64.tar.gz"
           test -s "release-assets/SystemCleaner-${version}-windows-x64.zip"
+          bun -e '
+            import fs from "node:fs";
+            const manifest = JSON.parse(fs.readFileSync("release-assets/update.json", "utf8"));
+            for (const key of ["darwin", "win32", "win32-x64", "linux", "linux-x64"]) {
+              if (!manifest.platforms?.[key]?.sha256) {
+                console.error("Missing platform entry in update.json:", key);
+                process.exit(1);
+              }
+            }
+          '
 
       - name: Publish all assets through Pantry
         uses: pantry-pm/pantry/packages/action@v0.11.231
