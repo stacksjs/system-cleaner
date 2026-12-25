@@ -1,5 +1,43 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.4.4...v1.5.0)
+
+## ✨ Features
+
+- **windows**: add Windows Protection adapters and VPN platform guard ([99f2e9c](https://github.com/stacksjs/system-cleaner/commit/99f2e9c)) _(by glennmichael123)_
+- **windows**: add Task Scheduler backend and cross-platform job runner ([8e431b5](https://github.com/stacksjs/system-cleaner/commit/8e431b5)) _(by glennmichael123)_
+- **windows**: add Windows tool PATH and uninstaller path helpers ([9d1d396](https://github.com/stacksjs/system-cleaner/commit/9d1d396)) _(by glennmichael123)_
+- **windows**: add Windows route validation and system openers ([73689fe](https://github.com/stacksjs/system-cleaner/commit/73689fe)) _(by glennmichael123)_
+- **uninstall**: support removing Windows startup items ([b394cea](https://github.com/stacksjs/system-cleaner/commit/b394cea)) _(by glennmichael123)_
+- **update**: support Windows self-update platform lookup and zip swap ([4977cb3](https://github.com/stacksjs/system-cleaner/commit/4977cb3)) _(by glennmichael123)_
+- **marketing**: update landing page views and tests for Mac app ([1b68cb2](https://github.com/stacksjs/system-cleaner/commit/1b68cb2)) _(by glennmichael123)_
+- **marketing**: switch home data and styles to native Mac app ([a885b19](https://github.com/stacksjs/system-cleaner/commit/a885b19)) _(by glennmichael123)_
+- **ai-sessions**: say plainly that the age filter is by last use ([bec09bb](https://github.com/stacksjs/system-cleaner/commit/bec09bb)) _(by Chris)_
+- **marketing**: redesign landing page with Rex-style cinema bento layout ([b185772](https://github.com/stacksjs/system-cleaner/commit/b185772)) _(by glennmichael123)_ ([#39](https://github.com/stacksjs/system-cleaner/issues/39))
+
+## 🐛 Bug Fixes
+
+- **windows**: require drive-qualified paths and pin darwin VPN asset in tests ([ddaa010](https://github.com/stacksjs/system-cleaner/commit/ddaa010)) _(by glennmichael123)_
+- **release**: assemble multi-platform update.json for macOS and Windows ([510f387](https://github.com/stacksjs/system-cleaner/commit/510f387)) _(by glennmichael123)_
+- **ui**: count one item and one day correctly ([658ee01](https://github.com/stacksjs/system-cleaner/commit/658ee01)) _(by Chris)_
+- **cli**: do not call a failed macOS update check up to date ([af1a3bc](https://github.com/stacksjs/system-cleaner/commit/af1a3bc)) _(by Chris)_
+- **safety**: refuse to delete more kinds of key and password file ([b920606](https://github.com/stacksjs/system-cleaner/commit/b920606)) _(by Chris)_
+- **ui**: review an app dropped on any screen ([0f6da13](https://github.com/stacksjs/system-cleaner/commit/0f6da13)) _(by Chris)_
+- **settings**: label the folder picker Protect when protecting a folder ([5163e0d](https://github.com/stacksjs/system-cleaner/commit/5163e0d)) _(by Chris)_
+- **settings**: ask for the password when Touch ID is out of reach ([03c3dee](https://github.com/stacksjs/system-cleaner/commit/03c3dee)) _(by Chris)_
+- **security**: scan external drives, and never invent a perfect score ([62aa335](https://github.com/stacksjs/system-cleaner/commit/62aa335)) _(by Chris)_
+- **duplicates**: keep confirmed copies when a scan runs out of time ([51a80f9](https://github.com/stacksjs/system-cleaner/commit/51a80f9)) _(by Chris)_
+- **similar**: only group pictures that match the one being kept ([7bf1ae8](https://github.com/stacksjs/system-cleaner/commit/7bf1ae8)) _(by Chris)_
+- **startup**: do not leave a removed agent disabled for good ([77f0e57](https://github.com/stacksjs/system-cleaner/commit/77f0e57)) _(by Chris)_
+- **apps**: list apps that suites keep in their own folder ([0359f35](https://github.com/stacksjs/system-cleaner/commit/0359f35)) _(by Chris)_
+- **extensions**: respect protected paths and show the right version ([28e791a](https://github.com/stacksjs/system-cleaner/commit/28e791a)) _(by Chris)_
+- **privacy**: clear browser data from where browsers keep it now ([fa643d3](https://github.com/stacksjs/system-cleaner/commit/fa643d3)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+- _glennmichael123_
+
 [Compare changes](https://github.com/stacksjs/system-cleaner/compare/v1.4.3...v1.4.4)
 
 ## ✨ Features
