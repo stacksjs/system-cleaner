@@ -48,7 +48,7 @@
     "stacks": "^0.75.823"
   },
   "devDependencies": {
-    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist": "^6.0.0",
     "@iconify-json/f7": "^1.2.2",
     "better-dx": "^0.2.47",
     "puppeteer": "^24.43.1"
