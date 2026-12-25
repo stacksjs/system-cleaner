@@ -22,9 +22,21 @@ export const MAC_APP_STORE_URL: string = ''
 /** Public repository, used by the "View source" action. */
 export const SOURCE_URL = 'https://github.com/stacksjs/system-cleaner'
 
+export interface PlatformBuild {
+  id: 'macos' | 'windows' | 'linux'
+  label: string
+  detail: string
+}
+
+export const PLATFORM_BUILDS: readonly PlatformBuild[] = [
+  { id: 'macos', label: 'macOS', detail: 'macOS 15 Sequoia or later (Apple silicon)' },
+  { id: 'windows', label: 'Windows', detail: 'Windows 11 (x64)' },
+  { id: 'linux', label: 'Linux', detail: 'Linux (x64)' },
+]
+
 /**
  * Shown under the download actions so the requirement is stated before the
- * click. Apple silicon only, matching what `scripts/build-binaries.ts` can
- * actually produce: Bun stopped shipping a darwin-x64 runtime in 1.4.
+ * click. Apple silicon is the primary macOS target, matching what
+ * `scripts/build-binaries.ts` produces, alongside Windows and Linux builds.
  */
-export const SYSTEM_REQUIREMENT = 'macOS 15 Sequoia or later. Apple silicon.'
+export const SYSTEM_REQUIREMENT = 'macOS 15 Sequoia or later on Apple silicon. Windows and Linux builds also ship in every release.'

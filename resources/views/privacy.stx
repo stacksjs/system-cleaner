@@ -21,7 +21,7 @@
       <ul>
         <li><strong>Storage.</strong> File and folder sizes under your home directory and the paths you open, so the disk map can be drawn.</li>
         <li><strong>Processes.</strong> Process names, owners, CPU, and memory, refreshed while a process view is open.</li>
-        <li><strong>Startup items.</strong> Launch agents and daemons in the standard user, system, and daemon locations.</li>
+        <li><strong>Startup items.</strong> Launch agents and daemons in the standard user and system locations on macOS, or Run registry entries and Startup folders on Windows.</li>
         <li><strong>Browser extensions.</strong> Extension manifests inside the browser profiles already on the machine.</li>
         <li><strong>Update availability.</strong> On its own, the app reads only what macOS and Homebrew already know about pending updates. Pantry's registry and the App Store are asked when you open Updates or Installed Apps.</li>
       </ul>

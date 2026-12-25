@@ -11,6 +11,7 @@ import { describe, expect, test } from 'bun:test'
 import f7 from '@iconify-json/f7/icons.json'
 import { renderTemplate } from '@stacksjs/stx'
 import { escapeHtml, highlight, highlightCli, highlightDiff } from '../app/Support/Marketing/highlight'
+import { PLATFORM_BUILDS, SYSTEM_REQUIREMENT } from '../app/Support/Marketing/distribution'
 import {
   appTourScreens,
   audiencePanels,
@@ -222,5 +223,28 @@ describe('Mac-app-first home scene data and template contracts', () => {
     expect(html).toContain('id="hero-pause"')
     expect(html).toContain('Menu Bar Monitor')
     expect(html).toContain('/images/showcase/overview.jpg')
+    expect(SYSTEM_REQUIREMENT).toContain('Apple silicon')
+    expect(SYSTEM_REQUIREMENT).toContain('Windows')
+    expect(PLATFORM_BUILDS.map(b => b.id)).toEqual(['macos', 'windows', 'linux'])
+  })
+
+  test('renders marketing /features and /privacy subpages cleanly without em-dashes', async () => {
+    const opts = {
+      options: {
+        layoutsDir: resolve('resources/layouts'),
+        componentsDir: resolve('resources/components'),
+      },
+    }
+    const [featuresHtml, privacyHtml] = await Promise.all([
+      renderTemplate(resolve('resources/views/features/index.stx'), opts),
+      renderTemplate(resolve('resources/views/privacy.stx'), opts),
+    ])
+
+    expect(featuresHtml).toContain('id="download"')
+    expect(featuresHtml).toContain('Windows and Linux builds')
+    expect(privacyHtml).toContain('Startup folders on Windows')
+    expect(privacyHtml).toContain('id="download"')
+    expect(featuresHtml).not.toMatch(/[\u2013\u2014]/)
+    expect(privacyHtml).not.toMatch(/[\u2013\u2014]/)
   })
 })

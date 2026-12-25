@@ -571,8 +571,8 @@ export const homeFaqs: HomeFaq[] = [
     link: { label: 'Developer use case', url: '/use-cases/developers' },
   },
   {
-    question: 'Which Macs does it run on?',
-    answer: 'macOS 15 Sequoia or later on Apple silicon. The native desktop app and optional command-line tool ship together from every release.',
+    question: 'Which platforms does it run on?',
+    answer: 'macOS 15 Sequoia or later on Apple silicon is the primary native desktop build, with menu bar monitoring and notarized installers. Windows 11 (x64) and Linux (x64) desktop and CLI builds also ship from every GitHub release.',
     link: { label: 'View latest release', url: 'https://github.com/stacksjs/system-cleaner/releases/latest' },
   },
 ]
@@ -606,7 +606,7 @@ export const homeJsonLd = JSON.stringify({
       '@type': 'SoftwareApplication',
       name: 'SystemCleaner',
       applicationCategory: 'UtilitiesApplication',
-      operatingSystem: 'macOS 15 Sequoia or later (Apple silicon)',
+      operatingSystem: 'macOS 15 Sequoia or later (Apple silicon), Windows 11 (x64), Linux (x64)',
       description: SITE_DESCRIPTION,
       url: `${SITE_URL}/`,
       downloadUrl: DOWNLOAD_URL,
