@@ -1,247 +1,214 @@
-import type { DiffLine } from './highlight'
-import { MARKETING_SECTIONS } from './catalog'
 import { DOWNLOAD_URL, SOURCE_URL } from './distribution'
+import { USE_CASES } from './use-cases'
 
 /**
  * Structured content and synchronized animation timelines for the SystemCleaner
  * Rex-style marketing landing page (`resources/views/index.stx`).
  *
- * Every CLI command, target category, safety guarantee, and source snippet here
- * maps directly to code in this repository. Keep user-visible copy free of
- * em-dashes and en-dashes.
+ * Leads with the native macOS desktop app and Menu Bar Monitor, keeping the
+ * 16-command CLI as an optional power-user card lower on the page. Every fact,
+ * screenshot, and safety guarantee maps directly to code in this repository.
+ * Keep user-visible copy free of em-dashes and en-dashes.
  */
 
-export interface HeroTab {
+export interface HeroSidebarItem {
   label: string
   icon: string
+  tone: 'overview' | 'cleanup' | 'storage' | 'performance' | 'apps' | 'protection'
   active?: boolean
+  badge?: string
 }
 
-export interface HeroScanEvent {
-  kind: 'prompt' | 'tool' | 'result' | 'diff' | 'pass' | 'note'
+export interface HeroScanRow {
+  title: string
+  detail: string
+  size: string
+  status: string
+  kind: 'safe' | 'active' | 'locked'
+  icon: string
   delayMs: number
-  text?: string
-  label?: string
-  detail?: string
-  diff?: DiffLine[]
-}
-
-export interface HeroPaneLine {
-  kind: 'cmd' | 'ready' | 'url' | 'hmr' | 'ok' | 'dim'
-  delayMs: number
-  prefix?: string
-  text: string
 }
 
 export interface HeroMenuBarEvent {
-  kind: 'metric' | 'scan' | 'diff-mini' | 'pass' | 'live'
+  kind: 'metric' | 'scan' | 'safe' | 'pass' | 'live'
   delayMs: number
   label: string
   detail: string
 }
 
 export interface HeroScene {
-  workspace: string
-  meta: string
-  tabs: HeroTab[]
-  scanEvents: HeroScanEvent[]
-  diskPane: HeroPaneLine[]
-  guardPane: HeroPaneLine[]
+  device: string
+  systemMeta: string
+  totalReclaimable: string
+  sidebar: HeroSidebarItem[]
+  scanRows: HeroScanRow[]
   menubarEvents: HeroMenuBarEvent[]
 }
 
 export const heroScene: HeroScene = {
-  workspace: 'MacBook Pro',
-  meta: 'macOS 15 · Apple silicon',
-  tabs: [
-    { label: 'Quick Clean', icon: 'i-f7-sparkles', active: true },
-    { label: 'AI Sessions', icon: 'i-f7-layers-alt-fill' },
-    { label: 'Disk', icon: 'i-f7-chart-pie-fill' },
+  device: 'Quick Clean',
+  systemMeta: 'Macintosh HD · Apple silicon',
+  totalReclaimable: '42.6 GB',
+  sidebar: [
+    { label: 'Overview', icon: 'i-f7-sparkles', tone: 'overview' },
+    { label: 'Cleanup', icon: 'i-f7-trash-fill', tone: 'cleanup', active: true },
+    { label: 'Storage', icon: 'i-f7-folder-fill', tone: 'storage' },
+    { label: 'Performance', icon: 'i-f7-speedometer', tone: 'performance' },
+    { label: 'Applications', icon: 'i-f7-app-fill', tone: 'apps', badge: '8' },
+    { label: 'Protection', icon: 'i-f7-checkmark-shield-fill', tone: 'protection' },
   ],
-  scanEvents: [
+  scanRows: [
     {
-      kind: 'prompt',
-      delayMs: 80,
-      text: 'system-cleaner clean --dry-run',
+      title: 'Xcode & Build Caches',
+      detail: 'DerivedData, simulators, and compiler caches',
+      size: '18.6 GB',
+      status: 'Safe to clear',
+      kind: 'safe',
+      icon: 'i-f7-hammer-fill',
+      delayMs: 220,
     },
     {
-      kind: 'tool',
-      delayMs: 620,
-      label: 'Scan',
-      detail: '~/Library/Caches, DerivedData',
+      title: 'AI Coding Sessions',
+      detail: 'Old Codex, Claude Code, and Cursor transcripts',
+      size: '14.2 GB',
+      status: 'Active kept',
+      kind: 'active',
+      icon: 'i-f7-layers-alt-fill',
+      delayMs: 680,
     },
     {
-      kind: 'result',
-      delayMs: 920,
-      detail: '260+ explicit targets measured in 0.8s',
+      title: 'Browser & App Caches',
+      detail: 'Safari, Chrome, Arc, Slack, and media previews',
+      size: '6.4 GB',
+      status: 'Safe to clear',
+      kind: 'safe',
+      icon: 'i-f7-sparkles',
+      delayMs: 1120,
     },
     {
-      kind: 'tool',
-      delayMs: 1180,
-      label: 'SafetyGate',
-      detail: 'bulk-delete.ts',
+      title: 'Project Build Output',
+      detail: 'node_modules, Cargo target/, and .zig-cache',
+      size: '3.4 GB',
+      status: 'Safe to clear',
+      kind: 'safe',
+      icon: 'i-f7-cube-box-fill',
+      delayMs: 1540,
     },
     {
-      kind: 'diff',
-      delayMs: 1440,
-      diff: [
-        { line: 41, kind: 'ctx', code: 'if (refusesDeletion(target)) {' },
-        { line: 42, kind: 'del', code: '  return remove(target)' },
-        { line: 43, kind: 'add', code: '  skipped.push({ path: target })' },
-        { line: 44, kind: 'ctx', code: '}' },
-      ],
+      title: 'Protected & Personal',
+      detail: 'SSH keys, .env files, and iPhone backups',
+      size: 'Kept',
+      status: 'Locked',
+      kind: 'locked',
+      icon: 'i-f7-lock-shield-fill',
+      delayMs: 1960,
     },
-    {
-      kind: 'tool',
-      delayMs: 1860,
-      label: 'AISessions',
-      detail: 'Codex, Claude Code, Cursor',
-    },
-    {
-      kind: 'pass',
-      delayMs: 2180,
-      detail: 'Active sessions kept · 14.2 GB safe',
-    },
-    {
-      kind: 'note',
-      delayMs: 2520,
-      detail: 'Nothing removed until you review.',
-    },
-  ],
-  diskPane: [
-    { kind: 'cmd', delayMs: 240, prefix: '$', text: 'system-cleaner disk ~' },
-    { kind: 'ready', delayMs: 760, text: '482.4 GB / 1 TB used' },
-    { kind: 'url', delayMs: 1080, text: 'DerivedData    18.6 GB' },
-    { kind: 'url', delayMs: 1320, text: 'AI Sessions    14.2 GB' },
-    { kind: 'hmr', delayMs: 1660, text: 'node_modules    9.8 GB' },
-    { kind: 'dim', delayMs: 2040, text: '0 bytes leave your Mac' },
-  ],
-  guardPane: [
-    { kind: 'cmd', delayMs: 500, prefix: '$', text: 'system-cleaner purge --dry-run' },
-    { kind: 'ok', delayMs: 1120, text: '12 build caches sized' },
-    { kind: 'ok', delayMs: 1640, text: '.ssh, .env & git kept' },
-    { kind: 'ok', delayMs: 2260, text: '42.6 GB reclaimable' },
   ],
   menubarEvents: [
     {
       kind: 'metric',
-      delayMs: 300,
+      delayMs: 260,
       label: 'Disk Health',
       detail: '517.6 GB free on Macintosh HD',
     },
     {
       kind: 'scan',
-      delayMs: 940,
+      delayMs: 760,
       label: 'Quick Clean',
-      detail: '260+ targets scanned in 0.8s',
-    },
-    {
-      kind: 'diff-mini',
-      delayMs: 1460,
-      label: 'Safety Gate',
-      detail: '.ssh, .env & active sessions kept',
+      detail: '260+ safe cache folders checked',
     },
     {
       kind: 'pass',
-      delayMs: 2180,
+      delayMs: 1240,
       label: 'AI Sessions',
       detail: '14.2 GB old transcripts ready',
     },
     {
+      kind: 'safe',
+      delayMs: 1960,
+      label: 'Safety Gate',
+      detail: 'Keys, backups & open chats locked',
+    },
+    {
       kind: 'live',
-      delayMs: 2640,
+      delayMs: 2380,
       label: 'Ready to Review',
-      detail: '42.6 GB reclaimable locally',
+      detail: '42.6 GB reclaimable on this Mac',
     },
   ],
 }
 
-export interface HomeCodeTab {
+export interface AppTourScreen {
+  id: string
   label: string
-  file: string
-  code: string
+  headline: string
+  caption: string
+  badge: string
+  image: string
+  href: string
+  linkLabel: string
 }
 
-export const homeCodeTabs: HomeCodeTab[] = [
+export const appTourScreens: AppTourScreen[] = [
   {
-    label: 'Safety',
-    file: 'app/Support/Cleanup/bulk-delete.ts',
-    code: `// Every screen and CLI command goes through one safety gate.
-export async function deleteSelected(paths: string[], mode: DeleteMode): Promise<BulkDeleteOutcome> {
-  const isProtected = await protectionCheck()
-  const outcome: BulkDeleteOutcome = { succeeded: [], skipped: [], failed: [], freedBytes: 0 }
-
-  for (const target of paths.slice(0, MAX_BULK_PATHS)) {
-    if (!isPathSafe(target) || refusesDeletion(target) || isProtected(target)) {
-      outcome.skipped.push({ path: target, reason: 'Protected or outside safe roots' })
-      continue
-    }
-    mode === 'trash' ? await moveToTrash(target) : await removeEntry(target)
-    outcome.succeeded.push(target)
-  }
-  return outcome
-}`,
+    id: 'tour-overview',
+    label: 'Overview',
+    headline: 'Your whole Mac in one quiet dashboard',
+    caption: 'Health score, free disk space, login items, app updates, and browsing traces checked locally on your Mac.',
+    badge: 'Home',
+    image: '/images/showcase/overview.jpg',
+    href: '/features/system-health',
+    linkLabel: 'Explore System Health',
   },
   {
-    label: 'AI',
-    file: 'app/Support/Cleanup/ai-sessions.ts',
-    code: `// Lists old AI coding transcripts and agent work folders while locking open sessions.
-export const AI_TOOLS = {
-  codex: 'Codex',
-  claude: 'Claude Code',
-  cursor: 'Cursor',
-  gemini: 'Gemini CLI',
-  copilot: 'Copilot CLI',
-}
-
-export function classifySession(entry: Found, activeIds: Set<string>): AISessionItem {
-  const kept = activeIds.has(entry.id)
-    ? 'Active session in use right now'
-    : containsGitRepo(entry.id) ? 'Contains a git repository' : ''
-  return { id: entry.id, name: entry.name, bytes: measureDirSize(entry.id), kept }
-}`,
+    id: 'tour-cleanup',
+    label: 'Cleanup',
+    headline: 'Review every cache before anything goes',
+    caption: 'Quick Clean, AI Sessions, Developer Junk, orphaned app leftovers, and overnight schedules that catch up after sleep.',
+    badge: '260+ targets',
+    image: '/images/showcase/cleanup.jpg',
+    href: '/features/quick-clean',
+    linkLabel: 'Explore Quick Clean',
   },
   {
-    label: 'Targets',
-    file: 'packages/clean/src/categories.ts',
-    code: `// 260+ explicit macOS, browser, and developer targets. Never blind disk globs.
-const MACOS_TARGETS: CleanTarget[] = [
-  t('user-caches', 'User Caches', '\${HOME}/Library/Caches', 'cache', 'App caches', true),
-  t('chrome-cache', 'Chrome Cache', '\${HOME}/Library/Caches/Google/Chrome', 'browser', 'Browser cache', true),
-  t('xcode-derived', 'Xcode DerivedData', '\${HOME}/Library/Developer/Xcode/DerivedData', 'developer', 'Build products', true),
-  t('cargo-cache', 'Cargo Registry Cache', '\${HOME}/.cargo/registry/cache', 'developer', 'Crate downloads', true),
-  t('docker-data', 'Docker Data', '\${HOME}/Library/Containers/com.docker.docker', 'developer', 'Not rebuilt automatically', false),
-]`,
+    id: 'tour-storage',
+    label: 'Storage',
+    headline: 'Map your drive without freezing the window',
+    caption: 'Interactive folder sizing, Largest Files, three-pass hash-verified Duplicates, Similar Images, and local snapshots.',
+    badge: 'Live disk map',
+    image: '/images/showcase/storage.jpg',
+    href: '/features/disk-analyzer',
+    linkLabel: 'Explore Disk Analyzer',
   },
   {
-    label: 'Duplicates',
-    file: 'packages/disk/src/duplicates.ts',
-    code: `// Three passes, cheapest first. Only a full content hash confirms a duplicate.
-export function findDuplicates(options: DuplicateScanOptions = {}): DuplicateScanResult {
-  const bySize = groupFilesByExactSize(options.path, options.minSize)
-  const bySample = groupByHeadAndTailBytes(bySize)
-  const confirmed = groupByFullContentHash(bySample)
-
-  return {
-    groups: confirmed.filter(group => group.files.length > 1),
-    reclaimableBytes: sumRedundantCopies(confirmed),
-  }
-}`,
+    id: 'tour-performance',
+    label: 'Speed',
+    headline: 'See what opens at login and uses CPU',
+    caption: 'Real-time Process Monitor, Startup Items split by user and system, and plain-English macOS Maintenance tasks.',
+    badge: 'Real-time',
+    image: '/images/showcase/performance.jpg',
+    href: '/features/startup-items',
+    linkLabel: 'Explore Performance',
   },
   {
-    label: 'Schedule',
-    file: 'app/Support/Schedule/launchd.ts',
-    code: `// Scheduled cleans register a real macOS launchd agent so they run even when closed.
-export function buildLaunchAgentPlist(schedule: CleanSchedule): LaunchAgentPlist {
-  return {
-    Label: 'com.stacksjs.systemcleaner.schedule',
-    ProgramArguments: [binaryPath(), 'clean', '--category', schedule.categories.join(',')],
-    StartCalendarInterval: { Hour: schedule.hour, Minute: schedule.minute },
-    RunAtLoad: false,
-    // If the Mac was asleep at 3am, launchd catches up on the next wake.
-    LowPriorityIO: true,
-  }
-}`,
+    id: 'tour-apps',
+    label: 'Apps',
+    headline: 'Remove apps together with hidden leftovers',
+    caption: 'Deep App Uninstaller, browser Extension Audit across profiles, and non-blocking macOS, Homebrew, and Pantry updates.',
+    badge: 'Deep uninstall',
+    image: '/images/showcase/apps.jpg',
+    href: '/features/app-uninstaller',
+    linkLabel: 'Explore App Uninstaller',
+  },
+  {
+    id: 'tour-protection',
+    label: 'Privacy',
+    headline: 'Clear browsing traces without signing out everywhere',
+    caption: 'Clear history and site data per browser while keeping cookies for the sites you choose to stay signed in to.',
+    badge: 'Local only',
+    image: '/images/showcase/protection.jpg',
+    href: '/features/privacy-cleanup',
+    linkLabel: 'Explore Privacy Cleanup',
   },
 ]
 
@@ -251,9 +218,9 @@ export interface HomeStat {
 }
 
 export const homeStats: HomeStat[] = [
-  { value: '260+', label: 'Explicit macOS, browser, and developer targets sized before removal' },
-  { value: '16', label: 'CLI subcommands sharing the same local engine as the desktop app' },
-  { value: '0', label: 'Accounts, subscriptions, analytics scripts, or telemetry payloads' },
+  { value: '260+', label: 'Explicit macOS, browser, and app cache locations sized before removal' },
+  { value: '12', label: 'Focused maintenance tools across five clear macOS sections' },
+  { value: '0', label: 'Accounts, subscriptions, tracking pixels, or telemetry payloads' },
   { value: '100%', label: 'Local scans on Apple silicon macOS 15+, source open on GitHub' },
 ]
 
@@ -268,117 +235,72 @@ export interface SafetyProof {
 export const safetyProofs: SafetyProof[] = [
   {
     icon: 'i-f7-folder-fill',
-    title: 'Home and /Applications only',
-    body: 'Refuses every path outside your user directory and /Applications before touching disk.',
-    tag: 'bulk-delete.ts',
+    title: 'Home folder and /Applications only',
+    body: 'Refuses every path outside your user folder and /Applications before touching disk.',
+    tag: 'Scoped',
     href: '/privacy',
   },
   {
     icon: 'i-f7-lock-shield-fill',
     title: 'Sensitive folders hardcoded off-limits',
-    body: '.ssh, .gnupg, .aws, .kube, Keychains, and .env are refused even when named directly.',
-    tag: 'core/safety',
+    body: 'SSH keys, cloud credentials, Keychains, and .env files are always refused automatically.',
+    tag: 'Locked',
     href: '/privacy',
   },
   {
     icon: 'i-f7-checkmark-shield-fill',
     title: 'Symlinks and active AI sessions protected',
-    body: 'Never follows symlinks and keeps open Codex or Claude Code sessions locked.',
-    tag: 'ai-sessions.ts',
+    body: 'Never follows linked folders and keeps open Codex or Claude Code sessions locked.',
+    tag: 'Protected',
     href: '/features/quick-clean',
   },
   {
     icon: 'i-f7-doc-checkmark-fill',
-    title: 'Three honest outcomes per run',
-    body: 'Reports removed, skipped, and failed separately so refusals never look like errors.',
-    tag: 'BulkDeleteOutcome',
+    title: 'Three honest outcomes after every clean',
+    body: 'Shows removed, skipped, and failed items separately so nothing disappears or fails quietly.',
+    tag: 'Transparent',
     href: '/features/quick-clean',
   },
   {
     icon: 'i-f7-trash-fill',
     title: 'Trash first for personal files and apps',
-    body: 'Uninstalled apps, duplicates, and large files move to the Trash so Finder can put them back.',
-    tag: 'moveManyToTrash',
+    body: 'Uninstalled apps, duplicates, and large files move to the Trash so Finder can restore them.',
+    tag: 'Recoverable',
     href: '/features/app-uninstaller',
   },
 ]
 
-export interface SectionSwitcherTarget {
+export interface AudienceSwitcherPanel {
   id: string
-  sectionId: string
-  icon: string
   name: string
-  surfaceTitle: string
-  surfaceBadge: string
-  note: string
-  surfaceOutput: string
-  image: string
-  command: string
-  secondCommand: string
+  shortName: string
+  iconClass: string
+  headline: string
+  summary: string
+  metric: string
+  items: string[]
   href: string
 }
 
-const SECTION_COMMANDS: Record<string, { badge: string, output: string, cmd1: string, cmd2: string, href: string }> = {
-  cleanup: {
-    badge: '260+ targets',
-    output: 'Quick Clean, AI Sessions, Developer Junk, Scheduled Cleans',
-    cmd1: 'system-cleaner clean --dry-run',
-    cmd2: 'system-cleaner purge --dry-run',
-    href: '/features/quick-clean',
-  },
-  storage: {
-    badge: 'Live disk map',
-    output: 'Disk Analyzer, Large Files, Hash-Verified Duplicates, Snapshots',
-    cmd1: 'system-cleaner disk ~ --category',
-    cmd2: 'system-cleaner duplicates --dry-run',
-    href: '/features/disk-analyzer',
-  },
-  performance: {
-    badge: 'Real-time local',
-    output: 'System Health, Process Monitor, Startup Items, Mac Maintenance',
-    cmd1: 'system-cleaner scan',
-    cmd2: 'system-cleaner startup',
-    href: '/features/system-health',
-  },
-  apps: {
-    badge: 'Deep remnants',
-    output: 'App Uninstaller, Orphaned Leftovers, Extensions, Software Updates',
-    cmd1: 'system-cleaner leftovers --dry-run',
-    cmd2: 'system-cleaner uninstall --list',
-    href: '/features/app-uninstaller',
-  },
-  protection: {
-    badge: 'Zero telemetry',
-    output: 'Browser Privacy Cleanup, Cookie Keep-List, Protected Paths',
-    cmd1: 'system-cleaner privacy --dry-run',
-    cmd2: 'system-cleaner check',
-    href: '/features/privacy-cleanup',
-  },
-}
-
-export const sectionTargets: SectionSwitcherTarget[] = MARKETING_SECTIONS.map((section) => {
-  const meta = SECTION_COMMANDS[section.id] || SECTION_COMMANDS.cleanup
-  return {
-    id: `target-${section.id}`,
-    sectionId: section.id,
-    icon: section.icon,
-    name: section.label,
-    surfaceTitle: section.headline,
-    surfaceBadge: meta.badge,
-    note: section.lede,
-    surfaceOutput: meta.output,
-    image: section.image,
-    command: meta.cmd1,
-    secondCommand: meta.cmd2,
-    href: meta.href,
-  }
-})
+export const audiencePanels: AudienceSwitcherPanel[] = USE_CASES.map(useCase => ({
+  id: `target-${useCase.slug}`,
+  name: useCase.name,
+  shortName: useCase.shortName,
+  iconClass: `i-f7-${useCase.icon}`,
+  headline: useCase.headline,
+  summary: useCase.summary,
+  metric: useCase.metric,
+  items: useCase.reclaims.flatMap(group => group.items).slice(0, 5),
+  href: `/use-cases/${useCase.slug}`,
+}))
 
 export interface WorkflowHighlight {
   id: string
   title: string
   body: string
-  command: string
+  badge: string
+  href: string
+  linkLabel: string
   visual: 'clean' | 'developer' | 'disk'
 }
 
@@ -387,121 +309,146 @@ export const workflowHighlights: WorkflowHighlight[] = [
     id: 'clean',
     title: 'Review every path before anything goes.',
     body: 'Quick Clean lists every cache, log, and stale file with its byte size, leaving iPhone backups and Docker data unchecked by default.',
-    command: 'system-cleaner clean --dry-run',
+    badge: 'Review first',
+    href: '/features/quick-clean',
+    linkLabel: 'See Quick Clean',
     visual: 'clean',
   },
   {
     id: 'developer',
-    title: 'Reclaim toolchain and AI coding weight.',
-    body: 'Target Xcode DerivedData, Cargo targets, node_modules, and old Codex or Claude transcripts without touching open sessions or git repos.',
-    command: 'system-cleaner purge --dry-run',
+    title: 'Reclaim AI sessions and build caches safely.',
+    body: 'Clear Xcode DerivedData, Cargo targets, node_modules, and old Codex or Claude transcripts without touching open sessions or git repos.',
+    badge: 'Active sessions locked',
+    href: '/use-cases/developers',
+    linkLabel: 'See developer cleanup',
     visual: 'developer',
   },
   {
     id: 'disk',
     title: 'Map the disk without freezing the window.',
-    body: 'Background scans stream folder totals as they finish, and three-pass hashing confirms duplicate files byte for byte.',
-    command: 'system-cleaner disk ~ --artifacts',
+    body: 'Background scans stream folder totals as they arrive, and three-pass hashing confirms duplicate files byte for byte.',
+    badge: 'Stays responsive',
+    href: '/features/disk-analyzer',
+    linkLabel: 'See Disk Analyzer',
     visual: 'disk',
   },
 ]
 
-export interface CliPrimitiveLine {
-  kind: 'cmd' | 'ok' | 'info' | 'dim' | 'tree' | 'diff-add'
-  text: string
-  meta?: string
+export interface WalkthroughRow {
+  label: string
+  sub: string
+  meta: string
+  tone: 'ok' | 'accent' | 'muted' | 'locked'
 }
 
-export interface CliPrimitive {
+export interface WalkthroughStep {
   id: string
   title: string
-  command: string
-  paneTitle: string
-  lines: CliPrimitiveLine[]
+  summary: string
+  windowTitle: string
+  windowBadge: string
+  icon: string
+  href: string
+  rows: WalkthroughRow[]
+  footerNote: string
 }
 
-export const cliPrimitives: CliPrimitive[] = [
+export const walkthroughSteps: WalkthroughStep[] = [
   {
-    id: 'dx-scan',
-    title: 'Check whole-Mac health and reclaimable space',
-    command: 'system-cleaner scan',
-    paneTitle: 'system-cleaner scan',
-    lines: [
-      { kind: 'cmd', text: 'system-cleaner scan' },
-      { kind: 'ok', text: 'CPU 14% · Memory 18.4 / 36 GB · Disk 517.6 GB free' },
-      { kind: 'tree', text: 'Caches & Logs', meta: '11.4 GB reclaimable' },
-      { kind: 'tree', text: 'Developer & AI Tooling', meta: '24.8 GB reclaimable' },
-      { kind: 'tree', text: 'Login Items', meta: '9 active agents' },
-      { kind: 'info', text: 'Run system-cleaner clean --dry-run to inspect paths' },
+    id: 'dx-overview',
+    title: 'Check whole-Mac health at a glance',
+    summary: 'See CPU, memory, free storage, login items, and safe reclaimable space in one native Overview window.',
+    windowTitle: 'Overview · Macintosh HD',
+    windowBadge: 'Local health check',
+    icon: 'i-f7-heart-fill',
+    href: '/features/system-health',
+    rows: [
+      { label: 'Cleanup', sub: 'Caches, logs, and stale build files ready to inspect', meta: '42.6 GB', tone: 'ok' },
+      { label: 'Storage', sub: 'Free space remaining on Macintosh HD', meta: '517.6 GB free', tone: 'accent' },
+      { label: 'Startup Items', sub: 'Background agents opening when you sign in', meta: '9 active', tone: 'muted' },
+      { label: 'App Updates', sub: 'macOS, Homebrew, and Pantry checked in background', meta: '4 ready', tone: 'accent' },
     ],
+    footerNote: 'Background splash indexing prefetches totals as the app opens.',
   },
   {
     id: 'dx-clean',
-    title: 'Preview safe cache cleanup without deleting',
-    command: 'system-cleaner clean --dry-run',
-    paneTitle: 'system-cleaner clean --dry-run',
-    lines: [
-      { kind: 'cmd', text: 'system-cleaner clean --dry-run' },
-      { kind: 'tree', text: '~/Library/Developer/Xcode/DerivedData', meta: '18.6 GB safe' },
-      { kind: 'tree', text: '~/Library/Caches/Google/Chrome', meta: '2.1 GB safe' },
-      { kind: 'tree', text: '~/.cargo/registry/cache', meta: '1.9 GB safe' },
-      { kind: 'dim', text: 'Skipped: iOS Backups, Docker Data (not auto-rebuilt)' },
-      { kind: 'ok', text: 'Dry run complete. 0 files modified.' },
+    title: 'Clear safe caches after reviewing each folder',
+    summary: 'Select All Safe ticks rebuildable caches and logs while leaving backups, Mail attachments, and Docker unchecked.',
+    windowTitle: 'Quick Clean · 260+ targets',
+    windowBadge: 'Review before deleting',
+    icon: 'i-f7-sparkles',
+    href: '/features/quick-clean',
+    rows: [
+      { label: 'Xcode DerivedData', sub: 'Rebuilds automatically on your next build', meta: '18.6 GB', tone: 'ok' },
+      { label: 'Chrome, Safari & Arc Caches', sub: 'Temporary web cache and shader files', meta: '3.2 GB', tone: 'ok' },
+      { label: 'Application Logs & Crash Reports', sub: 'Diagnostic text logs from past runs', meta: '840 MB', tone: 'ok' },
+      { label: 'iPhone & iPad Backups', sub: 'Not rebuilt automatically, left unchecked', meta: 'Unchecked', tone: 'locked' },
     ],
-  },
-  {
-    id: 'dx-purge',
-    title: 'Purge stale project artifacts across checkouts',
-    command: 'system-cleaner purge --path ~/Projects --dry-run',
-    paneTitle: 'system-cleaner purge',
-    lines: [
-      { kind: 'cmd', text: 'system-cleaner purge --path ~/Projects --dry-run' },
-      { kind: 'tree', text: '~/Projects/api/target', meta: '4.7 GB (Cargo.toml)' },
-      { kind: 'tree', text: '~/Projects/web/node_modules', meta: '1.8 GB (package.json)' },
-      { kind: 'tree', text: '~/Projects/cli/.zig-cache', meta: '640 MB (build.zig)' },
-      { kind: 'diff-add', text: '+ Only matched beside real build manifests' },
-      { kind: 'ok', text: '7.14 GB ready to reclaim across 3 projects' },
-    ],
+    footerNote: 'Every row shows its real folder path and byte total before you confirm.',
   },
   {
     id: 'dx-disk',
-    title: 'Break down disk usage by folder and category',
-    command: 'system-cleaner disk ~ --category',
-    paneTitle: 'system-cleaner disk ~ --category',
-    lines: [
-      { kind: 'cmd', text: 'system-cleaner disk ~ --category' },
-      { kind: 'tree', text: 'Developer & Containers', meta: '112.4 GB' },
-      { kind: 'tree', text: 'Applications', meta: '64.2 GB' },
-      { kind: 'tree', text: 'Media & Render Caches', meta: '48.9 GB' },
-      { kind: 'tree', text: 'Documents & Projects', meta: '39.1 GB' },
-      { kind: 'ok', text: 'Scanned locally in 1.4s with --json available' },
+    title: 'Find what is taking space without waiting',
+    summary: 'Disk Analyzer maps your largest folders in the background so you can drill in while sizing finishes.',
+    windowTitle: 'Disk Analyzer · Home folder',
+    windowBadge: 'Live background scan',
+    icon: 'i-f7-chart-pie-fill',
+    href: '/features/disk-analyzer',
+    rows: [
+      { label: 'Developer & Toolchains', sub: 'Xcode, simulators, Cargo, and node_modules', meta: '112.4 GB', tone: 'accent' },
+      { label: 'Applications', sub: 'Installed bundles and shared support frameworks', meta: '64.2 GB', tone: 'muted' },
+      { label: 'Media & Render Caches', sub: 'Final Cut, DaVinci Resolve, and Adobe previews', meta: '48.9 GB', tone: 'ok' },
+      { label: 'Local Time Machine Snapshots', sub: 'APFS snapshots holding space from deleted files', meta: '14.1 GB', tone: 'muted' },
     ],
+    footerNote: 'Right-click any row to Reveal in Finder, Move to Trash, or Protect.',
   },
   {
     id: 'dx-duplicates',
-    title: 'Confirm byte-identical duplicates in three passes',
-    command: 'system-cleaner duplicates --min-size 10 --dry-run',
-    paneTitle: 'system-cleaner duplicates',
-    lines: [
-      { kind: 'cmd', text: 'system-cleaner duplicates --min-size 10 --dry-run' },
-      { kind: 'info', text: 'Pass 1: size groups -> Pass 2: head+tail -> Pass 3: full hash' },
-      { kind: 'tree', text: 'demo-recording-final.mov (3 copies)', meta: '2.4 GB redundant' },
-      { kind: 'tree', text: 'product-export-4k.mp4 (2 copies)', meta: '1.1 GB redundant' },
-      { kind: 'ok', text: 'Always keeps 1 copy; --delete moves extras to Trash' },
+    title: 'Confirm identical duplicates in three passes',
+    summary: 'Matches by exact size, then head and tail bytes, then a full content hash before listing a single duplicate.',
+    windowTitle: 'Duplicate Finder · Hash verified',
+    windowBadge: 'Always keeps 1 copy',
+    icon: 'i-f7-square-on-square',
+    href: '/features/duplicate-finder',
+    rows: [
+      { label: 'Pass 1: Exact byte size', sub: 'Skips every unique file size immediately', meta: 'Instant', tone: 'muted' },
+      { label: 'Pass 2: Head & tail sample', sub: 'Eliminates mismatches without reading gigabytes', meta: 'Fast check', tone: 'muted' },
+      { label: 'Pass 3: Full SHA-256 hash', sub: 'Confirms every duplicate group byte for byte', meta: 'Verified', tone: 'ok' },
+      { label: 'demo-recording-final.mov', sub: '3 identical copies found, 1 always protected', meta: '2.4 GB free', tone: 'accent' },
     ],
+    footerNote: 'Redundant copies move to the Trash by default so you can restore them.',
   },
   {
-    id: 'dx-leftovers',
-    title: 'Audit app leftovers and login items',
-    command: 'system-cleaner leftovers --dry-run && system-cleaner startup',
-    paneTitle: 'leftovers + startup',
-    lines: [
-      { kind: 'cmd', text: 'system-cleaner leftovers --dry-run && system-cleaner startup' },
-      { kind: 'tree', text: '~/Library/Application Support/OldApp', meta: '840 MB orphan' },
-      { kind: 'tree', text: '~/Library/Caches/com.oldapp.helper', meta: '310 MB orphan' },
-      { kind: 'tree', text: '~/Library/LaunchAgents/com.updater.plist', meta: 'enabled' },
-      { kind: 'ok', text: 'Review or disable each launch item one at a time' },
+    id: 'dx-uninstall',
+    title: 'Uninstall apps together with hidden leftovers',
+    summary: 'Dragging an app to Trash leaves preferences, caches, and launch agents behind. Review every leftover first.',
+    windowTitle: 'App Uninstaller · Deep remnants',
+    windowBadge: 'Moves to Trash',
+    icon: 'i-f7-bin-xmark-fill',
+    href: '/features/app-uninstaller',
+    rows: [
+      { label: 'Application Bundle', sub: '/Applications/ExampleApp.app', meta: '610 MB', tone: 'ok' },
+      { label: 'Application Support', sub: '~/Library/Application Support/ExampleApp', meta: '840 MB', tone: 'ok' },
+      { label: 'Caches & Saved State', sub: '~/Library/Caches/com.example.app', meta: '310 MB', tone: 'ok' },
+      { label: 'User Settings & Models', sub: 'Marked clearly so you can uncheck and keep', meta: 'Optional', tone: 'locked' },
     ],
+    footerNote: 'Uncheck any support folder you want to preserve before removing.',
+  },
+  {
+    id: 'dx-schedule',
+    title: 'Run safe cleans on a real macOS schedule',
+    summary: 'Uses a native macOS launch agent so scheduled cleans run when the app is closed and catch up after sleep.',
+    windowTitle: 'Scheduled Cleaning · launchd',
+    windowBadge: 'Runs closed',
+    icon: 'i-f7-clock-fill',
+    href: '/features/scheduled-cleaning',
+    rows: [
+      { label: 'Cadence', sub: 'Weekly safe cache clean at 3:00 AM', meta: 'Scheduled', tone: 'accent' },
+      { label: 'Sleep catch-up', sub: 'Runs automatically on next wake if Mac was asleep', meta: 'Native macOS', tone: 'ok' },
+      { label: 'Safety scope', sub: 'Only safe, rebuildable caches and logs included', meta: 'Safe only', tone: 'ok' },
+      { label: 'Cleanup History', sub: 'Every run logged locally with exact bytes freed', meta: 'On this Mac', tone: 'muted' },
+    ],
+    footerNote: 'Pause, adjust, or turn off your schedule anytime inside System Settings.',
   },
 ]
 
@@ -533,6 +480,15 @@ export const longTailTargets: TargetPill[] = [
   { icon: 'i-f7-square-stack-3d-up-fill', label: 'Browser extensions' },
 ]
 
+export const cliBonusCommands = [
+  { name: 'scan', note: 'Whole-Mac health summary' },
+  { name: 'clean --dry-run', note: 'Preview safe caches' },
+  { name: 'disk ~', note: 'Folder & category usage' },
+  { name: 'duplicates', note: '3-pass hash check' },
+  { name: 'purge', note: 'Project build artifacts' },
+  { name: 'leftovers', note: 'Orphaned app data' },
+]
+
 export interface CorePillar {
   icon: string
   title: string
@@ -558,22 +514,22 @@ export const corePillars: CorePillar[] = [
   {
     icon: 'i-f7-logo-apple',
     title: 'Built for macOS 15+',
-    text: 'Native Craft desktop window, menu bar monitor, and Apple System Settings layout.',
+    text: 'Native desktop window, menu bar monitor, and Apple System Settings layout.',
   },
   {
     icon: 'i-f7-bolt-fill',
     title: 'Warm startup indexing',
-    text: 'Prefetches disk totals and home-folder indices during splash startup without blocking scans.',
-  },
-  {
-    icon: 'i-f7-chevron-left-slash-chevron-right',
-    title: 'Full 16-command CLI',
-    text: 'Drive the exact same cleanup, duplicate, disk, and startup engines from any terminal.',
+    text: 'Prefetches disk totals and folder indices as the app opens without blocking scans.',
   },
   {
     icon: 'i-f7-clock-fill',
-    title: 'Real launchd schedules',
+    title: 'Real macOS schedules',
     text: 'Scheduled cleans run while the app is closed and catch up automatically after sleep.',
+  },
+  {
+    icon: 'i-f7-chevron-left-slash-chevron-right',
+    title: 'Optional 16-command CLI',
+    text: 'Script the exact same local cleanup and disk engines from the terminal whenever you want.',
   },
   {
     icon: 'i-f7-logo-github',
@@ -616,7 +572,7 @@ export const homeFaqs: HomeFaq[] = [
   },
   {
     question: 'Which Macs does it run on?',
-    answer: 'macOS 15 Sequoia or later on Apple silicon. Both the native desktop app and the command-line tool ship together from every release.',
+    answer: 'macOS 15 Sequoia or later on Apple silicon. The native desktop app and optional command-line tool ship together from every release.',
     link: { label: 'View latest release', url: 'https://github.com/stacksjs/system-cleaner/releases/latest' },
   },
 ]

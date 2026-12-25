@@ -123,7 +123,7 @@ function bootMarketing(): void {
   }
 
   const onReady = (): void => {
-    applyTheme(root.getAttribute('data-theme') || initialTheme)
+    applyTheme(requested && modes.includes(requested) ? requested : (root.getAttribute('data-theme') || initialTheme))
     syncHomeNav()
   }
 
