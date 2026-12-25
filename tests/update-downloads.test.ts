@@ -8,11 +8,13 @@ import {
   downloadPathFor,
   existingDownload,
   fileSha256,
+  installedAppPath,
   legacyDownloadDir,
   relaunchCommand,
   removeEmptyDirs,
   sweepDownloads,
   updateDownloadDir,
+  windowsApplyZipCommand,
 } from '../app/Support/Update/downloads'
 
 /**
@@ -153,31 +155,69 @@ describe('sweeping what an install abandoned', () => {
 })
 
 describe('relaunching in the order that keeps the port', () => {
-  it('waits for the launcher to exit before it opens anything', () => {
-    const [command, flag, script] = relaunchCommand('/Applications/SystemCleaner.app', 4242)
+  it('waits for the launcher to exit before it opens anything on macOS', () => {
+    const [command, flag, script] = relaunchCommand('/Applications/SystemCleaner.app', 4242, 150, 'darwin')
     expect(command).toBe('/bin/sh')
     expect(flag).toBe('-c')
-    // The wait has to come first. Craft's default opens the new copy 250 ms
-    // before the old one is told to quit, which is how two agents end up
-    // reaching for one remembered port.
     expect(script.indexOf('kill -0')).toBeLessThan(script.indexOf('open'))
   })
 
-  it('passes the path and the pid as arguments, never as shell text', () => {
-    const argv = relaunchCommand('/Applications/My "App"; rm -rf ~.app', 4242)
+  it('passes the path and the pid as arguments, never as shell text on macOS', () => {
+    const argv = relaunchCommand('/Applications/My "App"; rm -rf ~.app', 4242, 150, 'darwin')
     const script = argv[2]
     expect(script).not.toContain('My "App"')
     expect(script).not.toContain('4242')
     expect(argv.slice(3)).toEqual(['sh', '/Applications/My "App"; rm -rf ~.app', '4242', '150'])
   })
 
+  it('waits for the launcher pid and reads paths from environment variables on Windows', () => {
+    const argv = relaunchCommand('C:\\Apps\\SystemCleaner\\SystemCleaner.exe', 9001, 150, 'win32')
+    expect(argv[0]).toBe('powershell.exe')
+    const script = argv[argv.length - 1]
+    expect(script.indexOf('Get-Process')).toBeLessThan(script.indexOf('Start-Process'))
+    expect(script).not.toContain('9001')
+    expect(script).not.toContain('C:\\Apps')
+  })
+
+  it('builds a deferred Windows zip extraction and swap command without shell interpolation', () => {
+    const spec = windowsApplyZipCommand(
+      'C:\\Temp\\SystemCleaner-1.5.0-windows-x64.zip',
+      'C:\\Users\\chris\\Apps\\SystemCleaner\\SystemCleaner.exe',
+      7777,
+    )
+    expect(spec.command).toBe('powershell.exe')
+    const script = spec.args[spec.args.length - 1]
+    expect(script.indexOf('Get-Process')).toBeLessThan(script.indexOf('Expand-Archive'))
+    expect(script.indexOf('Expand-Archive')).toBeLessThan(script.indexOf('Start-Process'))
+    expect(script).not.toContain('7777')
+    expect(script).not.toContain('SystemCleaner-1.5.0-windows-x64.zip')
+    expect(spec.env).toEqual({
+      SC_UPDATE_PID: '7777',
+      SC_UPDATE_WAIT: '150',
+      SC_UPDATE_ZIP: 'C:\\Temp\\SystemCleaner-1.5.0-windows-x64.zip',
+      SC_UPDATE_APP: 'C:\\Users\\chris\\Apps\\SystemCleaner\\SystemCleaner.exe',
+      SC_UPDATE_DIR: 'C:\\Users\\chris\\Apps\\SystemCleaner',
+      SC_UPDATE_EXE: 'SystemCleaner.exe',
+    })
+  })
+
+  it('detects installed macOS bundles and Windows unpacked folders without matching source runs', () => {
+    expect(installedAppPath('/Applications/SystemCleaner.app/Contents/MacOS/SystemCleaner', 'darwin'))
+      .toBe('/Applications/SystemCleaner.app')
+    expect(installedAppPath('/Users/chris/.bun/bin/bun', 'darwin')).toBeNull()
+
+    const winExe = 'C:\\Users\\chris\\SystemCleaner\\SystemCleaner.exe'
+    expect(installedAppPath(winExe, 'win32', target => target === 'C:\\Users\\chris\\SystemCleaner\\craft-runtime.exe'))
+      .toBe(winExe)
+    expect(installedAppPath('C:\\Users\\chris\\.bun\\bin\\bun.exe', 'win32', () => false)).toBeNull()
+    expect(installedAppPath('/opt/system-cleaner/SystemCleaner', 'linux', () => true)).toBeNull()
+  })
+
   // The relaunch is macOS-only — `unsupportedReason` refuses anything else —
   // and this runs the real script, so there is no `/bin/sh` to run it with on
   // the Windows leg of CI.
   it.skipIf(process.platform === 'win32')('actually blocks while the launcher is alive, and stops when it is not', async () => {
-    // The real script text, cut before the `open` it ends with — the loop is
-    // the part under test, and a test cannot be allowed to launch an app.
-    const script = relaunchCommand('/unused', 0, 3)[2]
+    const script = relaunchCommand('/unused', 0, 3, 'darwin')[2]
     const loop = script.slice(0, script.indexOf('exec /usr/bin/open'))
 
     const run = async (pid: number): Promise<number> => {

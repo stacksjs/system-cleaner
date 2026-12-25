@@ -288,6 +288,7 @@ const homeAppRuntime = process.env.DESKTOP_RUNTIME === 'bun'
     ?? null
 
 const launcherOut = path.join(STAGE, `${APP_NAME}.exe`)
+fs.writeFileSync(path.join(resources, 'version.txt'), `${APP_VERSION}\n`, 'utf8')
 if (homeAppRuntime) {
   console.log(`[windows] bundling launcher with slim Home runtime (${path.basename(homeAppRuntime)})`)
   const bundleSource = await bundleForHomeApp(path.join(ROOT, 'app/Desktop/launcher.ts'), launcherOut)
