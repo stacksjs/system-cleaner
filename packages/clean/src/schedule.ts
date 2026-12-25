@@ -1,7 +1,8 @@
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { exec, HOME, pathExists, shellEscape } from '@system-cleaner/core'
+import process from 'node:process'
+import { exec, execFile, HOME, pathExists, shellEscape } from '@system-cleaner/core'
 
 /**
  * Automatic cleaning, on a schedule launchd owns.
@@ -17,6 +18,7 @@ import { exec, HOME, pathExists, shellEscape } from '@system-cleaner/core'
  * appointed hour launchd runs the job on wake instead of skipping the week.
  */
 export const SCHEDULE_LABEL = 'app.systemcleaner.schedule'
+export const WINDOWS_TASK_NAME = 'SystemCleanerSchedule'
 
 export type ScheduleFrequency = 'daily' | 'weekly' | 'monthly'
 
@@ -55,13 +57,83 @@ export interface ScheduleRunner {
 }
 
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const WINDOWS_WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
 
 export function plistPath(): string {
   return path.join(HOME, 'Library/LaunchAgents', `${SCHEDULE_LABEL}.plist`)
 }
 
-export function scheduleLogPath(): string {
-  return path.join(HOME, 'Library/Logs/SystemCleaner/schedule.log')
+export function windowsWrapperPath(
+  home: string = HOME,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const local = env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local')
+  return path.win32.join(local, 'SystemCleaner', 'run-schedule.cmd')
+}
+
+export function scheduleLogPath(
+  platform: NodeJS.Platform = process.platform,
+  home: string = HOME,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  if (platform === 'win32') {
+    const local = env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local')
+    return path.win32.join(local, 'SystemCleaner', 'logs', 'schedule.log')
+  }
+  if (platform === 'darwin')
+    return path.posix.join(home, 'Library/Logs/SystemCleaner/schedule.log')
+
+  const state = env.XDG_STATE_HOME || path.posix.join(home, '.local', 'state')
+  return path.posix.join(state, 'SystemCleaner', 'schedule.log')
+}
+
+function sanitizeBatchValue(value: string): string {
+  return value.replace(/[\0\r\n"]/g, '').replace(/%/g, '%%')
+}
+
+/**
+ * Build the `.cmd` wrapper executed by Windows Task Scheduler.
+ *
+ * `schtasks.exe` cannot carry custom environment variables or a working
+ * directory on its own, and truncates long command lines. Putting env setup,
+ * `cd /d`, and log redirection inside a local script keeps the scheduled task
+ * invocation short and predictable.
+ */
+export function buildWindowsWrapperScript(runner: ScheduleRunner, logPath: string): string {
+  const lines: string[] = ['@echo off', 'setlocal']
+
+  for (const [key, value] of Object.entries(runner.env ?? {})) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key))
+      continue
+    lines.push(`set "${key}=${sanitizeBatchValue(value)}"`)
+  }
+
+  if (runner.workingDirectory)
+    lines.push(`cd /d "${sanitizeBatchValue(runner.workingDirectory)}"`)
+
+  const argv = runner.argv.map(arg => `"${sanitizeBatchValue(arg)}"`).join(' ')
+  lines.push(`${argv} >> "${sanitizeBatchValue(logPath)}" 2>&1`)
+  lines.push('endlocal')
+  return `${lines.join('\r\n')}\r\n`
+}
+
+/** Arguments for `schtasks.exe /Create` matching the normalized schedule spec. */
+export function buildWindowsTaskArgs(spec: ScheduleSpec, wrapperPath: string): string[] {
+  const startTime = `${String(spec.hour).padStart(2, '0')}:${String(spec.minute).padStart(2, '0')}`
+  const taskRun = `cmd.exe /d /c "${sanitizeBatchValue(wrapperPath)}"`
+  const args = ['/Create', '/F', '/TN', WINDOWS_TASK_NAME, '/TR', taskRun, '/ST', startTime]
+
+  if (spec.frequency === 'daily') {
+    args.push('/SC', 'DAILY')
+  }
+  else if (spec.frequency === 'weekly') {
+    args.push('/SC', 'WEEKLY', '/D', WINDOWS_WEEKDAYS[spec.weekday] ?? 'SUN')
+  }
+  else {
+    args.push('/SC', 'MONTHLY', '/D', String(spec.day))
+  }
+
+  return args
 }
 
 /** A sentence for the UI: "Every Sunday at 03:00". */
@@ -160,6 +232,28 @@ export interface ScheduleStatus {
 }
 
 export async function scheduleStatus(): Promise<ScheduleStatus> {
+  if (process.platform === 'win32') {
+    const wrapper = windowsWrapperPath()
+    const logPath = scheduleLogPath('win32')
+    const query = await execFile(['schtasks.exe', '/Query', '/TN', WINDOWS_TASK_NAME], { timeout: 5000 })
+    const loaded = query.ok
+    return {
+      installed: loaded || pathExists(wrapper),
+      loaded,
+      plistPath: wrapper,
+      logPath,
+    }
+  }
+
+  if (process.platform !== 'darwin') {
+    return {
+      installed: false,
+      loaded: false,
+      plistPath: '',
+      logPath: scheduleLogPath(),
+    }
+  }
+
   const file = plistPath()
   const installed = pathExists(file)
 
@@ -169,25 +263,47 @@ export async function scheduleStatus(): Promise<ScheduleStatus> {
     loaded = result.stdout.includes(SCHEDULE_LABEL)
   }
 
-  return { installed, loaded, plistPath: file, logPath: scheduleLogPath() }
+  return { installed, loaded, plistPath: file, logPath: scheduleLogPath('darwin') }
 }
 
 /**
- * Write the agent and hand it to launchd.
+ * Write the schedule definition and register it with launchd (macOS) or Task
+ * Scheduler (Windows).
  *
- * `bootout` before `bootstrap` because launchd refuses to bootstrap a label it
- * already knows, and a schedule the user just changed has to replace the old
- * one rather than fail quietly next to it.
+ * On macOS, `bootout` runs before `bootstrap` because launchd refuses to
+ * bootstrap a label it already knows. On Windows, `/F` replaces the existing
+ * task in place.
  */
 export async function installSchedule(spec: ScheduleSpec, runner: ScheduleRunner): Promise<{ ok: boolean, error?: string }> {
   if (runner.argv.length === 0)
     return { ok: false, error: 'No runner to schedule' }
 
+  if (process.platform === 'win32') {
+    const wrapper = windowsWrapperPath()
+    const logPath = scheduleLogPath('win32')
+    try {
+      fs.mkdirSync(path.win32.dirname(wrapper), { recursive: true })
+      fs.mkdirSync(path.win32.dirname(logPath), { recursive: true })
+      fs.writeFileSync(wrapper, buildWindowsWrapperScript(runner, logPath), 'utf8')
+    }
+    catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+
+    const res = await execFile(['schtasks.exe', ...buildWindowsTaskArgs(spec, wrapper)], { timeout: 10_000 })
+    if (!res.ok)
+      return { ok: false, error: res.stderr.trim() || res.stdout.trim() || 'Windows Task Scheduler refused the scheduled task' }
+    return { ok: true }
+  }
+
+  if (process.platform !== 'darwin')
+    return { ok: false, error: 'Scheduled cleaning is supported on macOS and Windows.' }
+
   const file = plistPath()
 
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.mkdirSync(path.dirname(scheduleLogPath()), { recursive: true })
+    fs.mkdirSync(path.dirname(scheduleLogPath('darwin')), { recursive: true })
     fs.writeFileSync(file, buildPlist(spec, runner), 'utf8')
   }
   catch (err) {
@@ -210,6 +326,22 @@ export async function installSchedule(spec: ScheduleSpec, runner: ScheduleRunner
 }
 
 export async function removeSchedule(): Promise<{ ok: boolean, error?: string }> {
+  if (process.platform === 'win32') {
+    const wrapper = windowsWrapperPath()
+    await execFile(['schtasks.exe', '/Delete', '/TN', WINDOWS_TASK_NAME, '/F'], { timeout: 8000 })
+    try {
+      if (pathExists(wrapper))
+        fs.unlinkSync(wrapper)
+    }
+    catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+    return { ok: true }
+  }
+
+  if (process.platform !== 'darwin')
+    return { ok: true }
+
   const file = plistPath()
   const domain = `gui/${os.userInfo().uid}`
 

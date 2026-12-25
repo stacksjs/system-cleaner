@@ -2,6 +2,7 @@ import type { ScheduleRunner, ScheduleSpec } from '@system-cleaner/clean'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { classifyByGit, formatBytes, isPermissionGated, refusesDeletion } from '@system-cleaner/core'
 import {
   CLEAN_TARGETS,
@@ -87,35 +88,46 @@ function parseTargetIds(raw: string | null): string[] {
  * with almost none of it — without `DB_DATABASE_PATH` the scheduled run would
  * open a different database from the one the window writes to.
  */
-export function scheduleRunner(): ScheduleRunner {
-  const executable = process.execPath
+export interface ScheduleRunnerOptions {
+  executable?: string
+  platform?: NodeJS.Platform
+  env?: Record<string, string | undefined>
+  cwd?: string
+  entryPath?: string
+}
+
+export function scheduleRunner(options: ScheduleRunnerOptions = {}): ScheduleRunner {
+  const platform = options.platform ?? process.platform
+  const pathMod = platform === 'win32' ? path.win32 : path.posix
+  const executable = options.executable ?? process.execPath
+  const sourceEnv = options.env ?? process.env
+  const workingDirectory = options.cwd ?? process.cwd()
   const env: Record<string, string> = { SYSTEM_CLEANER_AGENT: '1' }
 
   for (const key of ['DB_DATABASE_PATH', 'SYSTEM_CLEANER_MIGRATIONS', 'SYSTEM_CLEANER_SCANNER', 'SYSTEM_CLEANER_WEB_ROOT']) {
-    const value = process.env[key]
+    const value = sourceEnv[key]
     if (!value)
       continue
     // Resolved against the current directory before it is written into the
-    // plist. launchd starts a job at `/`, and `DB_DATABASE_PATH` arrives from
-    // `.env` as `database/stacks.sqlite` — left relative, the 3am run would
-    // create a second, empty database at the filesystem root and clean
-    // according to a schedule nobody had configured.
-    env[key] = path.resolve(process.cwd(), value)
+    // launchd plist or Windows wrapper. Scheduled tasks start outside the
+    // repo folder, and a relative DB_DATABASE_PATH would open an empty database.
+    env[key] = pathMod.resolve(workingDirectory, value)
   }
 
-  const workingDirectory = process.cwd()
+  const base = pathMod.basename(executable)
+  const normalizedBase = platform === 'win32' ? base.toLowerCase() : base
 
-  // The shipped app is a single binary whose agent is a subcommand, so launchd
-  // invokes `SystemCleaner agent --run-schedule`. `system-cleaner-agent` was
-  // the separate executable this used to be; a plist written by an older
-  // version still names it, and it still works, so both spellings resolve.
-  if (path.basename(executable) === 'SystemCleaner')
+  // The shipped app is a single binary whose agent is a subcommand, so the
+  // scheduler invokes `SystemCleaner agent --run-schedule` (or `.exe` on
+  // Windows). `system-cleaner-agent` was the separate executable this used to
+  // be; both spellings remain supported.
+  if (normalizedBase === 'SystemCleaner' || normalizedBase === 'systemcleaner.exe')
     return { argv: [executable, 'agent', '--run-schedule'], env, workingDirectory }
 
-  if (path.basename(executable) === 'system-cleaner-agent')
+  if (normalizedBase === 'system-cleaner-agent' || normalizedBase === 'system-cleaner-agent.exe')
     return { argv: [executable, '--run-schedule'], env, workingDirectory }
 
-  const entry = new URL('../../Desktop/server.ts', import.meta.url).pathname
+  const entry = options.entryPath ?? fileURLToPath(new URL('../../Desktop/server.ts', import.meta.url))
   return { argv: [executable, entry, '--run-schedule'], env, workingDirectory }
 }
 

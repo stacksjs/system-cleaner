@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import process from 'node:process'
 import { execFile } from '@system-cleaner/core'
 
 /**
@@ -60,13 +61,116 @@ export function lastLine(output: string): string {
   return (lines.pop() ?? '').slice(0, LINE_LENGTH)
 }
 
-/** Homebrew prints the reason on an `Error:` line and often a hint after it. */
+/** Homebrew or WinGet prints the reason on an `Error:` line or elevation message. */
 export function failureLine(output: string): string {
   const lines = output.replace(ESCAPES, '').split(/[\r\n]+/).map(line => line.trim()).filter(Boolean)
   if (lines.some(line => /sudo: .*(?:terminal|password)/i.test(line)))
     return 'This one needs an administrator password. Update it from Terminal.'
+  if (lines.some(line => /(?:access is denied|requires elevation|administrator privileges|run as administrator)/i.test(line)))
+    return 'This one needs administrator rights. Update it from an elevated terminal.'
   const reason = lines.find(line => /^error:/i.test(line))
   return (reason ? reason.replace(/^error:\s*/i, '') : lines.pop() ?? '').slice(0, LINE_LENGTH)
+}
+
+export interface LogCommandResult {
+  ok: boolean
+  exitCode: number
+  notFound?: boolean
+}
+
+async function pumpToFile(stream: ReadableStream<Uint8Array> | null | undefined, logFile: string): Promise<void> {
+  if (!stream)
+    return
+  const reader = stream.getReader()
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done)
+        break
+      if (value && value.byteLength > 0)
+        fs.appendFileSync(logFile, value)
+    }
+  }
+  catch {
+    // Stream closed early during cancellation.
+  }
+  finally {
+    reader.releaseLock()
+  }
+}
+
+/**
+ * Run a package command and send its combined stdout/stderr to `logFile`.
+ *
+ * POSIX uses `/bin/sh -c 'exec "$@" > "$0" 2>&1'` in its own process group so
+ * cancelling sends SIGINT cleanly to the whole tree. Windows has no `/bin/sh`,
+ * so commands spawn directly with piped output streamed into `logFile`.
+ */
+export async function runCommandToLog(
+  command: string[],
+  logFile: string,
+  signal: AbortSignal,
+  platform: NodeJS.Platform = process.platform,
+): Promise<LogCommandResult> {
+  if (command.length === 0)
+    return { ok: false, exitCode: 1 }
+
+  if (platform !== 'win32') {
+    const result = await execFile(['/bin/sh', '-c', 'exec "$@" > "$0" 2>&1', logFile, ...command], {
+      timeout: Number.POSITIVE_INFINITY,
+      signal,
+      processGroup: true,
+    })
+    return {
+      ok: result.ok,
+      exitCode: result.exitCode,
+      notFound: result.exitCode === 127,
+    }
+  }
+
+  let proc: Bun.Subprocess<'ignore', 'pipe', 'pipe'>
+  try {
+    proc = Bun.spawn(command, {
+      env: { ...process.env },
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+  }
+  catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code
+    if (code === 'ENOENT')
+      return { ok: false, exitCode: 127, notFound: true }
+    const message = err instanceof Error ? err.message : String(err)
+    try { fs.appendFileSync(logFile, `${message}\n`) }
+    catch { /* best effort */ }
+    return { ok: false, exitCode: 1 }
+  }
+
+  const onAbort = () => {
+    try { proc.kill() }
+    catch { /* already exited */ }
+  }
+  if (signal.aborted)
+    onAbort()
+  else
+    signal.addEventListener('abort', onAbort, { once: true })
+
+  try {
+    const [exitCode] = await Promise.all([
+      proc.exited,
+      pumpToFile(proc.stdout, logFile),
+      pumpToFile(proc.stderr, logFile),
+    ])
+    return {
+      ok: exitCode === 0 && !signal.aborted,
+      exitCode,
+      notFound: exitCode === 127,
+    }
+  }
+  finally {
+    signal.removeEventListener('abort', onAbort)
+  }
 }
 
 function readTail(file: string, bytes = 64 * 1024): string {
@@ -110,17 +214,11 @@ export function createPackageJobs() {
       let output = ''
       for (const [index, command] of request.commands.entries()) {
         if (index > 0 && !request.retryWhen?.(output)) break
-        // The shell only redirects, then becomes the command. The words stay
-        // separate arguments, so a package name is never read as shell.
-        const result = await execFile(['/bin/sh', '-c', 'exec "$@" > "$0" 2>&1', log, ...command], {
-          timeout: Number.POSITIVE_INFINITY,
-          signal: abort.signal,
-          processGroup: true,
-        })
+        const result = await runCommandToLog(command, log, abort.signal)
         output = readTail(log)
         ok = result.ok
         if (ok || abort.signal.aborted) break
-        if (result.exitCode === 127) output = `Error: ${command[0]} is not installed`
+        if (result.notFound || result.exitCode === 127) output = `Error: ${command[0]} is not installed`
       }
       job.line = lastLine(output)
       if (ok) {
