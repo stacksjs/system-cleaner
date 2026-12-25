@@ -4,6 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
 import { exec, isMacOS } from '@system-cleaner/core'
+import { dataDir } from '../../Desktop/bundle'
 
 export const VPN_CORE_RELEASE = 'v0.3.11'
 const VERSION_FOLDER = /^v?\d+\.\d+\.\d+$/
@@ -20,15 +21,32 @@ export interface VpnReleaseAsset {
   sha256: string
 }
 
-/** The pinned release for this Mac, or null when there is no build for it. */
-export function vpnReleaseAsset(arch: string = process.arch): VpnReleaseAsset | null {
+/** The pinned release for macOS, or null when there is no build for this platform/arch. */
+export function vpnReleaseAsset(
+  arch: string = process.arch,
+  platform: NodeJS.Platform = process.platform,
+): VpnReleaseAsset | null {
+  if (platform !== 'darwin')
+    return null
   return arch === 'arm64' || arch === 'x64'
     ? { filename: `localtunnels-darwin-${arch}`, sha256: ASSETS[arch] }
     : null
 }
 
+export function vpnInstallRoot(
+  platform: NodeJS.Platform = process.platform,
+  home: string = os.homedir(),
+  env: Record<string, string | undefined> = process.env,
+): string {
+  if (platform === 'win32')
+    return path.win32.join(dataDir('win32', 'SystemCleaner', home, env), 'Localtunnels')
+  if (platform === 'darwin')
+    return path.posix.join(dataDir('darwin', 'SystemCleaner', home, env), 'Localtunnels')
+  return path.posix.join(dataDir('linux', 'SystemCleaner', home, env), 'Localtunnels')
+}
+
 function installRoot(): string {
-  return path.join(os.homedir(), 'Library', 'Application Support', 'SystemCleaner', 'Localtunnels')
+  return vpnInstallRoot()
 }
 
 export function installedVpnCli(release = VPN_CORE_RELEASE): string {

@@ -16,6 +16,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import process from 'node:process'
 import { execFile, HOME, isMacOS, isWindows, TtlCache } from '@system-cleaner/core'
+import { isWindowsSecondaryDrive, isWithinDirFor } from '../Runtime/platform-roots'
 
 export interface AntivirusEngineStatus {
   available: boolean
@@ -133,14 +134,40 @@ function isExecutableFile(candidate: string): boolean {
   }
 }
 
-function searchDirectories(): string[] {
+export function engineBinaryName(kind: 'zav' | 'zig-waf', platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? `${kind}.exe` : kind
+}
+
+export function engineSearchDirectories(
+  platform: NodeJS.Platform = process.platform,
+  home: string = HOME,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  if (platform === 'win32') {
+    const rawPath = env.PATH ?? env.Path ?? ''
+    const localAppData = env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local')
+    const programData = env.PROGRAMDATA || 'C:\\ProgramData'
+    const programFiles = env.ProgramFiles || 'C:\\Program Files'
+    return [
+      ...rawPath.split(';').map(p => p.trim()).filter(p => path.win32.isAbsolute(p)),
+      path.win32.join(home, '.local', 'bin'),
+      path.win32.join(home, '.bun', 'bin'),
+      path.win32.join(home, '.local', 'share', 'pantry', 'global', 'bin'),
+      path.win32.join(localAppData, 'Guardian', 'bin'),
+      path.win32.join(programData, 'Guardian', 'bin'),
+      path.win32.join(programFiles, 'Guardian', 'bin'),
+    ]
+  }
+
   return [
-    ...(process.env.PATH || '').split(path.delimiter).filter(p => path.isAbsolute(p)),
-    path.join(HOME, '.local', 'bin'),
-    path.join(HOME, '.bun', 'bin'),
-    path.join(HOME, '.local', 'share', 'pantry', 'global', 'bin'),
-    path.join(HOME, 'Library', 'Application Support', 'Guardian', 'bin'),
-    '/opt/homebrew/bin',
+    ...(env.PATH || '').split(':').filter(p => path.posix.isAbsolute(p)),
+    path.posix.join(home, '.local', 'bin'),
+    path.posix.join(home, '.bun', 'bin'),
+    path.posix.join(home, '.local', 'share', 'pantry', 'global', 'bin'),
+    platform === 'darwin'
+      ? path.posix.join(home, 'Library', 'Application Support', 'Guardian', 'bin')
+      : path.posix.join(env.XDG_DATA_HOME || path.posix.join(home, '.local', 'share'), 'Guardian', 'bin'),
+    ...(platform === 'darwin' ? ['/opt/homebrew/bin'] : []),
     '/usr/local/bin',
   ]
 }
@@ -153,11 +180,12 @@ export function findEngineBinary(kind: 'zav' | 'zig-waf'): string | null {
     return isExecutableFile(resolved) ? resolved : null
   }
 
+  const binName = engineBinaryName(kind)
   const repoDir = kind === 'zav' ? 'zig-anti-virus' : 'zig-waf'
   const candidates = [
-    ...searchDirectories().map(dir => path.join(dir, kind)),
-    path.join(HOME, 'Code', 'Libraries', repoDir, 'zig-out', 'bin', kind),
-    path.join(HOME, 'Code', 'Apps', 'guardian', 'pantry', '.bin', kind),
+    ...engineSearchDirectories().map(dir => path.join(dir, binName)),
+    path.join(HOME, 'Code', 'Libraries', repoDir, 'zig-out', 'bin', binName),
+    path.join(HOME, 'Code', 'Apps', 'guardian', 'pantry', '.bin', binName),
   ]
 
   for (const candidate of new Set(candidates)) {
@@ -167,20 +195,42 @@ export function findEngineBinary(kind: 'zav' | 'zig-waf'): string | null {
   return null
 }
 
+export function signatureDatabaseDirs(
+  platform: NodeJS.Platform = process.platform,
+  home: string = HOME,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  if (platform === 'win32') {
+    const localAppData = env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local')
+    const programData = env.PROGRAMDATA || 'C:\\ProgramData'
+    return [
+      path.win32.join(localAppData, 'Guardian'),
+      path.win32.join(localAppData, 'Guardian', 'db'),
+      path.win32.join(programData, 'Guardian'),
+      path.win32.join(programData, 'Guardian', 'db'),
+      path.win32.join(home, '.local', 'share', 'zav'),
+      path.win32.join(home, 'Code', 'Libraries', 'zig-anti-virus', 'zig-out', 'bench-data'),
+      path.win32.join(home, 'Code', 'Libraries', 'zig-anti-virus', 'rules'),
+    ]
+  }
+
+  return [
+    path.posix.join(home, 'Library', 'Application Support', 'Guardian'),
+    path.posix.join(home, 'Library', 'Application Support', 'Guardian', 'db'),
+    path.posix.join(home, '.local', 'share', 'zav'),
+    '/var/lib/zav',
+    path.posix.join(home, 'Code', 'Libraries', 'zig-anti-virus', 'zig-out', 'bench-data'),
+    path.posix.join(home, 'Code', 'Libraries', 'zig-anti-virus', 'rules'),
+  ]
+}
+
 export function findSignatureDatabases(): string[] {
   const found: string[] = []
   const explicit = process.env.ZAV_DB
   if (explicit && fs.existsSync(explicit))
     found.push(path.resolve(explicit))
 
-  const searchDirs = [
-    path.join(HOME, 'Library', 'Application Support', 'Guardian'),
-    path.join(HOME, 'Library', 'Application Support', 'Guardian', 'db'),
-    path.join(HOME, '.local', 'share', 'zav'),
-    '/var/lib/zav',
-    path.join(HOME, 'Code', 'Libraries', 'zig-anti-virus', 'zig-out', 'bench-data'),
-    path.join(HOME, 'Code', 'Libraries', 'zig-anti-virus', 'rules'),
-  ]
+  const searchDirs = signatureDatabaseDirs()
 
   for (const dir of searchDirs) {
     let entries: string[]
@@ -200,18 +250,37 @@ export function findSignatureDatabases(): string[] {
   return [...new Set(found)]
 }
 
+export function wafConfigDirs(
+  platform: NodeJS.Platform = process.platform,
+  home: string = HOME,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  if (platform === 'win32') {
+    const localAppData = env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local')
+    const programData = env.PROGRAMDATA || 'C:\\ProgramData'
+    return [
+      path.win32.join(home, '.config', 'zig-waf'),
+      path.win32.join(localAppData, 'Guardian', 'waf'),
+      path.win32.join(programData, 'Guardian', 'waf'),
+      path.win32.join(home, 'Code', 'Libraries', 'zig-waf', 'benchmarks', 'lab'),
+    ]
+  }
+
+  return [
+    path.posix.join(home, '.config', 'zig-waf'),
+    path.posix.join(home, 'Library', 'Application Support', 'Guardian', 'waf'),
+    '/etc/zig-waf',
+    path.posix.join(home, 'Code', 'Libraries', 'zig-waf', 'benchmarks', 'lab'),
+  ]
+}
+
 export function findWafConfigs(): string[] {
   const found: string[] = []
   const explicit = process.env.ZIG_WAF_CONF
   if (explicit && fs.existsSync(explicit))
     found.push(path.resolve(explicit))
 
-  const searchDirs = [
-    path.join(HOME, '.config', 'zig-waf'),
-    path.join(HOME, 'Library', 'Application Support', 'Guardian', 'waf'),
-    '/etc/zig-waf',
-    path.join(HOME, 'Code', 'Libraries', 'zig-waf', 'benchmarks', 'lab'),
-  ]
+  const searchDirs = wafConfigDirs()
 
   for (const dir of searchDirs) {
     let entries: string[]
@@ -231,15 +300,48 @@ export function findWafConfigs(): string[] {
   return [...new Set(found)]
 }
 
+export function companionAppCandidates(
+  app: 'guardian' | 'vpn',
+  platform: NodeJS.Platform = process.platform,
+  home: string = HOME,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  const name = app === 'guardian' ? 'Guardian' : 'VPN'
+  if (platform === 'darwin') {
+    return [
+      `/Applications/${name}.app`,
+      path.posix.join(home, 'Applications', `${name}.app`),
+    ]
+  }
+  if (platform === 'win32') {
+    const localAppData = env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local')
+    const programFiles = env.ProgramFiles || 'C:\\Program Files'
+    const programFilesX86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)'
+    return [
+      path.win32.join(localAppData, 'Programs', name, `${name}.exe`),
+      path.win32.join(localAppData, name, `${name}.exe`),
+      path.win32.join(programFiles, name, `${name}.exe`),
+      path.win32.join(programFilesX86, name, `${name}.exe`),
+    ]
+  }
+  return [
+    path.posix.join(home, '.local', 'bin', app),
+    `/usr/local/bin/${app}`,
+    `/usr/bin/${app}`,
+  ]
+}
+
 export function findCompanionApp(app: 'guardian' | 'vpn'): CompanionAppInfo {
   const name = app === 'guardian' ? 'Guardian' : 'VPN'
-  const candidates = [
-    `/Applications/${name}.app`,
-    path.join(HOME, 'Applications', `${name}.app`),
-  ]
+  const candidates = companionAppCandidates(app)
   const appPath = candidates.find((p) => {
-    try { return fs.statSync(p).isDirectory() }
-    catch { return false }
+    try {
+      const stat = fs.statSync(p)
+      return isMacOS ? stat.isDirectory() : stat.isFile()
+    }
+    catch {
+      return false
+    }
   }) ?? null
 
   return {
@@ -252,7 +354,19 @@ export function findCompanionApp(app: 'guardian' | 'vpn'): CompanionAppInfo {
   }
 }
 
+export function parseWindowsTasklistHasImage(stdout: string, imageName: string): boolean {
+  if (!stdout || !imageName)
+    return false
+  const needle = `"${imageName.toLowerCase()}"`
+  return stdout.split(/\r?\n/).some(line => line.trim().toLowerCase().startsWith(`${needle},`))
+}
+
 async function isDaemonRunning(name: 'zavd' | 'zig-wafd'): Promise<boolean> {
+  if (isWindows) {
+    const image = `${name}.exe`
+    const res = await execFile(['tasklist.exe', '/FI', `IMAGENAME eq ${image}`, '/NH', '/FO', 'CSV'], { timeout: 2000 })
+    return res.ok && parseWindowsTasklistHasImage(res.stdout, image)
+  }
   if (!isMacOS && process.platform !== 'linux') return false
   const res = await execFile(['/usr/bin/pgrep', '-x', name], { timeout: 1500 })
   return res.ok && res.stdout.trim().length > 0
@@ -413,8 +527,9 @@ export function parseHostAuditJson(stdout: string, version: string | null, durat
 
 export async function runHostSecurityAudit(): Promise<{ ok: true, report: HostAuditReport } | { ok: false, error: string }> {
   const cliPath = findEngineBinary('zav')
+  const hostNoun = isMacOS ? 'this Mac' : 'this computer'
   if (!cliPath)
-    return { ok: false, error: 'Anti-Virus engine is not installed on this Mac.' }
+    return { ok: false, error: `Anti-Virus engine is not installed on ${hostNoun}.` }
 
   const t0 = Date.now()
   const [version, res] = await Promise.all([
@@ -425,34 +540,82 @@ export async function runHostSecurityAudit(): Promise<{ ok: true, report: HostAu
   // `zav host` exits non-zero (e.g. 12) when findings are present, so inspect stdout regardless of exit code.
   const report = parseHostAuditJson(res.stdout, version, durationMs)
   if (!report)
-    return { ok: false, error: res.stderr.trim() || 'Could not read Mac security audit results.' }
+    return { ok: false, error: res.stderr.trim() || `Could not read ${isMacOS ? 'Mac' : 'host'} security audit results.` }
 
   lastHostAudit = report
   return { ok: true, report }
 }
 
-function expandHome(candidate: string): string {
-  if (candidate === '~') return HOME
-  if (candidate.startsWith('~/')) return path.join(HOME, candidate.slice(2))
+export function expandHomeFor(
+  candidate: string,
+  home: string = HOME,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const pathMod = platform === 'win32' ? path.win32 : path.posix
+  if (candidate === '~')
+    return home
+  if (candidate.startsWith('~/') || (platform === 'win32' && candidate.startsWith('~\\')))
+    return pathMod.join(home, candidate.slice(2))
   return candidate
 }
 
+export interface ScanPathOptions {
+  platform?: NodeJS.Platform
+  home?: string
+  env?: Record<string, string | undefined>
+  exists?: (resolved: string) => boolean
+}
+
+export function isAllowedScanPathFor(candidate: string, options: ScanPathOptions = {}): string | null {
+  if (!candidate || candidate.includes('\0'))
+    return null
+
+  const platform = options.platform ?? process.platform
+  const home = options.home ?? HOME
+  const env = options.env ?? process.env
+  const pathMod = platform === 'win32' ? path.win32 : path.posix
+  const expanded = expandHomeFor(candidate, home, platform)
+  if (!pathMod.isAbsolute(expanded))
+    return null
+
+  const resolved = pathMod.resolve(expanded)
+  let allowed = isWithinDirFor(resolved, home, platform)
+
+  if (!allowed && platform === 'win32') {
+    const winRoots = [
+      env.ProgramFiles || 'C:\\Program Files',
+      env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)',
+      env.LOCALAPPDATA,
+      env.APPDATA,
+    ].filter((root): root is string => Boolean(root && path.win32.isAbsolute(root)))
+    allowed = winRoots.some(root => isWithinDirFor(resolved, root, 'win32')) || isWindowsSecondaryDrive(resolved)
+  }
+  else if (!allowed && platform === 'darwin') {
+    // `/Volumes/<name>`: a borrowed USB stick is what most needs scanning.
+    allowed = isWithinDirFor(resolved, '/Applications', 'darwin') || /^\/Volumes\/[^/]+/.test(resolved)
+  }
+  else if (!allowed && platform === 'linux') {
+    allowed = /^\/(?:media|mnt|run\/media)\/[^/]+/.test(resolved)
+  }
+
+  if (!allowed)
+    return null
+
+  const exists = options.exists ?? ((p: string) => {
+    try {
+      fs.statSync(p)
+      return true
+    }
+    catch {
+      return false
+    }
+  })
+
+  return exists(resolved) ? resolved : null
+}
+
 function isAllowedScanPath(candidate: string): string | null {
-  if (!candidate || candidate.includes('\0')) return null
-  const resolved = path.resolve(expandHome(candidate))
-  const homePrefix = HOME.endsWith(path.sep) ? HOME : HOME + path.sep
-  const appsPrefix = '/Applications/'
-  // `/Volumes/<name>`: a borrowed USB stick is what most needs scanning.
-  const onVolume = !isWindows && /^\/Volumes\/[^/]+/.test(resolved)
-  if (resolved !== HOME && !resolved.startsWith(homePrefix) && resolved !== '/Applications' && !resolved.startsWith(appsPrefix) && !onVolume)
-    return null
-  try {
-    fs.statSync(resolved)
-    return resolved
-  }
-  catch {
-    return null
-  }
+  return isAllowedScanPathFor(candidate)
 }
 
 /**
@@ -514,12 +677,18 @@ export async function runMalwareScan(
 ): Promise<{ ok: true, report: MalwareScanReport } | { ok: false, error: string }> {
   const cliPath = findEngineBinary('zav')
   if (!cliPath)
-    return { ok: false, error: 'Anti-Virus engine is not installed on this Mac.' }
+    return { ok: false, error: `Anti-Virus engine is not installed on ${isMacOS ? 'this Mac' : 'this computer'}.` }
 
   const rawTarget = (requestedPath || path.join(HOME, 'Downloads')).trim()
   const targetPath = isAllowedScanPath(rawTarget)
-  if (!targetPath)
-    return { ok: false, error: 'Choose an existing folder or file inside your home folder, /Applications or an external drive.' }
+  if (!targetPath) {
+    return {
+      ok: false,
+      error: isWindows
+        ? 'Choose an existing folder or file inside your user folder, Program Files, or a secondary drive.'
+        : 'Choose an existing folder or file inside your home folder, /Applications or an external drive.',
+    }
+  }
 
   const dbs = findSignatureDatabases()
   const dbPath = options.dbPath && dbs.includes(path.resolve(options.dbPath))
@@ -584,7 +753,7 @@ export async function runWafCheck(options: {
 } = {}): Promise<{ ok: true, report: WafCheckReport } | { ok: false, error: string }> {
   const cliPath = findEngineBinary('zig-waf')
   if (!cliPath)
-    return { ok: false, error: 'Firewall engine is not installed on this Mac.' }
+    return { ok: false, error: `Firewall engine is not installed on ${isMacOS ? 'this Mac' : 'this computer'}.` }
 
   const method = (options.method || 'GET').trim().toUpperCase()
   if (!ALLOWED_HTTP_METHODS.has(method))
@@ -662,15 +831,30 @@ export async function runWafCheck(options: {
   }
 }
 
+export function openTargetCommand(
+  target: string,
+  kind: 'app' | 'url',
+  platform: NodeJS.Platform = process.platform,
+): string[] | null {
+  if (!target)
+    return null
+  if (platform === 'darwin')
+    return kind === 'app' ? ['/usr/bin/open', '-a', target] : ['/usr/bin/open', target]
+  if (platform === 'win32')
+    return kind === 'app' ? [target] : ['explorer.exe', target]
+  if (platform === 'linux')
+    return kind === 'app' ? [target] : ['xdg-open', target]
+  return null
+}
+
 export async function openCompanionApp(app: 'guardian' | 'vpn'): Promise<{ ok: boolean, opened: 'app' | 'url', target: string }> {
   const info = findCompanionApp(app)
-  if (isMacOS && info.installed && info.appPath) {
-    const res = await execFile(['/usr/bin/open', '-a', info.appPath], { timeout: 5000 })
-    return { ok: res.ok, opened: 'app', target: info.appPath }
-  }
-  if (isMacOS) {
-    const res = await execFile(['/usr/bin/open', info.url], { timeout: 5000 })
-    return { ok: res.ok, opened: 'url', target: info.url }
-  }
-  return { ok: false, opened: 'url', target: info.url }
+  const opened: 'app' | 'url' = info.installed && info.appPath ? 'app' : 'url'
+  const target = opened === 'app' && info.appPath ? info.appPath : info.url
+  const command = openTargetCommand(target, opened)
+  if (!command)
+    return { ok: false, opened, target }
+
+  const res = await execFile(command, { timeout: 5000 })
+  return { ok: res.ok, opened, target }
 }

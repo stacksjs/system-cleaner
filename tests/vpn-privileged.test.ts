@@ -124,17 +124,17 @@ describe('verified VPN core', () => {
   })
 
   it('takes the digest from the app, not from anything beside the download', () => {
-    const pinned = vpnReleaseAsset('arm64')!
+    const pinned = vpnReleaseAsset('arm64', 'darwin')!
     expect(pinned.sha256).toMatch(/^[a-f0-9]{64}$/)
     expect(buildConnectCommand('/x/release.zip', { coordinatorUrl: URL }, { asset: pinned })).toContain(`= '${pinned.sha256}' ]`)
-    expect(vpnReleaseAsset('ia32')).toBeNull()
+    expect(vpnReleaseAsset('ia32', 'darwin')).toBeNull()
   })
 
   it('does not load a library named by the environment', () => {
     const previous = process.env.LTVPN_LIB
     process.env.LTVPN_LIB = '/tmp/evil.dylib'
     try {
-      const pinned = { asset: vpnReleaseAsset('arm64')! }
+      const pinned = { asset: vpnReleaseAsset('arm64', 'darwin')! }
       expect(buildConnectCommand('/x/release.zip', { coordinatorUrl: URL }, pinned)).not.toContain('LTVPN_LIB')
       expect(buildDisconnectCommand(42, '/x/release.zip', pinned)).not.toContain('LTVPN_LIB')
     }
@@ -220,7 +220,7 @@ describe('VPN auth key', () => {
   const request = { coordinatorUrl: URL, authKey: SECRET }
 
   it('is not part of the command, which any user can read with ps', () => {
-    const command = buildConnectCommand('/x/release.zip', request, { authKeyFile: '/private/tmp/k/authkey', asset: vpnReleaseAsset('arm64')! })
+    const command = buildConnectCommand('/x/release.zip', request, { authKeyFile: '/private/tmp/k/authkey', asset: vpnReleaseAsset('arm64', 'darwin')! })
     expect(command).not.toContain(SECRET)
     expect(buildAuthorizationScript(command)).not.toContain(SECRET)
     expect(command).not.toContain('--auth-key')
@@ -229,7 +229,7 @@ describe('VPN auth key', () => {
   it('refuses to build a command that would drop the key', () => {
     let message = ''
     try {
-      buildConnectCommand('/x/release.zip', request, { asset: vpnReleaseAsset('arm64')! })
+      buildConnectCommand('/x/release.zip', request, { asset: vpnReleaseAsset('arm64', 'darwin')! })
     }
     catch (error) {
       message = (error as Error).message
