@@ -1,26 +1,27 @@
 /**
- * Regression contract for the Rex-style SystemCleaner marketing home page:
- * server-side TS/CLI/diff syntax highlighting, synchronized hero desktop and
- * menu bar scenes, zero-JS interactive controls, reduced-motion guardrails,
- * scroll-nav IntersectionObserver safety, verified F7 icon names, and zero
- * em-dash / en-dash copy across all home sections.
+ * Regression contract for the SystemCleaner marketing home page:
+ * server-side TS/CLI/diff syntax highlighting, synchronized native macOS app
+ * window and Menu Bar Monitor hero scenes, 6-screen real app tour, zero-JS
+ * interactive controls, reduced-motion guardrails, scroll-nav safety, verified
+ * F7 icons, and zero em-dash / en-dash copy across all home sections.
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, test } from 'bun:test'
 import f7 from '@iconify-json/f7/icons.json'
 import { renderTemplate } from '@stacksjs/stx'
 import { escapeHtml, highlight, highlightCli, highlightDiff } from '../app/Support/Marketing/highlight'
 import {
-  cliPrimitives,
+  appTourScreens,
+  audiencePanels,
+  cliBonusCommands,
   corePillars,
   heroScene,
-  homeCodeTabs,
   homeFaqs,
   homeStats,
   longTailTargets,
   safetyProofs,
-  sectionTargets,
+  walkthroughSteps,
   workflowHighlights,
 } from '../app/Support/Marketing/home'
 import { marketingBootScript } from '../app/Support/Marketing/theme'
@@ -31,7 +32,7 @@ const homeCss = readFileSync(join(root, 'public/assets/styles/home.css'), 'utf8'
 const iconSet = new Set(Object.keys(f7.icons as Record<string, unknown>))
 
 describe('CLI, TypeScript, and diff syntax highlighting', () => {
-  test('highlightCli escapes HTML and wraps binaries, subcommands, flags, and operators', () => {
+  test('highlightCli escapes HTML and preserves inter-tag spaces', () => {
     const html = highlightCli('system-cleaner clean --dry-run && system-cleaner startup')
 
     expect(html).toContain('<span class="tok-cmd">system-cleaner</span>&#32;<span class="tok-fn">clean</span>&#32;<span class="tok-flag">--dry-run</span>')
@@ -64,19 +65,21 @@ describe('CLI, TypeScript, and diff syntax highlighting', () => {
   })
 })
 
-describe('Rex-style home scene data and template contracts', () => {
-  test('defines synchronized hero events, code tabs, targets, 3 workflows, 6 CLI steps, and 8 pillars', () => {
-    expect(heroScene.scanEvents.some(event => event.kind === 'prompt')).toBe(true)
-    expect(heroScene.scanEvents.some(event => event.kind === 'diff' && (event.diff?.length ?? 0) > 0)).toBe(true)
-    expect(heroScene.diskPane.length).toBeGreaterThanOrEqual(4)
-    expect(heroScene.guardPane.length).toBeGreaterThanOrEqual(3)
+describe('Mac-app-first home scene data and template contracts', () => {
+  test('defines synchronized hero window, 6 real app tour screenshots, 5 audiences, 3 workflows, 6 walkthrough steps, and 8 pillars', () => {
+    expect(heroScene.sidebar).toHaveLength(6)
+    expect(heroScene.scanRows.length).toBeGreaterThanOrEqual(4)
+    expect(heroScene.scanRows.some(row => row.kind === 'locked')).toBe(true)
     expect(heroScene.menubarEvents.length).toBeGreaterThanOrEqual(4)
-    expect(homeCodeTabs).toHaveLength(5)
+    expect(appTourScreens).toHaveLength(6)
+    for (const screen of appTourScreens)
+      expect(existsSync(join(root, 'public', screen.image))).toBe(true)
     expect(homeStats).toHaveLength(4)
     expect(safetyProofs).toHaveLength(5)
-    expect(sectionTargets).toHaveLength(5)
+    expect(audiencePanels).toHaveLength(5)
     expect(workflowHighlights).toHaveLength(3)
-    expect(cliPrimitives).toHaveLength(6)
+    expect(walkthroughSteps).toHaveLength(6)
+    expect(cliBonusCommands.length).toBeGreaterThanOrEqual(4)
     expect(corePillars).toHaveLength(8)
     expect(homeFaqs.length).toBeGreaterThanOrEqual(5)
   })
@@ -84,7 +87,7 @@ describe('Rex-style home scene data and template contracts', () => {
   test('references only Framework7 icons that ship in @iconify-json/f7', () => {
     const iconMatches = [
       ...homeTemplate.matchAll(/i-f7-([a-z0-9-]+)/g),
-      ...JSON.stringify({ heroScene, safetyProofs, sectionTargets, longTailTargets, corePillars }).matchAll(/i-f7-([a-z0-9-]+)/g),
+      ...JSON.stringify({ heroScene, safetyProofs, audiencePanels, walkthroughSteps, longTailTargets, corePillars }).matchAll(/i-f7-([a-z0-9-]+)/g),
     ].map(match => match[1])
 
     const missing = [...new Set(iconMatches)].filter(name => !iconSet.has(name))
@@ -93,18 +96,19 @@ describe('Rex-style home scene data and template contracts', () => {
 
   test('contains zero em-dashes or en-dashes in user-visible home copy and template', () => {
     const visibleStrings = [
-      heroScene.workspace,
-      heroScene.meta,
-      ...heroScene.scanEvents.flatMap(event => [event.text ?? '', event.label ?? '', event.detail ?? '']),
-      ...heroScene.diskPane.map(line => line.text),
-      ...heroScene.guardPane.map(line => line.text),
+      heroScene.device,
+      heroScene.systemMeta,
+      heroScene.totalReclaimable,
+      ...heroScene.sidebar.map(item => item.label),
+      ...heroScene.scanRows.flatMap(row => [row.title, row.detail, row.size, row.status]),
       ...heroScene.menubarEvents.flatMap(event => [event.label, event.detail]),
-      ...homeCodeTabs.flatMap(tab => [tab.label, tab.file, tab.code]),
+      ...appTourScreens.flatMap(screen => [screen.label, screen.headline, screen.caption, screen.badge, screen.linkLabel]),
       ...homeStats.flatMap(stat => [stat.value, stat.label]),
       ...safetyProofs.flatMap(proof => [proof.title, proof.body, proof.tag]),
-      ...sectionTargets.flatMap(target => [target.name, target.surfaceTitle, target.surfaceBadge, target.note, target.surfaceOutput, target.command, target.secondCommand]),
-      ...workflowHighlights.flatMap(card => [card.title, card.body, card.command]),
-      ...cliPrimitives.flatMap(step => [step.title, step.command, step.paneTitle, ...step.lines.map(line => `${line.text} ${line.meta ?? ''}`)]),
+      ...audiencePanels.flatMap(panel => [panel.name, panel.shortName, panel.headline, panel.summary, panel.metric, ...panel.items]),
+      ...workflowHighlights.flatMap(card => [card.title, card.body, card.badge, card.linkLabel]),
+      ...walkthroughSteps.flatMap(step => [step.title, step.summary, step.windowTitle, step.windowBadge, step.footerNote, ...step.rows.flatMap(row => [row.label, row.sub, row.meta])]),
+      ...cliBonusCommands.flatMap(cmd => [cmd.name, cmd.note]),
       ...longTailTargets.map(item => item.label),
       ...corePillars.flatMap(pillar => [pillar.title, pillar.text]),
       ...homeFaqs.flatMap(faq => [faq.question, faq.answer, faq.link?.label ?? '']),
@@ -124,16 +128,14 @@ describe('Rex-style home scene data and template contracts', () => {
   test('wires zero-JS interactive controls and reduced-motion guardrails', () => {
     expect(homeTemplate).toContain("@section('home-bento', 'true')")
     expect(homeTemplate).toContain('id="hero-pause"')
-    expect(homeTemplate).toContain('name="code-tab"')
+    expect(homeTemplate).toContain('name="app-tour-tab"')
     expect(homeTemplate).toContain('name="target-tab"')
     expect(homeTemplate).toContain('name="dx-step"')
     expect(homeTemplate).toContain('name="home-faq"')
 
     expect(homeCss).toContain('@media (prefers-reduced-motion: reduce)')
-    expect(homeCss).toContain('.term-type')
     expect(homeCss).toContain('.term-line')
     expect(homeCss).toContain('animation-play-state: paused')
-    expect(homeCss).toContain('.diff-row--add')
     expect(homeCss).toContain('.tok-cmd')
   })
 
@@ -204,7 +206,7 @@ describe('Rex-style home scene data and template contracts', () => {
     expect(attributes['data-home-nav-visible']).toBe('false')
   })
 
-  test('renders index.stx cleanly with home bento marker, structured data, and #download', async () => {
+  test('renders index.stx cleanly with native Mac hero, structured data, and #download', async () => {
     const html = await renderTemplate(resolve('resources/views/index.stx'), {
       options: {
         layoutsDir: resolve('resources/layouts'),
@@ -219,5 +221,6 @@ describe('Rex-style home scene data and template contracts', () => {
     expect(html).toContain('id="download"')
     expect(html).toContain('id="hero-pause"')
     expect(html).toContain('Menu Bar Monitor')
+    expect(html).toContain('/images/showcase/overview.jpg')
   })
 })

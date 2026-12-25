@@ -24,12 +24,13 @@ export const bootScript = marketingBootScript
     <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
+    {!! bootScript !!}
     @appearanceBootstrap({
       storageKey: 'systemcleaner-appearance',
       appearance: { key: 'sidebarStyle', attribute: 'appearance', allowed: ['macos'], default: 'macos' },
       colorMode: { key: 'colorMode', attribute: 'color-mode', default: 'system' },
+      respectExisting: true,
     })
-    {!! bootScript !!}
     <link rel="stylesheet" href="/assets/styles/home.css">
     @yield('head')
     <style>
