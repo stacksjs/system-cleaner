@@ -1,5 +1,16 @@
 import { getSystemStatus, invalidateSystemStatusDiskCache, readMemory } from '../app/Support/Monitor/system-status';
 import { hasFullDiskAccess } from '../app/Support/Runtime/full-disk-access';
+import {
+  appDataFallbackDir,
+  isAllowedRevealTargetFor,
+  isAllowedScanRootFor,
+  isAllowedStartupTarget,
+  normalizeStartupTargetFor,
+  openExtensionsPageCommand,
+  openPrivacySettingsCommand,
+  openSoftwareUpdateCommand,
+  openSystemUpdatesCommand,
+} from '../app/Support/Runtime/platform-roots';
 import type { Router } from '@stacksjs/bun-router';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -231,10 +242,7 @@ function pathInAllowedRoots(p: string, roots: string[]): boolean {
 }
 
 function isAllowedScanRoot(resolved: string, allowRootSlash = false): boolean {
-  if (isWithinHome(resolved)) return true;
-  if (!isWindows && resolved.startsWith('/Volumes/')) return true;
-  if (allowRootSlash && !isWindows && resolved === '/') return true;
-  return false;
+  return isAllowedScanRootFor(resolved, { allowRootSlash });
 }
 
 const dashboardStatsCache = new TtlCache<Record<string, unknown>>(30_000);
@@ -717,7 +725,7 @@ export default async function (router: Router) {
     // cannot be resolved against the server's CWD into something out of scope.
     if (!path.isAbsolute(target) || target.includes('\0')) return badRequest('Path must be absolute', 400);
 
-    if (!pathInAllowedRoots(target, REVEAL_ALLOWED_ROOTS)) {
+    if (!isAllowedRevealTargetFor(target, REVEAL_ALLOWED_ROOTS)) {
       return badRequest('Outside allowed scope', 403);
     }
 
@@ -816,15 +824,15 @@ export default async function (router: Router) {
     if (typeof filepath !== 'string' || !filepath) return badRequest('No filepath provided');
     if (action !== 'enable' && action !== 'disable') return badRequest('Invalid action');
 
-    // The package validates again, but enforce the prefix here so an
-    // attacker can't reach the (now AppleScript-escaped) launchctl path
-    // with a shell-poisoned filepath that snuck past the JSON parser.
-    if (!pathInAllowedRoots(filepath, [
-      path.join(HOME, 'Library/LaunchAgents'),
-      '/Library/LaunchAgents',
-      '/Library/LaunchDaemons',
-    ])) {
-      return badRequest('filepath must point to a launch agent/daemon plist', 403);
+    // Validate before handing off to launchctl (macOS) or reg.exe / Startup
+    // folder rename (Windows) so arbitrary paths cannot reach those handlers.
+    if (!isAllowedStartupTarget(filepath)) {
+      return badRequest(
+        isWindows
+          ? 'filepath must point to a Windows startup registry entry or Startup folder shortcut'
+          : 'filepath must point to a launch agent/daemon plist',
+        403,
+      );
     }
 
     const result = await toggleStartupItem(filepath, action);
@@ -841,12 +849,13 @@ export default async function (router: Router) {
     const { filepath } = body;
     if (typeof filepath !== 'string' || !filepath) return badRequest('No filepath provided');
 
-    if (!pathInAllowedRoots(filepath, [
-      path.join(HOME, 'Library/LaunchAgents'),
-      '/Library/LaunchAgents',
-      '/Library/LaunchDaemons',
-    ])) {
-      return badRequest('filepath must point to a launch agent/daemon plist', 403);
+    if (!isAllowedStartupTarget(filepath)) {
+      return badRequest(
+        isWindows
+          ? 'filepath must point to a Windows startup registry entry or Startup folder shortcut'
+          : 'filepath must point to a launch agent/daemon plist',
+        403,
+      );
     }
 
     const result = await removeStartupItem(filepath);
@@ -873,12 +882,18 @@ export default async function (router: Router) {
     const requested = sanitizeStringArray(body.filepaths, MAX_BULK_PATHS);
     if (requested === null) return badRequest('filepaths must be a non-empty string array');
 
-    const dead = new Set(
+    const dead = new Map(
       (await discoverStartupItems())
         .filter(item => item.targetMissing)
-        .map(item => path.resolve(item.filepath)),
+        .map((item) => {
+          const normalized = normalizeStartupTargetFor(item.filepath);
+          return [isWindows ? normalized.toLowerCase() : normalized, normalized] as const;
+        }),
     );
-    const targets = requested.map(p => path.resolve(p)).filter(p => dead.has(p));
+    const targets = requested
+      .map(p => normalizeStartupTargetFor(p))
+      .map(normalized => dead.get(isWindows ? normalized.toLowerCase() : normalized))
+      .filter((target): target is string => Boolean(target));
     if (targets.length === 0) return badRequest('None of those startup items point at a missing program', 403);
 
     const outcome = await removeStartupItems(targets);
@@ -1624,8 +1639,12 @@ export default async function (router: Router) {
     const page = extensionsPage(body.browser);
     if (!page) return badRequest('Unknown browser', 404);
 
+    const command = openExtensionsPageCommand(body.browser, page);
+    if (!command)
+      return Response.json({ success: false, error: `Open ${page.url} directly in ${page.app}.` });
+
     try {
-      const result = await execFile([MAC_OPEN, '-a', page.app, page.url], { timeout: 10_000 });
+      const result = await execFile(command, { timeout: 10_000 });
       if (!result.ok)
         return Response.json({ success: false, error: `Could not open ${page.app}` });
     }
@@ -1968,11 +1987,12 @@ export default async function (router: Router) {
   // ── Open System Settings → Software Update ───────────────────
 
   await router.post('/open-software-update', async () => {
+    const command = openSoftwareUpdateCommand();
+    if (!command)
+      return Response.json({ success: false, error: 'Opening system software updates is not supported on this platform.' });
+
     try {
-      const result = await execFile(
-        [MAC_OPEN, 'x-apple.systempreferences:com.apple.Software-Update-Settings.extension'],
-        { timeout: 10_000 },
-      );
+      const result = await execFile(command, { timeout: 10_000 });
       return Response.json({ success: result.ok, error: result.ok ? undefined : (result.stderr || 'Could not open System Settings') });
     }
     catch (err: any) {
@@ -1992,11 +2012,12 @@ export default async function (router: Router) {
    * it opens Privacy & Security at the top, which is still the right window.
    */
   await router.post('/open-privacy-settings', async () => {
+    const command = openPrivacySettingsCommand(process.platform, 'Privacy_AllFiles');
+    if (!command)
+      return Response.json({ success: false, error: 'Opening privacy settings is not supported on this platform.' });
+
     try {
-      const result = await execFile(
-        [MAC_OPEN, 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles'],
-        { timeout: 10_000 },
-      );
+      const result = await execFile(command, { timeout: 10_000 });
       return Response.json({ success: result.ok, error: result.ok ? undefined : (result.stderr || 'Could not open System Settings') });
     }
     catch (err: any) {
@@ -2265,10 +2286,12 @@ export default async function (router: Router) {
     if (body === null) return badJson();
 
     const anchor = typeof body.service === 'string' ? settingsAnchorFor(body.service) : '';
-    const url = `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension${anchor ? `?${anchor}` : ''}`;
+    const command = openPrivacySettingsCommand(process.platform, anchor || (typeof body.service === 'string' ? body.service : undefined));
+    if (!command)
+      return Response.json({ success: false, anchored: false, error: 'Opening privacy settings is not supported on this platform.' });
 
     try {
-      const result = await execFile([MAC_OPEN, url], { timeout: 10_000 });
+      const result = await execFile(command, { timeout: 10_000 });
       return Response.json({ success: result.ok, anchored: anchor !== '', error: result.ok ? undefined : (result.stderr || 'Could not open System Settings') });
     }
     catch (err: any) {
@@ -2288,7 +2311,7 @@ export default async function (router: Router) {
     const fromDatabase = process.env.DB_DATABASE_PATH;
     const dir = fromDatabase && path.isAbsolute(fromDatabase)
       ? path.dirname(fromDatabase)
-      : path.join(HOME, 'Library/Application Support/SystemCleaner');
+      : appDataFallbackDir();
 
     try {
       fs.mkdirSync(dir, { recursive: true });
@@ -2306,8 +2329,12 @@ export default async function (router: Router) {
   });
 
   await router.post('/open-app-store-updates', async () => {
+    const command = openSystemUpdatesCommand();
+    if (!command)
+      return Response.json({ success: false, error: 'Opening store updates is not supported on this platform.' });
+
     try {
-      const result = await execFile([MAC_OPEN, 'macappstore://showUpdatesPage'], { timeout: 10_000 });
+      const result = await execFile(command, { timeout: 10_000 });
       return Response.json({ success: result.ok, error: result.ok ? undefined : (result.stderr || 'Could not open App Store') });
     }
     catch (err: any) {
