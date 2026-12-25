@@ -16,6 +16,7 @@
  */
 
 import { shell } from '@stacksjs/desktop/browser'
+import { applyPlatformCopy } from '../lib/platform-ui'
 
 interface Capabilities {
   cleanTargets: boolean
@@ -424,9 +425,38 @@ function currentRoute(): string {
   return window.location.pathname.replace(/\/+$/, '') || '/'
 }
 
+let watchingPlatformCopy = false
+
+function watchPlatformCopy(): void {
+  if (watchingPlatformCopy) return
+  watchingPlatformCopy = true
+  let queued = false
+  if (typeof MutationObserver !== 'function' || !document.body || !(document.body instanceof Object))
+    return
+  try {
+    new MutationObserver(() => {
+      if (queued) return
+      queued = true
+      requestAnimationFrame(() => {
+        queued = false
+        applyPlatformCopy(document, false)
+      })
+    }).observe(document.body, { childList: true, subtree: true })
+  }
+  catch {
+    // Minimal DOM stubs in unit tests have no real Node body.
+  }
+}
+
 async function gate(): Promise<void> {
   const state = await load()
   if (!state) return
+
+  document.documentElement.setAttribute('data-platform', state.platform)
+  if (state.platform !== 'macos') {
+    applyPlatformCopy(document, false)
+    watchPlatformCopy()
+  }
 
   const sandbox = state.sandbox
   if (sandbox.sandboxed) document.documentElement.setAttribute('data-app-store', '')

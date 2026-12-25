@@ -4,6 +4,7 @@
  * testable without a browser DOM.
  */
 import type { SettingsPaneId } from './app-windows'
+import { formatShortcut, isMacClient, localizePlatformString } from './platform-ui'
 import { SECTIONS, SETTINGS_PATH, SIDEBAR_SHORTCUTS } from './sections'
 
 export type PaletteActionId =
@@ -341,6 +342,41 @@ const actionItems: PaletteItem[] = [
 
 export const PALETTE_ITEMS: readonly PaletteItem[] = [...screenItems, ...settingsPaneItems, ...actionItems]
 
+/**
+ * Platform-adapted view of `PALETTE_ITEMS`. On macOS returns the original
+ * entries untouched; on Windows/Linux adapts shortcuts (`⌘` -> `Ctrl+`) and
+ * OS terminology (`Trash` -> `Recycle Bin`, `System Settings` -> `Windows Settings`).
+ */
+export function paletteItemsFor(mac: boolean = isMacClient()): PaletteItem[] {
+  if (mac)
+    return [...PALETTE_ITEMS]
+
+  return PALETTE_ITEMS.map((item) => {
+    const label = localizePlatformString(item.label, false)
+    const description = localizePlatformString(item.description, false)
+      .replace(/\bmacOS Trash\b/g, 'Windows Recycle Bin')
+      .replace(/\bmacOS pasteboard\b/g, 'system clipboard')
+      .replace(/\bmacOS Save panel\b/g, 'Save dialog')
+      .replace(/\bnative macOS Print dialog\b/g, 'Print dialog')
+      .replace(/\bother Mac windows\b/g, 'other windows')
+      .replace(/\bmacOS appearance\b/g, 'system appearance')
+      .replace(/\bmacOS Light and Dark Mode\b/g, 'Windows Light and Dark Mode')
+      .replace(/\bin macOS\b/g, 'in Windows Settings')
+      .replace(/\bmacOS version\b/g, 'OS version')
+      .replace(/\blocal Mac identity\b/g, 'local computer identity')
+      .replace(/\bnative macOS keyboard shortcuts\b/g, 'keyboard shortcuts')
+      .replace(/\bTrash vs permanent deletion\b/g, 'Recycle Bin vs permanent deletion')
+    const category = item.category === 'macOS' ? 'Windows' : item.category
+    return {
+      ...item,
+      label,
+      category,
+      description,
+      shortcut: item.shortcut ? formatShortcut(item.shortcut, false) : undefined,
+    }
+  })
+}
+
 function fuzzyScore(query: string, candidate: string): number {
   const q = query.trim().toLowerCase()
   const text = candidate.toLowerCase()
@@ -421,3 +457,17 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     ],
   },
 ]
+
+/** Platform-adapted shortcut reference table for the Shortcuts overlay. */
+export function shortcutGroupsFor(mac: boolean = isMacClient()): ShortcutGroup[] {
+  if (mac)
+    return SHORTCUT_GROUPS.map(group => ({ title: group.title, items: [...group.items] }))
+
+  return SHORTCUT_GROUPS.map(group => ({
+    title: group.title === 'Files & Quick Look' ? 'Files & Preview' : group.title,
+    items: group.items.map(item => ({
+      keys: formatShortcut(item.keys, false),
+      label: localizePlatformString(item.label, false),
+    })),
+  }))
+}
