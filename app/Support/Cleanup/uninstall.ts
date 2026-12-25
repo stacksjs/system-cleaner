@@ -1,8 +1,10 @@
 import type { AppInfo, AppRemnant, RemnantType } from '@system-cleaner/core'
 import { existsSync } from 'node:fs'
 import * as path from 'node:path'
+import process from 'node:process'
 import { formatMeasured, measureDirSize, HOME, TtlCache } from '@system-cleaner/core'
 import { discoverApps, findRemnantPaths, findRemnants, getAppInfo, remnantPresentation, summarizeRemnants } from '@system-cleaner/uninstall'
+import { isWithinDirFor } from '../Runtime/platform-roots'
 import { bulkDelete, protectedPathSet } from './bulk-delete'
 import type { BulkDeleteOutcome, DeleteMode } from './bulk-delete'
 
@@ -160,8 +162,52 @@ export interface AppScanResult {
   totalFormatted: string
 }
 
-function shortPath(target: string): string {
-  return target.startsWith(`${HOME}/`) ? `~${target.slice(HOME.length)}` : target
+export function shortPath(
+  target: string,
+  home: string = HOME,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (!target || !home)
+    return target
+
+  if (platform === 'win32') {
+    const cleanHome = home.replace(/[\\/]+$/, '')
+    const lowerTarget = target.toLowerCase()
+    const lowerHome = cleanHome.toLowerCase()
+    if (lowerTarget === lowerHome)
+      return '~'
+    if (lowerTarget.startsWith(`${lowerHome}\\`) || lowerTarget.startsWith(`${lowerHome}/`))
+      return `~${target.slice(cleanHome.length)}`
+    return target
+  }
+
+  return target.startsWith(`${home}/`) ? `~${target.slice(home.length)}` : target
+}
+
+export interface RemnantAdminOptions {
+  home?: string
+  platform?: NodeJS.Platform
+  env?: Record<string, string | undefined>
+}
+
+export function remnantNeedsAdmin(targetPath: string, options: RemnantAdminOptions = {}): boolean {
+  const platform = options.platform ?? process.platform
+  const home = options.home ?? HOME
+  const env = options.env ?? process.env
+
+  if (platform === 'win32') {
+    const userRoots = [home, env.LOCALAPPDATA, env.APPDATA, env.TEMP, env.TMP]
+      .filter((entry): entry is string => Boolean(entry && path.win32.isAbsolute(entry)))
+    return !userRoots.some(root => isWithinDirFor(targetPath, root, 'win32'))
+  }
+
+  return !isWithinDirFor(targetPath, home, platform) && !isWithinDirFor(targetPath, '/Applications', platform)
+}
+
+export function adminSkipReason(platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32')
+    return 'Needs administrator rights. Remove it from an elevated terminal.'
+  return 'Needs administrator rights. Remove it in Terminal with sudo.'
 }
 
 /** Everything this app has left around the system, sized and ready to review. */
@@ -202,7 +248,7 @@ export async function scanApp(appPath: string): Promise<AppScanResult | null> {
         sizeFormatted: formatMeasured(remnant.sizeBytes, !remnant.unmeasured),
         protected: protectedPaths.has(path.resolve(remnant.path)),
         holdsUserData: remnant.holdsUserData === true,
-        needsAdmin: !remnant.path.startsWith(`${HOME}/`) && !remnant.path.startsWith('/Applications/'),
+        needsAdmin: remnantNeedsAdmin(remnant.path),
       }
     }),
     totalRemnantBytes: summary.totalRemnantSize,
@@ -248,7 +294,7 @@ export async function uninstall(
   // is. Say what is actually true and what to do about it.
   outcome.skipped = outcome.skipped.map(entry => (
     entry.reason === 'Path is outside home directory'
-      ? { path: entry.path, reason: 'Needs administrator rights. Remove it in Terminal with sudo.' }
+      ? { path: entry.path, reason: adminSkipReason() }
       : entry
   ))
 
